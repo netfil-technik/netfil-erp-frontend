@@ -66,6 +66,7 @@ jobs:
           username: ${{ secrets.LIGHTSAIL_USER }}
           key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
           fingerprint: SHA256:SXHPNkFPA4COxOaBoD1yP4RKaOKJepS4fYbj/EQ8WO0
+          debug: true
           timeout: 60s
           command_timeout: 15m
           script: |
