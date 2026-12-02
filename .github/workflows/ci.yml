@@ -1,14 +1,15 @@
-name: Frontend CI Pipeline
+
+name: Frontend CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, develop, 'feature/**', 'fix/**' ]
+    branches: [main, develop, 'feature/**', 'fix/**']
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
 
 jobs:
   build-verify:
-    name: Production Vite Compilation & Unit Tests
+    name: Frontend Tests and Vite Build
     runs-on: ubuntu-latest
 
     steps:
@@ -19,21 +20,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
+          cache: npm
 
       - name: Install Dependencies
         run: npm ci
 
-      - name: Run Automated Frontend Tests
+      - name: Run Automated Tests
         run: npm test
 
-      - name: Run Vite Build
+      - name: Build Vite Application
         run: npm run build
         env:
           VITE_API_URL: /api
 
   docker-build:
-    name: Frontend Nginx Container Build Verification
+    name: Frontend Docker Build Verification
     runs-on: ubuntu-latest
     needs: build-verify
 
@@ -41,12 +42,108 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
+      - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker Image (Without Publishing)
+      - name: Build Docker Image
         uses: docker/build-push-action@v5
         with:
           context: .
           push: false
           tags: netfil-frontend:test
+
+  deploy-production:
+    name: Deploy Frontend to AWS Lightsail
+    runs-on: ubuntu-latest
+    needs: docker-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Deploy to Lightsail
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.LIGHTSAIL_HOST }}
+          username: ${{ secrets.LIGHTSAIL_USER }}
+          key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          fingerprint: SHA256:SXHPNkFPA4COxOaBoD1yP4RKaOKJepS4fYbj/EQ8WO0
+          timeout: 60s
+          command_timeout: 15m
+          script: |
+            set -eu
+
+            echo "Starting frontend deployment..."
+
+            cd /opt/netfil-erp/frontend
+
+            if [ -n "$(git status --porcelain)" ]; then
+              echo "ERROR: Production frontend repository has uncommitted changes."
+              exit 1
+            fi
+
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            sudo docker network inspect netfil-prod-network >/dev/null
+
+            BACKUP="netfil-frontend-prod-rollback"
+
+            sudo docker rm -f "$BACKUP" >/dev/null 2>&1 || true
+
+            echo "Building new frontend image..."
+            sudo docker build -t netfil-frontend:prod .
+
+            echo "Preserving current frontend container..."
+            sudo docker stop netfil-frontend-prod
+
+            if ! sudo docker rename netfil-frontend-prod "$BACKUP"; then
+              sudo docker start netfil-frontend-prod
+              exit 1
+            fi
+
+            echo "Starting new frontend container..."
+
+            if ! sudo docker run -d \
+              --name netfil-frontend-prod \
+              --restart unless-stopped \
+              --network netfil-prod-network \
+              -p 80:80 \
+              netfil-frontend:prod; then
+
+              echo "New container failed. Restoring previous container..."
+              sudo docker rename "$BACKUP" netfil-frontend-prod
+              sudo docker start netfil-frontend-prod
+              exit 1
+            fi
+
+            echo "Checking production health..."
+
+            HEALTHY=0
+
+            for attempt in $(seq 1 12); do
+              if curl -fsS http://127.0.0.1/ >/dev/null && \
+                 curl -fsS http://127.0.0.1/api/health >/dev/null; then
+                HEALTHY=1
+                break
+              fi
+
+              echo "Health check attempt $attempt failed. Retrying..."
+              sleep 10
+            done
+
+            if [ "$HEALTHY" -ne 1 ]; then
+              echo "Health check failed. Rolling back..."
+
+              sudo docker rm -f netfil-frontend-prod || true
+              sudo docker rename "$BACKUP" netfil-frontend-prod
+              sudo docker start netfil-frontend-prod
+
+              exit 1
+            fi
+
+            echo "Deployment successful!"
+
+            sudo docker rm "$BACKUP"
+
+            echo "Deployed commit:"
+            git rev-parse HEAD
