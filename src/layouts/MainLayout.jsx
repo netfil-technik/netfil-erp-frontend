@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAppDispatch, useAppSelector } from '../app/hooks';
 import {
   toggleSidebar as toggleSidebarAction,
+  setSidebarCollapsed,
   toggleMobileSidebar,
   setMobileSidebarOpen,
   toggleNavGroup,
@@ -170,6 +171,12 @@ const MainLayout = () => {
 
   const toggleGroup = (groupId) => {
     dispatch(toggleNavGroup(groupId));
+  };
+
+  const handleNavLinkClick = () => {
+    if (isMobile) {
+      dispatch(setMobileSidebarOpen(false));
+    }
   };
 
   const handleLogout = () => {
@@ -417,7 +424,7 @@ return (
     {isMobile && mobileOpen && (
       <div
         className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 transition-opacity duration-300"
-        onClick={() => setMobileOpen(false)}
+        onClick={() => dispatch(setMobileSidebarOpen(false))}
       />
     )}
 
@@ -444,7 +451,8 @@ return (
         {/* Close button for mobile drawer */}
         {isMobile && (
           <button
-            onClick={() => setMobileOpen(false)}
+            type="button"
+            onClick={() => dispatch(setMobileSidebarOpen(false))}
             className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors shrink-0"
           >
             <X size={18} />
@@ -486,8 +494,8 @@ return (
                         type="button"
                         onClick={() => {
                           if (collapsed && !isMobile) {
-                            setCollapsed(false);
-                            setExpandedGroups((prev) => ({ ...prev, [item.id]: true }));
+                            dispatch(setSidebarCollapsed(false));
+                            dispatch(setNavGroups({ [item.id]: true }));
                           } else {
                             toggleGroup(item.id);
                           }
@@ -576,6 +584,7 @@ return (
                                       <NavLink
                                         key={subChild.path}
                                         to={subChild.path}
+                                        onClick={handleNavLinkClick}
                                         className={({ isActive }) => `
                                             flex items-center gap-2 px-2 py-1.5 rounded-md text-[12px] font-medium
                                             transition-all duration-200 relative group whitespace-nowrap
@@ -602,6 +611,7 @@ return (
                             <NavLink
                               key={child.path}
                               to={child.path}
+                              onClick={handleNavLinkClick}
                               className={({ isActive }) => `
                                   flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] font-medium
                                   transition-all duration-200 relative group whitespace-nowrap
@@ -627,6 +637,7 @@ return (
                   <NavLink
                     key={item.path}
                     to={item.path}
+                    onClick={handleNavLinkClick}
                     title={collapsed && !isMobile ? item.label : undefined}
                     className={({ isActive }) => `
                         flex items-center py-2 rounded-lg text-xs font-medium
