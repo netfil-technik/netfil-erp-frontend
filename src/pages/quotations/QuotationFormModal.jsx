@@ -146,6 +146,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       hsnCode: '',
       filterGrade: null,
       filterGradeName: '',
+      filterGradeVariant: '',
       drawing: null,
       drawingSnapshot: null,
       remarks: '',
@@ -256,6 +257,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const filterGradeRef = reqItem.filterGrade || itemObj?.filterGrade || selectedReq?.filterGrade || null;
     const filterGradeId = typeof filterGradeRef === 'object' ? filterGradeRef?._id : filterGradeRef;
     const filterGradeName = typeof filterGradeRef === 'object' ? filterGradeRef?.filterGrade : '';
+    const filterGradeVariant = reqItem.filterGradeVariant || reqItem.dimensions?.filterGradeVariant || itemObj?.gradeVariant?.variantId || itemObj?.filterGradeVariant || '';
 
     return {
       item: itemId,
@@ -267,6 +269,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       hsnCode: hsnCode,
       filterGrade: filterGradeId || null,
       filterGradeName: filterGradeName,
+      filterGradeVariant,
       drawing: reqItem.drawing?._id || reqItem.drawing || itemObj?.drawing?._id || itemObj?.drawing || null,
       drawingSnapshot: reqItem.drawingSnapshot || itemObj?.drawingSnapshot || null,
       constructionType: constructionTypeVal,
@@ -367,6 +370,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           flangeDesignSnapshot: it.flangeDesignSnapshot || null,
           filterGrade: it.filterGrade?._id || it.filterGrade || it.item?.filterGrade?._id || it.item?.filterGrade || null,
           filterGradeName: it.filterGrade?.filterGrade || it.item?.filterGrade?.filterGrade || it.drawingSnapshot?.filterGradeName || '',
+          filterGradeVariant: it.filterGradeVariant || it.item?.gradeVariant?.variantId || it.item?.filterGradeVariant || '',
           drawing: it.drawing?._id || it.drawing || null,
           drawingSnapshot: it.drawingSnapshot || null,
           dimensions: it.dimensions || {},
@@ -703,6 +707,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const fgRef = targetItem?.filterGrade;
     const fgId = typeof fgRef === 'object' ? fgRef?._id : fgRef;
     const fgName = typeof fgRef === 'object' ? fgRef?.filterGrade : '';
+    const resolvedVariant = targetItem?.gradeVariant?.variantId || targetItem?.filterGradeVariant || '';
+    const resolvedConstruction = targetItem?.constructionType || targetItem?.filterType || '';
     setLineItems((prev) => {
       const next = [...prev];
       next[index] = {
@@ -710,6 +716,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         item: itemId,
         filterGrade: fgId || null,
         filterGradeName: fgName,
+        filterGradeVariant: resolvedVariant,
+        ...(resolvedConstruction ? { constructionType: resolvedConstruction.toUpperCase() } : {}),
         drawing: targetItem?.drawing?._id || targetItem?.drawing || null,
         drawingSnapshot: targetItem?.drawingSnapshot || null,
         itemCategory: targetItem ? targetItem.itemCategory?._id || targetItem.itemCategory : '',
@@ -952,6 +960,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         flangeDesign: item.flangeDesign || null,
         flangeDesignSnapshot: item.flangeDesignSnapshot || null,
         filterGrade: item.filterGrade || null,
+        filterGradeVariant: item.filterGradeVariant || '',
         drawing: item.drawing || null,
         drawingSnapshot: item.drawingSnapshot || null,
         dimensions: {

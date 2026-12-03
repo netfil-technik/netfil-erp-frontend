@@ -35,49 +35,51 @@ const findFilterGradeVariant = (filterGrade, itemDoc = {}, it = {}) => {
     return null;
   }
   const variants = filterGrade.variants;
-  if (variants.length === 1) return variants[0];
+  const variantKey = String(
+    it.filterGradeVariant ||
+    it.dimensions?.filterGradeVariant ||
+    itemDoc.filterGradeVariant ||
+    itemDoc.gradeVariant?.variantId ||
+    ''
+  ).trim();
 
-  const variantKey = (itemDoc.filterGradeVariant || it.filterGradeVariant || '').trim();
+  if (!variantKey) {
+    return null;
+  }
+
   const construction = (it.constructionType || it.dimensions?.constructionType || itemDoc.constructionType || '').trim().toUpperCase();
 
-  if (variantKey) {
-    const found = variants.find((v) => {
-      if (v._id && String(v._id) === variantKey) return true;
-      const k1 = [v.filterClass, v.mountingType || v.filterType, v.temperature, v.media].join('||').toLowerCase();
-      const k2 = [v.filterClass, v.filterType || v.mountingType, v.temperature, v.media].join('||').toLowerCase();
-      const vk = variantKey.toLowerCase();
-      return vk === k1 || vk === k2;
-    });
-    if (found) return found;
+  const found = variants.find((v) => {
+    if (v._id && String(v._id).toLowerCase() === variantKey.toLowerCase()) return true;
+    const k1 = [v.filterClass, v.mountingType || v.filterType, v.temperature, v.media].join('||').toLowerCase();
+    const k2 = [v.filterClass, v.filterType || v.mountingType, v.temperature, v.media].join('||').toLowerCase();
+    const vk = variantKey.toLowerCase();
+    return vk === k1 || vk === k2;
+  });
+  if (found) return found;
 
-    if (variantKey.includes('||')) {
-      const parts = variantKey.split('||').map((p) => p.trim().toLowerCase()).filter(Boolean);
-      const foundPartial = variants.find((v) => {
-        const vParts = [v.filterClass, v.mountingType, v.filterType, v.temperature, v.media].map((x) => (x || '').toLowerCase());
-        return parts.every((part) => vParts.some((vp) => vp.includes(part) || part.includes(vp)));
-      });
-      if (foundPartial) return foundPartial;
-    }
-
-    const foundByName = variants.find((v) => {
-      const fc = (v.filterClass || '').toLowerCase();
-      const ft = (v.filterType || '').toLowerCase();
-      const mt = (v.mountingType || '').toLowerCase();
-      const vk = variantKey.toLowerCase();
-      return fc === vk || ft === vk || mt === vk || vk.includes(fc) || vk.includes(ft);
+  if (variantKey.includes('||')) {
+    const parts = variantKey.split('||').map((p) => p.trim().toLowerCase()).filter(Boolean);
+    const foundPartial = variants.find((v) => {
+      const vParts = [v.filterClass, v.mountingType, v.filterType, v.temperature, v.media].map((x) => (x || '').toLowerCase());
+      return parts.every((part) => vParts.some((vp) => vp.includes(part) || part.includes(vp)));
     });
-    if (foundByName) return foundByName;
+    if (foundPartial) return foundPartial;
   }
 
-  if (construction) {
-    const constMatches = variants.filter((v) => {
-      const m = (v.mountingType || v.filterType || '').toUpperCase();
-      return m.includes(construction);
-    });
-    if (constMatches.length > 0) return constMatches[0];
-  }
-
-  return variants[0];
+  const foundByName = variants.find((v) => {
+    const fc = (v.filterClass || '').toLowerCase();
+    const ft = (v.filterType || '').toLowerCase();
+    const mt = (v.mountingType || '').toLowerCase();
+    const vk = variantKey.toLowerCase();
+    const matchesText = fc === vk || ft === vk || mt === vk || vk.includes(fc) || (ft && vk.includes(ft));
+    if (!matchesText) return false;
+    if (!construction) return true;
+    const vConst = (v.mountingType || v.filterType || '').toUpperCase();
+    if (!vConst) return true;
+    return vConst.includes(construction);
+  });
+  return foundByName || null;
 };
 
 const formatPressureDropValue = (rawInit, rawFinal, rawGeneral) => {
