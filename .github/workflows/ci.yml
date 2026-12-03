@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
   build-verify:
     name: Frontend Tests and Vite Build
@@ -59,91 +62,159 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
-      - name: Deploy to Lightsail
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.LIGHTSAIL_HOST }}
-          username: ${{ secrets.LIGHTSAIL_USER }}
-          key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
-          fingerprint: SHA256:SXHPNkFPA4COxOaBoD1yP4RKaOKJepS4fYbj/EQ8WO0
-          timeout: 60s
-          command_timeout: 15m
-          script: |
-            set -eu
+      - name: Configure Native SSH
+        shell: bash
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          set -euo pipefail
 
-            echo "Starting frontend deployment..."
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
 
-            cd /opt/netfil-erp/frontend
+          printf '%s\n' "$LIGHTSAIL_SSH_KEY" > "$HOME/.ssh/lightsail_key"
+          chmod 600 "$HOME/.ssh/lightsail_key"
 
-            if [ -n "$(git status --porcelain)" ]; then
-              echo "ERROR: Production frontend repository has uncommitted changes."
-              exit 1
+          echo "Fetching Lightsail ED25519 host key..."
+
+          ssh-keyscan -T 10 -t ed25519 "$LIGHTSAIL_HOST" \
+            > "$HOME/.ssh/known_hosts"
+
+          ACTUAL_FINGERPRINT=$(ssh-keygen -lf "$HOME/.ssh/known_hosts" | awk 'NR==1 {print $2}')
+
+          EXPECTED_FINGERPRINT="SHA256:SXHPNkFPA4COxOaBoD1yP4RKaOKJepS4fYbj/EQ8WO0"
+
+          if [ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
+            echo "ERROR: Lightsail host fingerprint mismatch!"
+            exit 1
+          fi
+
+          echo "Lightsail host fingerprint verified."
+
+      - name: Deploy Frontend on Lightsail
+        shell: bash
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+        run: |
+          set -euo pipefail
+
+          ssh \
+            -i "$HOME/.ssh/lightsail_key" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" 'bash -s' <<'REMOTE_SCRIPT'
+
+          set -Eeuo pipefail
+
+          PROJECT="/opt/netfil-erp/frontend"
+          CONTAINER="netfil-frontend-prod"
+          BACKUP="netfil-frontend-prod-rollback"
+          IMAGE="netfil-frontend:prod"
+          NETWORK="netfil-prod-network"
+
+          echo "Starting frontend deployment..."
+
+          cd "$PROJECT"
+
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "ERROR: Production frontend repository has uncommitted changes."
+            exit 1
+          fi
+
+          echo "Updating production source..."
+
+          git fetch origin main
+          git checkout main
+          git pull --ff-only origin main
+
+          echo "Checking Docker network..."
+
+          sudo docker network inspect "$NETWORK" >/dev/null
+
+          if ! sudo docker inspect "$CONTAINER" >/dev/null 2>&1; then
+            echo "ERROR: Existing frontend container not found."
+            exit 1
+          fi
+
+          if sudo docker inspect "$BACKUP" >/dev/null 2>&1; then
+            echo "ERROR: Previous rollback container exists."
+            echo "Inspect it before starting another deployment."
+            exit 1
+          fi
+
+          echo "Building frontend image..."
+
+          sudo docker build -t "$IMAGE" .
+
+          echo "Stopping previous frontend..."
+
+          sudo docker stop "$CONTAINER"
+          sudo docker rename "$CONTAINER" "$BACKUP"
+
+          echo "Starting updated frontend..."
+
+          if ! sudo docker run -d \
+            --name "$CONTAINER" \
+            --restart unless-stopped \
+            --network "$NETWORK" \
+            -p 80:80 \
+            "$IMAGE"; then
+
+            echo "New container failed to start. Restoring previous frontend..."
+
+            sudo docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+            sudo docker rename "$BACKUP" "$CONTAINER"
+            sudo docker start "$CONTAINER"
+
+            exit 1
+          fi
+
+          echo "Running frontend health checks..."
+
+          HEALTHY=0
+
+          for attempt in $(seq 1 12); do
+
+            if curl -fsS http://127.0.0.1/ >/dev/null && \
+               sudo docker exec "$CONTAINER" nginx -t >/dev/null 2>&1; then
+
+              HEALTHY=1
+              break
             fi
 
-            git fetch origin main
-            git checkout main
-            git pull --ff-only origin main
+            echo "Health check $attempt failed. Retrying in 10 seconds..."
+            sleep 10
 
-            sudo docker network inspect netfil-prod-network >/dev/null
+          done
 
-            BACKUP="netfil-frontend-prod-rollback"
+          if [ "$HEALTHY" -ne 1 ]; then
 
-            sudo docker rm -f "$BACKUP" >/dev/null 2>&1 || true
+            echo "Frontend health check failed. Rolling back..."
 
-            echo "Building new frontend image..."
-            sudo docker build -t netfil-frontend:prod .
+            sudo docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+            sudo docker rename "$BACKUP" "$CONTAINER"
+            sudo docker start "$CONTAINER"
 
-            echo "Preserving current frontend container..."
-            sudo docker stop netfil-frontend-prod
+            exit 1
+          fi
 
-            if ! sudo docker rename netfil-frontend-prod "$BACKUP"; then
-              sudo docker start netfil-frontend-prod
-              exit 1
-            fi
+          echo "Frontend deployment successful!"
 
-            echo "Starting new frontend container..."
+          sudo docker rm "$BACKUP"
 
-            if ! sudo docker run -d \
-              --name netfil-frontend-prod \
-              --restart unless-stopped \
-              --network netfil-prod-network \
-              -p 80:80 \
-              netfil-frontend:prod; then
+          echo "Deployed frontend commit:"
+          git rev-parse HEAD
 
-              echo "New container failed. Restoring previous container..."
-              sudo docker rename "$BACKUP" netfil-frontend-prod
-              sudo docker start netfil-frontend-prod
-              exit 1
-            fi
+          echo "Checking backend API through frontend proxy..."
 
-            echo "Checking production health..."
+          if curl -fsS http://127.0.0.1/api/health >/dev/null; then
+            echo "Backend API proxy is healthy."
+          else
+            echo "WARNING: Backend API health check failed. Frontend is running."
+          fi
 
-            HEALTHY=0
-
-            for attempt in $(seq 1 12); do
-              if curl -fsS http://127.0.0.1/ >/dev/null && \
-                 curl -fsS http://127.0.0.1/api/health >/dev/null; then
-                HEALTHY=1
-                break
-              fi
-
-              echo "Health check attempt $attempt failed. Retrying..."
-              sleep 10
-            done
-
-            if [ "$HEALTHY" -ne 1 ]; then
-              echo "Health check failed. Rolling back..."
-
-              sudo docker rm -f netfil-frontend-prod || true
-              sudo docker rename "$BACKUP" netfil-frontend-prod
-              sudo docker start netfil-frontend-prod
-
-              exit 1
-            fi
-
-            echo "Deployment successful!"
-
-            sudo docker rm "$BACKUP"
-
-            echo "Deployed commit:"
-            git rev-parse HEAD
+          REMOTE_SCRIPT
