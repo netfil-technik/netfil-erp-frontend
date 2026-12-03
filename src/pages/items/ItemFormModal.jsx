@@ -456,7 +456,7 @@ const ItemFormModal = ({
         itemType: item.itemType || PRODUCT_TYPE_TO_ITEM_TYPE[item.productType] || 'raw_material',
         productType: item.productType || (item.filterGrade ? 'FILTER' : 'RAW_ITEM'),
         filterGrade: item.filterGrade?._id || item.filterGrade || '',
-        filterGradeVariant: item.filterGradeVariant || '',
+        filterGradeVariant: item.gradeVariant?.variantId || item.filterGradeVariant || '',
         drawing: item.drawing?._id || item.drawing || '',
         drawingSnapshot: item.drawingSnapshot || null,
         status: item.status || 'active',

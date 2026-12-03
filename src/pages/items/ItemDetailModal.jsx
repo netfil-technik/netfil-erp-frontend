@@ -3,15 +3,27 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
-import { useGetItemSpecificationsQuery, useRemoveItemSpecificationMutation } from '../../features/products/productsApi';
+import { useGetItemByIdQuery, useGetItemSpecificationsQuery, useRemoveItemSpecificationMutation } from '../../features/products/productsApi';
 import { Edit, Sliders, Layers, Package, Scale, ShieldCheck, FileText, History, Maximize2, Wind, Trash2 } from 'lucide-react';
 
-const ItemDetailModal = ({ item, isOpen, onClose, onEdit, canEdit }) => {
+const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }) => {
   const [activeTab, setActiveTab] = useState('general'); // 'general' | 'specifications' | 'uom' | 'inventory' | 'accounting_history'
   const [removeItemSpecMutation] = useRemoveItemSpecificationMutation();
   const [deletingSpecId, setDeletingSpecId] = useState(null);
   const [specError, setSpecError] = useState('');
   const [specSuccess, setSpecSuccess] = useState('');
+
+  const {
+    data: itemDetailData,
+    isLoading: loadingItemDetails,
+    isFetching: fetchingItemDetails,
+  } = useGetItemByIdQuery(initialItem?._id, {
+    skip: !isOpen || !initialItem?._id
+  });
+
+  const item = itemDetailData?.item || initialItem;
+  const detailsLoaded = Boolean(itemDetailData?.item);
+  const isWaitingForVariantDetails = Boolean(initialItem?._id) && !detailsLoaded && (loadingItemDetails || fetchingItemDetails);
 
   const { data: specsData, isLoading: loadingSpecs } = useGetItemSpecificationsQuery(item?._id, {
     skip: !isOpen || !item?._id
@@ -61,6 +73,10 @@ const ItemDetailModal = ({ item, isOpen, onClose, onEdit, canEdit }) => {
   };
 
   const isFilterItem = item.productType === 'FILTER' || !!item.constructionType || !!item.filterLength || !!item.filterGrade;
+  const selectedGradeVariant = item.gradeVariant || null;
+  const gradeConfigurationsCount = typeof item.gradeConfigurationsCount === 'number'
+    ? item.gradeConfigurationsCount
+    : (Array.isArray(item.filterGrade?.variants) ? item.filterGrade.variants.length : null);
   const isFlangeItem = (item.constructionType || '').toUpperCase() === 'FLANGE';
   const itemInnerL = item.innerLength ?? item.filterLength ?? (item.outerLength ? (isFlangeItem ? Number(item.outerLength) - 60 : Number(item.outerLength)) : null);
   const itemInnerW = item.innerWidth ?? item.filterWidth ?? (item.outerWidth ? (isFlangeItem ? Number(item.outerWidth) - 60 : Number(item.outerWidth)) : null);
@@ -308,71 +324,76 @@ const ItemDetailModal = ({ item, isOpen, onClose, onEdit, canEdit }) => {
                     </div>
                     <div>
                       <div className="text-[10px] text-blue-600 uppercase font-semibold">Variants</div>
-                      <div className="text-sm font-bold text-blue-900 mt-0.5">{item.filterGrade.variants?.length || 0} configurations</div>
+                      <div className="text-sm font-bold text-blue-900 mt-0.5">
+                        {isWaitingForVariantDetails && gradeConfigurationsCount === null
+                          ? 'Loading...'
+                          : gradeConfigurationsCount !== null
+                            ? `${gradeConfigurationsCount} ${gradeConfigurationsCount === 1 ? 'configuration' : 'configurations'}`
+                            : '—'}
+                      </div>
                     </div>
                   </div>
                   
-                  {item.filterGradeVariant ? (() => {
-                    const selectedVariantObj = item.filterGrade.variants?.find(
-                      v => (v._id && String(v._id) === item.filterGradeVariant)
-                           || [v.filterClass, v.mountingType || v.filterType, v.temperature, v.media].join('||') === item.filterGradeVariant
-                           || [v.filterClass, v.filterType, v.temperature, v.media].join('||') === item.filterGradeVariant
-                    );
-                    
-                    if (!selectedVariantObj) return (
-                      <div className="mt-3 pt-3 border-t border-blue-100">
-                        <div className="text-xs text-red-600 font-semibold flex items-center gap-1.5">
-                          Variant not selected or valid
-                        </div>
-                      </div>
-                    );
-
-                    return (
-                      <div className="mt-3 pt-3 border-t border-blue-100">
-                        <div className="text-[11px] text-blue-800 uppercase font-bold mb-2 flex items-center gap-1.5">
-                          Selected Technical Specification
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-4 bg-white p-3 rounded border border-blue-100">
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Class</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.filterClass || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Construction</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.mountingType || selectedVariantObj.filterType || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Temperature</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.temperature || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Media</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.media || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Efficiency</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.efficiency || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Initial PD</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.initialPressureDrop || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">Final PD</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.finalPressureDrop || '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-blue-600 uppercase font-semibold">No. of Folds</div>
-                            <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.noOfFolds || item.noOfFolds || '—'}</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })() : (
+                  {selectedGradeVariant ? (
                     <div className="mt-3 pt-3 border-t border-blue-100">
-                        <div className="text-xs text-orange-600 font-semibold flex items-center gap-1.5">
-                          Variant not selected
+                      <div className="text-[11px] text-blue-800 uppercase font-bold mb-2 flex items-center justify-between gap-2 flex-wrap">
+                        <span className="flex items-center gap-1.5">Selected Technical Specification</span>
+                        {selectedGradeVariant.variantName && (
+                          <span className="text-xs font-bold text-blue-900 bg-white border border-blue-200 px-2.5 py-0.5 rounded normal-case">
+                            {selectedGradeVariant.variantName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-4 bg-white p-3 rounded border border-blue-100">
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Grade Variant</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.variantName || '—'}</div>
                         </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Class</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.filterClass || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Construction</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.construction || selectedGradeVariant.mountingType || selectedGradeVariant.filterType || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Temperature</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.temperature || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Media</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.media || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Efficiency</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.efficiency || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Initial PD</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.initialPressureDrop || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">Final PD</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.finalPressureDrop || '—'}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-blue-600 uppercase font-semibold">No. of Folds</div>
+                          <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.foldRange || selectedGradeVariant.noOfFolds || '—'}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : isWaitingForVariantDetails ? (
+                    <div className="mt-3 pt-3 border-t border-blue-100">
+                      <div className="text-xs text-slate-500 font-medium">
+                        Loading variant details...
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 pt-3 border-t border-blue-100">
+                      <div className="text-xs text-orange-600 font-semibold flex items-center gap-1.5">
+                        Variant not selected
+                      </div>
                     </div>
                   )}
                 </div>
@@ -677,48 +698,50 @@ const ItemDetailModal = ({ item, isOpen, onClose, onEdit, canEdit }) => {
                   </div>
                 </div>
 
-                {item.filterGradeVariant && (() => {
-                  const selectedVariantObj = item.filterGrade.variants?.find(
-                    v => (v._id && String(v._id) === item.filterGradeVariant)
-                         || [v.filterClass, v.mountingType || v.filterType, v.temperature, v.media].join('||') === item.filterGradeVariant
-                         || [v.filterClass, v.filterType, v.temperature, v.media].join('||') === item.filterGradeVariant
-                  );
-
-                  if (!selectedVariantObj) return null;
-
-                  return (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2.5 rounded border border-blue-100 text-xs">
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Class</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.filterClass || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Construction</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.mountingType || selectedVariantObj.filterType || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Temperature</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.temperature || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Media</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.media || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Efficiency</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.efficiency || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Initial PD</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.initialPressureDrop || '—'}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-blue-600 uppercase font-semibold">Final PD</div>
-                        <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedVariantObj.finalPressureDrop || '—'}</div>
-                      </div>
+                {selectedGradeVariant ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white p-2.5 rounded border border-blue-100 text-xs">
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Grade Variant</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.variantName || '—'}</div>
                     </div>
-                  );
-                })()}
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Class</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.filterClass || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Construction</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.construction || selectedGradeVariant.mountingType || selectedGradeVariant.filterType || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Temperature</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.temperature || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Media</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.media || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Efficiency</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.efficiency || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Initial PD</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.initialPressureDrop || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">Final PD</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.finalPressureDrop || '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-blue-600 uppercase font-semibold">No. of Folds</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">{selectedGradeVariant.foldRange || selectedGradeVariant.noOfFolds || '—'}</div>
+                    </div>
+                  </div>
+                ) : isWaitingForVariantDetails ? (
+                  <div className="text-xs text-slate-500 font-medium">Loading variant details...</div>
+                ) : (
+                  <div className="text-xs text-orange-600 font-semibold">Variant not selected</div>
+                )}
               </div>
             )}
 
