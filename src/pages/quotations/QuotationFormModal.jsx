@@ -92,7 +92,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       : (Array.isArray(employeesData?.data) ? employeesData.data : (Array.isArray(employeesData) ? employeesData : []));
   }, [employeesData]);
 
-  const { deliveryTermsList, paymentTermsList, leadTimeTermsList, modelTermsList } = useMemo(
+  const { deliveryTermsList, paymentTermsList, leadTimeTermsList } = useMemo(
     () => groupActiveTermsByType(termsData),
     [termsData]
   );
@@ -132,7 +132,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     paymentTerms: '',
     deliveryTerms: '',
     leadTimeTerms: '',
-    modelTerms: '',
     generalTerms: '',
     remarks: '',
   });
@@ -435,7 +434,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
-          modelTerms: q.modelTerms || '',
           generalTerms: q.generalTerms || '',
           remarks: q.remarks || '',
         });
@@ -462,7 +460,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
-          modelTerms: q.modelTerms || '',
           generalTerms: q.generalTerms || '',
           remarks: q.remarks || '',
         });
@@ -481,7 +478,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         paymentTerms: prev.paymentTerms || formatMasterTermValue(paymentTermsList[0]),
         deliveryTerms: prev.deliveryTerms || formatMasterTermValue(deliveryTermsList[0]),
         leadTimeTerms: prev.leadTimeTerms || formatMasterTermValue(leadTimeTermsList[0]),
-        modelTerms: prev.modelTerms || '',
       }));
     }
   }, [isOpen, isEdit, quotationDetailData, requirements, items, uoms, paymentTermsList, deliveryTermsList, leadTimeTermsList]);
@@ -996,7 +992,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         paymentTerms: formData.paymentTerms,
         deliveryTerms: formData.deliveryTerms,
         leadTimeTerms: formData.leadTimeTerms,
-        modelTerms: formData.modelTerms,
         generalTerms: formData.generalTerms,
         remarks: formData.remarks,
         items: lineItemsPayload,
@@ -1711,13 +1706,6 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   placeholder: 'e.g. 3-4 Weeks...',
                   selectPlaceholder: '-- Choose Master Lead Time --',
                   list: leadTimeTermsList,
-                },
-                {
-                  key: 'modelTerms',
-                  label: 'Model',
-                  placeholder: 'Optional model clause...',
-                  selectPlaceholder: '-- Choose Master Model --',
-                  list: modelTermsList,
                 },
               ].map((termCfg) => (
                 <div key={termCfg.key}>

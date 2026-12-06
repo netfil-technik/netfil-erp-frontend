@@ -946,7 +946,6 @@ const QuotationDetailModal = ({
                 <div><strong>Payment Terms:</strong> {displayQuotation.paymentTerms || 'As per standard agreement'}</div>
                 <div><strong>Delivery Term:</strong> {displayQuotation.deliveryTerms || 'FOB Ex-works'}</div>
                 <div><strong>Lead Time:</strong> {displayQuotation.leadTimeTerms || '3–4 Weeks'}</div>
-                {displayQuotation.modelTerms && <div><strong>Model:</strong> {displayQuotation.modelTerms}</div>}
                 <div><strong>General Terms:</strong> {displayQuotation.generalTerms || 'None specified'}</div>
                 {displayQuotation.remarks && <div><strong>Remarks:</strong> {displayQuotation.remarks}</div>}
               </div>
