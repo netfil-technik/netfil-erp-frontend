@@ -2,7 +2,8 @@ import React from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
-import { Trash2, Truck, CreditCard, ShieldAlert } from 'lucide-react';
+import { Trash2, ShieldAlert } from 'lucide-react';
+import { getTermTypeMeta } from './termConstants';
 
 const DeleteTermModal = ({
   isOpen,
@@ -13,13 +14,14 @@ const DeleteTermModal = ({
 }) => {
   if (!isOpen || !term) return null;
 
-  const isDelivery = term.termType === 'DELIVERY';
+  const typeMeta = getTermTypeMeta(term.termType);
+  const TypeIcon = typeMeta.icon;
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Delete ${isDelivery ? 'Delivery' : 'Payment'} Term`}
+      title={`Delete ${typeMeta.label}`}
       maxWidth="480px"
       footer={
         <div className="flex items-center justify-between w-full">
@@ -42,7 +44,7 @@ const DeleteTermModal = ({
               icon={Trash2}
               className="text-xs px-3.5 py-1.5 shadow-sm font-semibold"
             >
-              {loading ? 'Deleting...' : `Delete ${isDelivery ? 'Delivery' : 'Payment'} Term`}
+              {loading ? 'Deleting...' : `Delete ${typeMeta.label}`}
             </Button>
           </div>
         </div>
@@ -54,11 +56,7 @@ const DeleteTermModal = ({
           <div className="flex items-start justify-between gap-3 mb-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 text-slate-600 flex items-center justify-center shrink-0 shadow-2xs">
-                {isDelivery ? (
-                  <Truck size={16} className="text-blue-600" />
-                ) : (
-                  <CreditCard size={16} className="text-emerald-600" />
-                )}
+                <TypeIcon size={16} className={typeMeta.iconTextClass} />
               </div>
               <div className="min-w-0">
                 <h4 className="text-sm font-bold text-slate-900 truncate">
@@ -66,7 +64,7 @@ const DeleteTermModal = ({
                 </h4>
                 <div className="flex items-center gap-2 mt-0.5">
                   <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                    Type: {term.termType}
+                    Type: {typeMeta.label}
                   </span>
                 </div>
               </div>

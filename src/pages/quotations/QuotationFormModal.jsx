@@ -8,6 +8,12 @@ import {
   useGetQuotationByIdQuery,
 } from '../../features/quotations/quotationsApi';
 import { useLazyGetClientsQuery, useGetUOMsQuery, useGetTermsQuery } from '../../features/masterData/masterDataApi';
+import {
+  formatMasterTermValue,
+  findMatchingMasterTermValue,
+  groupActiveTermsByType,
+} from '../terms/termConstants';
+import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
 import { useGetRequirementsQuery } from '../../features/requirements/requirementsApi';
 import { useGetProductsQuery } from '../../features/products/productsApi';
 import { useGetEmployeesQuery } from '../../features/employees/employeesApi';
@@ -86,15 +92,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       : (Array.isArray(employeesData?.data) ? employeesData.data : (Array.isArray(employeesData) ? employeesData : []));
   }, [employeesData]);
 
-  const { deliveryTermsList, paymentTermsList } = useMemo(() => {
-    const allTerms = (termsData?.terms && Array.isArray(termsData.terms))
-      ? termsData.terms
-      : (Array.isArray(termsData?.data) ? termsData.data : (Array.isArray(termsData) ? termsData : []));
-    return {
-      deliveryTermsList: allTerms.filter((t) => t.termType === 'DELIVERY' && t.isActive !== false),
-      paymentTermsList: allTerms.filter((t) => t.termType === 'PAYMENT' && t.isActive !== false),
-    };
-  }, [termsData]);
+  const { deliveryTermsList, paymentTermsList, leadTimeTermsList, modelTermsList } = useMemo(
+    () => groupActiveTermsByType(termsData),
+    [termsData]
+  );
 
   const loading = loadingReqs || loadingItems || loadingUoms || loadingEmps || loadingTerms || (isEdit && loadingDetail);
   const [customSubmitting, setCustomSubmitting] = useState(false);
@@ -130,7 +131,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     taxRate: 18,
     paymentTerms: '',
     deliveryTerms: '',
-    generalTerms: 'Freight extra at actuals.',
+    leadTimeTerms: '',
+    modelTerms: '',
+    generalTerms: '',
     remarks: '',
   });
 
@@ -210,10 +213,11 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     const fpm = Number(dims.faceVelocity || 500);
 
     let computedCfm = dims.cfm;
-    if (bw > 0 && bh > 0 && fpm > 0) {
-      const rawCfm = (bw / 304.8) * (bh / 304.8) * fpm;
-      const rounded10 = Math.round(rawCfm / 10) * 10;
-      computedCfm = (rounded10 === 0 && rawCfm > 0) ? Math.round(rawCfm) : rounded10;
+    const cfmOuterW = isFlange ? (ofw || bw) : (Number(dims.outerWidth) || bw);
+    const cfmOuterH = isFlange ? (ofh || bh) : (Number(dims.outerLength) || bh);
+    const recalculated = calculateOuterFilterCfm(cfmOuterW, cfmOuterH, fpm, dims.unit || 'mm');
+    if (recalculated !== null) {
+      computedCfm = recalculated;
     }
 
     const cleanDims = {
@@ -430,6 +434,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           taxRate: q.taxRate || 0,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
+          leadTimeTerms: q.leadTimeTerms || '',
+          modelTerms: q.modelTerms || '',
           generalTerms: q.generalTerms || '',
           remarks: q.remarks || '',
         });
@@ -455,6 +461,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           taxRate: q.taxRate || 0,
           paymentTerms: q.paymentTerms || '',
           deliveryTerms: q.deliveryTerms || '',
+          leadTimeTerms: q.leadTimeTerms || '',
+          modelTerms: q.modelTerms || '',
           generalTerms: q.generalTerms || '',
           remarks: q.remarks || '',
         });
@@ -470,11 +478,13 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       // Automatically default terms from Terms Master if creating a new quotation
       setFormData((prev) => ({
         ...prev,
-        paymentTerms: prev.paymentTerms || (paymentTermsList[0] ? (paymentTermsList[0].description ? `${paymentTermsList[0].termName} - ${paymentTermsList[0].description}` : paymentTermsList[0].termName) : ''),
-        deliveryTerms: prev.deliveryTerms || (deliveryTermsList[0] ? (deliveryTermsList[0].description ? `${deliveryTermsList[0].termName} - ${deliveryTermsList[0].description}` : deliveryTermsList[0].termName) : ''),
+        paymentTerms: prev.paymentTerms || formatMasterTermValue(paymentTermsList[0]),
+        deliveryTerms: prev.deliveryTerms || formatMasterTermValue(deliveryTermsList[0]),
+        leadTimeTerms: prev.leadTimeTerms || formatMasterTermValue(leadTimeTermsList[0]),
+        modelTerms: prev.modelTerms || '',
       }));
     }
-  }, [isOpen, isEdit, quotationDetailData, requirements, items, uoms, paymentTermsList, deliveryTermsList]);
+  }, [isOpen, isEdit, quotationDetailData, requirements, items, uoms, paymentTermsList, deliveryTermsList, leadTimeTermsList]);
 
   // Client Selection Async Handler
   const loadClientOptions = async (inputValue) => {
@@ -744,8 +754,9 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
   const calculateLineCFM = (line) => {
     const dims = line.dimensions || {};
-    let w = Number(dims.bodyWidth || dims.width) || 0;
-    let h = Number(dims.bodyHeight || dims.height) || 0;
+    const { outerWidth, outerHeight } = resolveOuterFilterSize(dims, line.constructionType);
+    let w = outerWidth || 0;
+    let h = outerHeight || 0;
     const unit = dims.unit || 'mm';
 
     if (!w || !h) {
@@ -758,22 +769,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     }
 
     const fpm = Number(line.faceVelocity || dims.faceVelocity) || 0;
-    if (w <= 0 || h <= 0 || fpm <= 0) return 0;
-
-    let hFt = h;
-    let wFt = w;
-    const u = String(unit).toLowerCase();
-    if (u === 'mm') {
-      hFt = h / 304.8;
-      wFt = w / 304.8;
-    } else if (u === 'inch' || u === 'in' || u === 'inches') {
-      hFt = h / 12;
-      wFt = w / 12;
-    }
-
-    const rawCfm = hFt * wFt * fpm;
-    const rounded10 = Math.round(rawCfm / 10) * 10;
-    return rounded10 === 0 && rawCfm > 0 ? Math.round(rawCfm) : rounded10;
+    return calculateOuterFilterCfm(w, h, fpm, unit) || 0;
   };
 
   const handleFaceVelocityChange = (index, value) => {
@@ -999,6 +995,8 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         taxRate: Number(formData.taxRate) || 0,
         paymentTerms: formData.paymentTerms,
         deliveryTerms: formData.deliveryTerms,
+        leadTimeTerms: formData.leadTimeTerms,
+        modelTerms: formData.modelTerms,
         generalTerms: formData.generalTerms,
         remarks: formData.remarks,
         items: lineItemsPayload,
@@ -1692,105 +1690,74 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
             </h4>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="form-label mb-0">Payment Terms</label>
-                  {paymentTermsList.length > 0 && (
-                    <span className="text-[11px] text-blue-600 font-medium">
-                      Terms Master ({paymentTermsList.length} available)
-                    </span>
+              {[
+                {
+                  key: 'paymentTerms',
+                  label: 'Payment Terms',
+                  placeholder: 'Payment terms...',
+                  selectPlaceholder: '-- Choose Master Payment Term --',
+                  list: paymentTermsList,
+                },
+                {
+                  key: 'deliveryTerms',
+                  label: 'Delivery Term',
+                  placeholder: 'Delivery term...',
+                  selectPlaceholder: '-- Choose Master Delivery Term --',
+                  list: deliveryTermsList,
+                },
+                {
+                  key: 'leadTimeTerms',
+                  label: 'Lead Time',
+                  placeholder: 'e.g. 3-4 Weeks...',
+                  selectPlaceholder: '-- Choose Master Lead Time --',
+                  list: leadTimeTermsList,
+                },
+                {
+                  key: 'modelTerms',
+                  label: 'Model',
+                  placeholder: 'Optional model clause...',
+                  selectPlaceholder: '-- Choose Master Model --',
+                  list: modelTermsList,
+                },
+              ].map((termCfg) => (
+                <div key={termCfg.key}>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="form-label mb-0">{termCfg.label}</label>
+                    {termCfg.list.length > 0 && (
+                      <span className="text-[11px] text-blue-600 font-medium">
+                        Terms Master ({termCfg.list.length} available)
+                      </span>
+                    )}
+                  </div>
+                  {termCfg.list.length > 0 && (
+                    <Select
+                      className="mb-1.5 text-xs bg-slate-50 border-slate-200"
+                      value={findMatchingMasterTermValue(termCfg.list, formData[termCfg.key])}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setFormData({ ...formData, [termCfg.key]: e.target.value });
+                        }
+                      }}
+                    >
+                      <option value="">{termCfg.selectPlaceholder}</option>
+                      {termCfg.list.map((t) => {
+                        const displayVal = formatMasterTermValue(t);
+                        return (
+                          <option key={t._id} value={displayVal}>
+                            {t.termName} {t.description ? `(${t.description})` : ''}
+                          </option>
+                        );
+                      })}
+                    </Select>
                   )}
+                  <Input
+                    type="text"
+                    placeholder={termCfg.placeholder}
+                    value={formData[termCfg.key]}
+                    onChange={(e) => setFormData({ ...formData, [termCfg.key]: e.target.value })}
+                  />
                 </div>
-                {paymentTermsList.length > 0 && (
-                  <Select
-                    className="mb-1.5 text-xs bg-slate-50 border-slate-200"
-                    value={
-                      paymentTermsList.find((t) => {
-                        const termWithDesc = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                        return t.termName === formData.paymentTerms || termWithDesc === formData.paymentTerms;
-                      }) ? (
-                        paymentTermsList.find((t) => {
-                          const termWithDesc = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                          return t.termName === formData.paymentTerms || termWithDesc === formData.paymentTerms;
-                        }).description
-                          ? `${paymentTermsList.find((t) => t.termName === formData.paymentTerms || `${t.termName} - ${t.description}` === formData.paymentTerms).termName} - ${paymentTermsList.find((t) => t.termName === formData.paymentTerms || `${t.termName} - ${t.description}` === formData.paymentTerms).description}`
-                          : formData.paymentTerms
-                      ) : ''
-                    }
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setFormData({ ...formData, paymentTerms: e.target.value });
-                      }
-                    }}
-                  >
-                    <option value="">-- Choose Master Payment Term --</option>
-                    {paymentTermsList.map((t) => {
-                      const displayVal = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                      return (
-                        <option key={t._id} value={displayVal}>
-                          {t.termName} {t.description ? `(${t.description})` : ''}
-                        </option>
-                      );
-                    })}
-                  </Select>
-                )}
-                <Input
-                  type="text"
-                  placeholder="Payment terms..."
-                  value={formData.paymentTerms}
-                  onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="form-label mb-0">Delivery Terms</label>
-                  {deliveryTermsList.length > 0 && (
-                    <span className="text-[11px] text-blue-600 font-medium">
-                      Terms Master ({deliveryTermsList.length} available)
-                    </span>
-                  )}
-                </div>
-                {deliveryTermsList.length > 0 && (
-                  <Select
-                    className="mb-1.5 text-xs bg-slate-50 border-slate-200"
-                    value={
-                      deliveryTermsList.find((t) => {
-                        const termWithDesc = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                        return t.termName === formData.deliveryTerms || termWithDesc === formData.deliveryTerms;
-                      }) ? (
-                        deliveryTermsList.find((t) => {
-                          const termWithDesc = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                          return t.termName === formData.deliveryTerms || termWithDesc === formData.deliveryTerms;
-                        }).description
-                          ? `${deliveryTermsList.find((t) => t.termName === formData.deliveryTerms || `${t.termName} - ${t.description}` === formData.deliveryTerms).termName} - ${deliveryTermsList.find((t) => t.termName === formData.deliveryTerms || `${t.termName} - ${t.description}` === formData.deliveryTerms).description}`
-                          : formData.deliveryTerms
-                      ) : ''
-                    }
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setFormData({ ...formData, deliveryTerms: e.target.value });
-                      }
-                    }}
-                  >
-                    <option value="">-- Choose Master Delivery Term --</option>
-                    {deliveryTermsList.map((t) => {
-                      const displayVal = t.description ? `${t.termName} - ${t.description}` : t.termName;
-                      return (
-                        <option key={t._id} value={displayVal}>
-                          {t.termName} {t.description ? `(${t.description})` : ''}
-                        </option>
-                      );
-                    })}
-                  </Select>
-                )}
-                <Input
-                  type="text"
-                  placeholder="Delivery terms..."
-                  value={formData.deliveryTerms}
-                  onChange={(e) => setFormData({ ...formData, deliveryTerms: e.target.value })}
-                />
-              </div>
+              ))}
 
               <div>
                 <label className="form-label">General Terms</label>

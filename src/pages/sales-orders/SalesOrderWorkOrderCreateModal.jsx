@@ -429,8 +429,10 @@ const SalesOrderWorkOrderCreateModal = ({
                   <span className="font-medium truncate max-w-[140px]">{commercialTerms.paymentTerms || '100% Adv'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Transport:</span>
-                  <span className="font-medium truncate max-w-[140px]">{commercialTerms.transportTerms || 'Ex-Works'}</span>
+                  <span className="text-slate-500">Delivery Term:</span>
+                  <span className="font-medium truncate max-w-[140px]">
+                    {previewData?.salesOrder?.deliveryTerms || commercialTerms.deliveryTerms || commercialTerms.transportTerms || '—'}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Freight:</span>

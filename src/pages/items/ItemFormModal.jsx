@@ -23,6 +23,7 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
+import { calculateOuterFilterCfm } from '../../utils/filterCfmHelper';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
 import {
   Image as ImageIcon,
@@ -736,22 +737,20 @@ const calculatedInnerDimensions = useMemo(() => {
 // Alias for backwards compatibility
 const calculatedOverallDimensions = calculatedInnerDimensions;
 
-// Calculated CFM based on active core / inner dimensions:
-// (Inner Length / 304.8) * (Inner Width / 304.8) * Face Velocity, rounded to nearest 10
+// Calculated CFM strictly from OUTER dimensions:
+// (Outer Length / 304.8) * (Outer Width / 304.8) * Face Velocity, rounded to nearest 10
 const calculatedCfm = useMemo(() => {
   if (!matchedFaceVelocityConfig || !formData.faceVelocityMaster) {
     return null;
   }
-  const innerL = calculatedInnerDimensions.innerLength;
-  const innerW = calculatedInnerDimensions.innerWidth;
+  const outerL = calculatedInnerDimensions.outerLength;
+  const outerW = calculatedInnerDimensions.outerWidth;
   const fv = Number(formData.faceVelocity);
-  if (!Number.isFinite(innerL) || innerL <= 0 || !Number.isFinite(innerW) || innerW <= 0 || !Number.isFinite(fv) || fv <= 0) {
+  if (!Number.isFinite(outerL) || outerL <= 0 || !Number.isFinite(outerW) || outerW <= 0 || !Number.isFinite(fv) || fv <= 0) {
     return null;
   }
-  const rawCfm = (innerL / 304.8) * (innerW / 304.8) * fv;
-  const rounded10 = Math.round(rawCfm / 10) * 10;
-  return rounded10 === 0 && rawCfm > 0 ? Math.round(rawCfm) : rounded10;
-}, [matchedFaceVelocityConfig, formData.faceVelocityMaster, calculatedInnerDimensions.innerLength, calculatedInnerDimensions.innerWidth, formData.faceVelocity]);
+  return calculateOuterFilterCfm(outerW, outerL, fv, 'mm');
+}, [matchedFaceVelocityConfig, formData.faceVelocityMaster, calculatedInnerDimensions.outerLength, calculatedInnerDimensions.outerWidth, formData.faceVelocity]);
 
 // Selected Filter Grade Object
 const selectedFg = useMemo(() => {

@@ -468,9 +468,19 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                     <span>{salesOrder.paymentTerms || 'Standard'}</span>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--neutral-500)' }}>Delivery Terms: </span>
+                    <span style={{ color: 'var(--neutral-500)' }}>Delivery Term: </span>
                     <span>{salesOrder.deliveryTerms || 'Standard'}</span>
                   </div>
+                  <div>
+                    <span style={{ color: 'var(--neutral-500)' }}>Lead Time: </span>
+                    <span>{salesOrder.leadTimeTerms || '3–4 Weeks'}</span>
+                  </div>
+                  {salesOrder.modelTerms && (
+                    <div>
+                      <span style={{ color: 'var(--neutral-500)' }}>Model: </span>
+                      <span>{salesOrder.modelTerms}</span>
+                    </div>
+                  )}
                 </div>
 
                 {salesOrder.remarks && (

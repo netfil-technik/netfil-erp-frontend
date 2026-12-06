@@ -477,7 +477,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   {/* Airflow CFM rating & Velocity */}
                   <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 rounded flex items-center justify-between text-xs">
                     <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
-                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from BOX Size):
+                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from Outer Size):
                     </span>
                     <span className="font-mono font-bold text-emerald-900">
                       {item.cfm ? `${item.cfm} CFM` : '—'} @ {item.faceVelocity || 500} FPM
@@ -619,7 +619,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   {/* Airflow CFM rating & Velocity */}
                   <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 rounded flex items-center justify-between text-xs">
                     <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
-                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from BOX Size):
+                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from Outer Size):
                     </span>
                     <span className="font-mono font-bold text-emerald-900">
                       {item.cfm ? `${item.cfm} CFM` : '—'} @ {item.faceVelocity || 500} FPM

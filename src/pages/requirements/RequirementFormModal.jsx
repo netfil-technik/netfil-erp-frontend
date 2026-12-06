@@ -13,6 +13,7 @@ import { useGetItemsQuery } from '../../features/products/productsApi';
 import { useGetHoleConfigurationsQuery } from '../../features/drawingMaster/drawingMasterApi';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
 import ItemFormModal from '../items/ItemFormModal';
+import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
@@ -47,17 +48,9 @@ const BONDING_OPTIONS = [
   { value: 'White Adhesive (Ceramic)', label: 'Silicon based Ceramic' }
 ];
 
-// Standard airflow CFM calculation from effective inner dimensions in MM and face velocity in FPM
-const calculateFilterCfm = (innerLength, innerWidth, faceVelocity = 500) => {
-  const l = Number(innerLength);
-  const w = Number(innerWidth);
-  const fv = Number(faceVelocity);
-  if (!l || !w || !fv || isNaN(l) || isNaN(w) || isNaN(fv) || l <= 0 || w <= 0 || fv <= 0) {
-    return null;
-  }
-  const raw = (l / 304.8) * (w / 304.8) * fv;
-  const rounded10 = Math.round(raw / 10) * 10;
-  return (rounded10 === 0 && raw > 0) ? Math.round(raw) : rounded10;
+// Standard airflow CFM calculation from OUTER dimensions and face velocity in FPM
+const calculateFilterCfm = (outerLength, outerWidth, faceVelocity = 500, unit = 'mm') => {
+  return calculateOuterFilterCfm(outerWidth, outerLength, faceVelocity, unit);
 };
 
 // Helper to normalize and extract construction from a variant object
@@ -383,8 +376,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
           const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity || 500);
           let cfm = rawDims.cfm || rawDims.capacity || '';
-          if (!cfm && innerL && innerW && fpm) {
-            cfm = calculateFilterCfm(innerL, innerW, fpm);
+          const effOuterL = isFlange ? (fh || origL) : origL;
+          const effOuterW = isFlange ? (fw || origW) : origW;
+          if (!cfm && effOuterL && effOuterW && fpm) {
+            cfm = calculateFilterCfm(effOuterL, effOuterW, fpm, rawDims.unit || 'mm');
           }
 
           const itemSpecs = resolveItemTechnicalSpecs(itemObj, rawDims);
@@ -475,8 +470,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
         const fpm = Number(rawDims.faceVelocity || itemObj?.faceVelocity || 500);
         let cfm = rawDims.cfm || rawDims.capacity || '';
-        if (!cfm && innerL && innerW && fpm) {
-          cfm = calculateFilterCfm(innerL, innerW, fpm);
+        const effOuterL = isFlange ? (fh || origL) : origL;
+        const effOuterW = isFlange ? (fw || origW) : origW;
+        if (!cfm && effOuterL && effOuterW && fpm) {
+          cfm = calculateFilterCfm(effOuterL, effOuterW, fpm, rawDims.unit || 'mm');
         }
 
         const moc = rawDims.moc || itemObj?.moc || '';
@@ -684,10 +681,9 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           newDims.overallFlangeDepth = newDims.itemDepth || newDims.depth;
         }
 
-        const effL = Number(newDims.innerLength);
-        const effW = Number(newDims.innerWidth);
+        const { outerWidth, outerHeight } = resolveOuterFilterSize(newDims, value);
         const fpm = Number(newDims.faceVelocity || 500);
-        newDims.cfm = calculateFilterCfm(effL, effW, fpm);
+        newDims.cfm = calculateOuterFilterCfm(outerWidth, outerHeight, fpm, newDims.unit || 'mm');
       }
 
       updated[index] = {
@@ -748,11 +744,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         }
       }
 
-      // Airflow calculated strictly from effective inner dimensions
-      const effInnerL = Number(nextDims.innerLength || nextDims.bodyHeight || nextDims.itemLength);
-      const effInnerW = Number(nextDims.innerWidth || nextDims.bodyWidth || nextDims.itemBreadth);
+      // Airflow calculated strictly from OUTER dimensions
+      const { outerWidth, outerHeight } = resolveOuterFilterSize(nextDims, curItem.constructionType || 'FLANGE');
       const fpm = Number(dimField === 'faceVelocity' ? value : (nextDims.faceVelocity || 500));
-      nextDims.cfm = calculateFilterCfm(effInnerL, effInnerW, fpm);
+      nextDims.cfm = calculateOuterFilterCfm(outerWidth, outerHeight, fpm, nextDims.unit || 'mm');
 
       updated[index] = {
         ...curItem,
@@ -841,8 +836,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         innerW = origW;
       }
 
-      // 4. Calculate Airflow (CFM) from effective inner dimensions
-      const calculatedCfm = calculateFilterCfm(innerL, innerW, itemFpm);
+      // 4. Calculate Airflow (CFM) strictly from OUTER dimensions
+      const outerL = origL;
+      const outerW = origW;
+      const calculatedCfm = calculateFilterCfm(outerL, outerW, itemFpm);
 
       // 5. Initial Overall Flange Dimensions (Editable by Sales Team)
       let ofl = '';
@@ -1109,12 +1106,12 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
       const fpm = Number(itemObj.dimensions.faceVelocity || 500);
 
-      // Recalculate CFM strictly from effective inner dimensions
+      // Recalculate CFM strictly from OUTER dimensions
       let computedCfm = itemObj.dimensions.cfm;
-      if (innerL > 0 && innerW > 0 && fpm > 0) {
-        const rawCfm = (innerL / 304.8) * (innerW / 304.8) * fpm;
-        const rounded10 = Math.round(rawCfm / 10) * 10;
-        computedCfm = (rounded10 === 0 && rawCfm > 0) ? Math.round(rawCfm) : rounded10;
+      const effOuterL = isFlange ? ofh : (origL || Number(itemObj.dimensions.outerLength) || innerL);
+      const effOuterW = isFlange ? ofw : (origW || Number(itemObj.dimensions.outerWidth) || innerW);
+      if (effOuterL > 0 && effOuterW > 0 && fpm > 0) {
+        computedCfm = calculateFilterCfm(effOuterL, effOuterW, fpm, itemObj.dimensions.unit || 'mm');
       }
 
       const isSaveToCat = !itemObj.item && Boolean(itemObj.saveToCatalog);
@@ -1771,13 +1768,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
                                     const cL = Number(catDetails.filterLength !== undefined && catDetails.filterLength !== '' ? catDetails.filterLength : itemObj.dimensions.bodyHeight);
                                     const cW = Number(catDetails.filterWidth !== undefined && catDetails.filterWidth !== '' ? catDetails.filterWidth : itemObj.dimensions.bodyWidth);
+                                    const cOuterL = currentConst === 'FLANGE' && cL > 0 ? cL + 60 : cL;
+                                    const cOuterW = currentConst === 'FLANGE' && cW > 0 ? cW + 60 : cW;
                                     const cFpm = Number(catDetails.faceVelocity !== undefined && catDetails.faceVelocity !== '' ? catDetails.faceVelocity : (itemObj.dimensions.faceVelocity || 500));
-                                    let catalogCalculatedCfm = null;
-                                    if (cL > 0 && cW > 0 && cFpm > 0) {
-                                      const raw = (cL / 304.8) * (cW / 304.8) * cFpm;
-                                      const r10 = Math.round(raw / 10) * 10;
-                                      catalogCalculatedCfm = r10 === 0 && raw > 0 ? Math.round(raw) : r10;
-                                    }
+                                    const catalogCalculatedCfm = calculateFilterCfm(cOuterL, cOuterW, cFpm, 'mm');
 
                                     const nameToCheck = (catDetails.itemName || itemObj.newItemName || itemObj.itemSearch || '').trim().toLowerCase();
                                     const duplicate = nameToCheck ? items.find((i) => {
@@ -2008,7 +2002,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#1e40af', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '4px', padding: '4px 8px', alignSelf: 'flex-start', marginTop: '2px' }}>
                                                 <span>Standard Catalog Airflow:</span>
                                                 <strong>{catalogCalculatedCfm !== null ? `${catalogCalculatedCfm} CFM` : '—'}</strong>
-                                                <span style={{ fontSize: '10.5px', color: '#64748b' }}>(calculated from Box Length × Width @ {cFpm} FPM)</span>
+                                                <span style={{ fontSize: '10.5px', color: '#64748b' }}>(calculated from Outer Length × Width @ {cFpm} FPM)</span>
                                               </div>
                                             </div>
 

@@ -962,10 +962,36 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
     if (!areStringsEqual(qDel, payload.deliveryTerms)) {
       changes.push({
         field: 'deliveryTerms',
-        label: 'Delivery Terms',
+        label: 'Delivery Term',
         category: CATEGORIES.TERMS_REMARKS,
         quotationValue: qDel || '(Empty)',
         salesOrderValue: payload.deliveryTerms || '(Empty)'
+      });
+    }
+  }
+
+  if (payload.leadTimeTerms !== undefined) {
+    const qLead = quotation.leadTimeTerms || '';
+    if (!areStringsEqual(qLead, payload.leadTimeTerms)) {
+      changes.push({
+        field: 'leadTimeTerms',
+        label: 'Lead Time',
+        category: CATEGORIES.TERMS_REMARKS,
+        quotationValue: qLead || '(Empty)',
+        salesOrderValue: payload.leadTimeTerms || '(Empty)'
+      });
+    }
+  }
+
+  if (payload.modelTerms !== undefined) {
+    const qModel = quotation.modelTerms || '';
+    if (!areStringsEqual(qModel, payload.modelTerms)) {
+      changes.push({
+        field: 'modelTerms',
+        label: 'Model',
+        category: CATEGORIES.TERMS_REMARKS,
+        quotationValue: qModel || '(Empty)',
+        salesOrderValue: payload.modelTerms || '(Empty)'
       });
     }
   }
