@@ -2,12 +2,18 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
-import { Input, Textarea, FormField } from '../../components/ui/FormField';
+import { Input, Textarea, FormField, Select } from '../../components/ui/FormField';
 import {
   useGetQuotationsQuery,
   useLazyGetQuotationByIdQuery,
 } from '../../features/quotations/quotationsApi';
 import { useCreateSalesOrderMutation } from '../../features/salesOrders/salesOrdersApi';
+import { useGetTermsQuery } from '../../features/masterData/masterDataApi';
+import {
+  formatMasterTermValue,
+  findMatchingMasterTermValue,
+  groupActiveTermsByType,
+} from '../terms/termConstants';
 import { 
   Search, 
   Calculator, 
@@ -47,6 +53,8 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
   const [currency, setCurrency] = useState('INR');
   const [paymentTerms, setPaymentTerms] = useState('');
   const [deliveryTerms, setDeliveryTerms] = useState('');
+  const [leadTimeTerms, setLeadTimeTerms] = useState('');
+  const [modelTerms, setModelTerms] = useState('');
   const [generalTerms, setGeneralTerms] = useState('');
   const [pfAmount, setPfAmount] = useState(0);
   const [freightAmount, setFreightAmount] = useState(0);
@@ -75,6 +83,12 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
   const [triggerGetQuotationById, { isLoading: loadingDetails }] = useLazyGetQuotationByIdQuery();
   const [createSalesOrderMutation, { isLoading: submitting }] = useCreateSalesOrderMutation();
+  const { data: termsData } = useGetTermsQuery(undefined, { skip: !isOpen });
+
+  const { deliveryTermsList, paymentTermsList, leadTimeTermsList, modelTermsList } = useMemo(
+    () => groupActiveTermsByType(termsData),
+    [termsData]
+  );
 
   const error = customError || (eligibleError ? (eligibleError?.data?.message || 'Failed to load eligible quotations from server.') : '');
   const setError = setCustomError;
@@ -150,6 +164,8 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
         setCurrency(qDoc.currency || 'INR');
         setPaymentTerms(qDoc.paymentTerms || '');
         setDeliveryTerms(qDoc.deliveryTerms || '');
+        setLeadTimeTerms(qDoc.leadTimeTerms || '');
+        setModelTerms(qDoc.modelTerms || '');
         setGeneralTerms(qDoc.generalTerms || '');
         setPfAmount(qDoc.pfAmount || 0);
         setFreightAmount(qDoc.freightAmount || 0);
@@ -367,6 +383,8 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
       currency,
       paymentTerms: paymentTerms.trim(),
       deliveryTerms: deliveryTerms.trim(),
+      leadTimeTerms: leadTimeTerms.trim(),
+      modelTerms: modelTerms.trim(),
       generalTerms: generalTerms.trim(),
       remarks: remarks.trim(),
       pfAmount: Number(pfAmount) || 0,
@@ -1200,21 +1218,67 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <FormField label="Payment Terms">
-                  <Input
-                    placeholder="e.g. 50% advance, 50% against PI before dispatch"
-                    value={paymentTerms}
-                    onChange={(e) => setPaymentTerms(e.target.value)}
-                  />
-                </FormField>
-
-                <FormField label="Delivery Terms">
-                  <Input
-                    placeholder="e.g. Ex-Works / Door Delivery within 3 weeks"
-                    value={deliveryTerms}
-                    onChange={(e) => setDeliveryTerms(e.target.value)}
-                  />
-                </FormField>
+                {[
+                  {
+                    label: 'Payment Terms',
+                    value: paymentTerms,
+                    setter: setPaymentTerms,
+                    list: paymentTermsList,
+                    selectPlaceholder: '-- Choose Master Payment Term --',
+                    placeholder: 'e.g. 50% advance, 50% against PI before dispatch',
+                  },
+                  {
+                    label: 'Delivery Term',
+                    value: deliveryTerms,
+                    setter: setDeliveryTerms,
+                    list: deliveryTermsList,
+                    selectPlaceholder: '-- Choose Master Delivery Term --',
+                    placeholder: 'e.g. Ex-Works / Door Delivery within 3 weeks',
+                  },
+                  {
+                    label: 'Lead Time',
+                    value: leadTimeTerms,
+                    setter: setLeadTimeTerms,
+                    list: leadTimeTermsList,
+                    selectPlaceholder: '-- Choose Master Lead Time --',
+                    placeholder: 'e.g. 3-4 Weeks',
+                  },
+                  {
+                    label: 'Model',
+                    value: modelTerms,
+                    setter: setModelTerms,
+                    list: modelTermsList,
+                    selectPlaceholder: '-- Choose Master Model --',
+                    placeholder: 'Optional model clause...',
+                  },
+                ].map((cfg) => (
+                  <FormField key={cfg.label} label={cfg.label}>
+                    {cfg.list.length > 0 && (
+                      <Select
+                        className="mb-1.5 text-xs bg-slate-50 border-slate-200"
+                        value={findMatchingMasterTermValue(cfg.list, cfg.value)}
+                        onChange={(e) => {
+                          if (e.target.value) cfg.setter(e.target.value);
+                        }}
+                      >
+                        <option value="">{cfg.selectPlaceholder}</option>
+                        {cfg.list.map((t) => {
+                          const displayVal = formatMasterTermValue(t);
+                          return (
+                            <option key={t._id} value={displayVal}>
+                              {t.termName} {t.description ? `(${t.description})` : ''}
+                            </option>
+                          );
+                        })}
+                      </Select>
+                    )}
+                    <Input
+                      placeholder={cfg.placeholder}
+                      value={cfg.value}
+                      onChange={(e) => cfg.setter(e.target.value)}
+                    />
+                  </FormField>
+                ))}
               </div>
 
               <FormField label="General Terms & Conditions" helpText="Quotation-derived commercial terms and conditions">
