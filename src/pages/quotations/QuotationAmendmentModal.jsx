@@ -34,7 +34,6 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [paymentTerms, setPaymentTerms] = useState(quotation?.paymentTerms || '');
   const [deliveryTerms, setDeliveryTerms] = useState(quotation?.deliveryTerms || '');
   const [leadTimeTerms, setLeadTimeTerms] = useState(quotation?.leadTimeTerms || '');
-  const [modelTerms, setModelTerms] = useState(quotation?.modelTerms || '');
   const [generalTerms, setGeneralTerms] = useState(quotation?.generalTerms || '');
   const [syncRequirementItems, setSyncRequirementItems] = useState(true);
 
@@ -64,7 +63,6 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
       setPaymentTerms(quotation.paymentTerms || '');
       setDeliveryTerms(quotation.deliveryTerms || '');
       setLeadTimeTerms(quotation.leadTimeTerms || '');
-      setModelTerms(quotation.modelTerms || '');
       setGeneralTerms(quotation.generalTerms || '');
       setError('');
     }
@@ -93,7 +91,6 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
           paymentTerms: paymentTerms.trim(),
           deliveryTerms: deliveryTerms.trim(),
           leadTimeTerms: leadTimeTerms.trim(),
-          modelTerms: modelTerms.trim(),
           generalTerms: generalTerms.trim(),
         },
       };
@@ -259,25 +256,14 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
-              <div>
-                <label className="form-label">Lead Time</label>
-                <Input
-                  type="text"
-                  placeholder="e.g. 3-4 Weeks"
-                  value={leadTimeTerms}
-                  onChange={(e) => setLeadTimeTerms(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="form-label">Model</label>
-                <Input
-                  type="text"
-                  placeholder="e.g. NF-HEPA-13"
-                  value={modelTerms}
-                  onChange={(e) => setModelTerms(e.target.value)}
-                />
-              </div>
+            <div style={{ marginTop: '12px' }}>
+              <label className="form-label">Lead Time</label>
+              <Input
+                type="text"
+                placeholder="e.g. 3-4 Weeks"
+                value={leadTimeTerms}
+                onChange={(e) => setLeadTimeTerms(e.target.value)}
+              />
             </div>
           </div>
 

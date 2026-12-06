@@ -983,19 +983,6 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
     }
   }
 
-  if (payload.modelTerms !== undefined) {
-    const qModel = quotation.modelTerms || '';
-    if (!areStringsEqual(qModel, payload.modelTerms)) {
-      changes.push({
-        field: 'modelTerms',
-        label: 'Model',
-        category: CATEGORIES.TERMS_REMARKS,
-        quotationValue: qModel || '(Empty)',
-        salesOrderValue: payload.modelTerms || '(Empty)'
-      });
-    }
-  }
-
   if (payload.warrantyTerms !== undefined && quotation.warrantyTerms !== undefined && quotation.warrantyTerms.trim() !== '') {
     if (!areStringsEqual(quotation.warrantyTerms, payload.warrantyTerms)) {
       changes.push({

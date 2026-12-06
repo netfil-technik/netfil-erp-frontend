@@ -63,7 +63,6 @@ export const TERM_TYPE_LIST = [
   TERM_TYPE_META[TAB_DELIVERY],
   TERM_TYPE_META[TAB_PAYMENT],
   TERM_TYPE_META[TAB_LEAD_TIME],
-  TERM_TYPE_META[TAB_MODEL],
 ];
 
 export const getTermTypeMeta = (type) => {
