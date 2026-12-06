@@ -4,23 +4,27 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
-import { Truck, CreditCard, Info } from 'lucide-react';
+import {
+  TAB_DELIVERY,
+  TERM_TYPE_LIST,
+  getTermTypeMeta,
+  normalizeTermType,
+} from './termConstants';
 
 const TermFormModal = ({
   term,
-  defaultTermType = 'DELIVERY',
+  defaultTermType = TAB_DELIVERY,
   isOpen,
   onClose,
   onSuccess,
 }) => {
   const isEdit = !!term;
-  const currentType = isEdit ? term.termType : defaultTermType;
-  const isDelivery = currentType === 'DELIVERY';
 
   const [createTermMutation] = useCreateTermMutation();
   const [updateTermMutation] = useUpdateTermMutation();
 
   const [formData, setFormData] = useState({
+    termType: normalizeTermType(defaultTermType),
     termName: '',
     description: '',
     isActive: true,
@@ -32,12 +36,14 @@ const TermFormModal = ({
   useEffect(() => {
     if (term) {
       setFormData({
+        termType: normalizeTermType(term.termType),
         termName: term.termName || '',
         description: term.description || '',
         isActive: term.isActive !== undefined ? term.isActive : term.status === 'active',
       });
     } else {
       setFormData({
+        termType: normalizeTermType(defaultTermType === 'ALL' ? TAB_DELIVERY : defaultTermType),
         termName: '',
         description: '',
         isActive: true,
@@ -47,6 +53,10 @@ const TermFormModal = ({
   }, [term, defaultTermType, isOpen]);
 
   if (!isOpen) return null;
+
+  const currentType = normalizeTermType(formData.termType);
+  const typeMeta = getTermTypeMeta(currentType);
+  const TypeIcon = typeMeta.icon;
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -82,7 +92,7 @@ const TermFormModal = ({
       }
 
       onSuccess(
-        `${isDelivery ? 'Delivery' : 'Payment'} term "${formData.termName.trim()}" ${
+        `${typeMeta.label} "${formData.termName.trim()}" ${
           isEdit ? 'updated' : 'created'
         } successfully.`
       );
@@ -99,9 +109,7 @@ const TermFormModal = ({
     }
   };
 
-  const titleText = isEdit
-    ? `Edit ${isDelivery ? 'Delivery' : 'Payment'} Term`
-    : `Add ${isDelivery ? 'Delivery' : 'Payment'} Term`;
+  const titleText = isEdit ? `Edit ${typeMeta.label}` : `Add ${typeMeta.label}`;
 
   return (
     <Modal
@@ -115,7 +123,7 @@ const TermFormModal = ({
             Cancel
           </Button>
           <Button variant="primary" onClick={handleSubmit} loading={loading}>
-            {isEdit ? 'Save Changes' : 'Create Term'}
+            {isEdit ? 'Save Changes' : `Create ${typeMeta.label}`}
           </Button>
         </div>
       }
@@ -125,42 +133,50 @@ const TermFormModal = ({
 
         {/* Visual Pill Indicator for Active Term Type */}
         <div className="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700">
-          <div
-            className={`p-1.5 rounded-lg ${
-              isDelivery
-                ? 'bg-blue-100 text-blue-700'
-                : 'bg-emerald-100 text-emerald-700'
-            }`}
-          >
-            {isDelivery ? <Truck size={16} /> : <CreditCard size={16} />}
+          <div className={`p-1.5 rounded-lg ${typeMeta.pillIconClass}`}>
+            <TypeIcon size={16} />
           </div>
           <div className="flex-1">
-            <span className="font-semibold text-slate-900">
-              {isDelivery ? 'Delivery Term' : 'Payment Term'}
-            </span>
+            <span className="font-semibold text-slate-900">{typeMeta.label}</span>
             <p className="text-[11px] text-slate-500">
-              This record will be saved under the unified{' '}
+              Saved under the unified{' '}
               <code className="text-slate-800 font-medium">terms</code> collection with{' '}
               <span className="font-semibold">{currentType}</span> type.
             </p>
           </div>
         </div>
 
+        {/* Term Type Selector */}
+        <FormField label="Term Type" required>
+          <Select
+            name="termType"
+            value={currentType}
+            onChange={(e) =>
+              setFormData((prev) => ({
+                ...prev,
+                termType: normalizeTermType(e.target.value),
+              }))
+            }
+          >
+            {TERM_TYPE_LIST.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+
         {/* Term Name */}
         <FormField
-          label={`${isDelivery ? 'Delivery' : 'Payment'} Term Name`}
+          label={`${typeMeta.label} Name`}
           required
-          helperText={`e.g. ${
-            isDelivery
-              ? 'Ex-Works, Door Delivery, FOB Mumbai, CIF, FOR Site'
-              : '100% Advance, 30 Days Net, 50% Advance & 50% Against Dispatch'
-          }`}
+          helperText={`e.g. ${typeMeta.example}`}
         >
           <Input
             name="termName"
             value={formData.termName}
             onChange={handleChange}
-            placeholder={`Enter ${isDelivery ? 'delivery' : 'payment'} term name...`}
+            placeholder={`Enter ${typeMeta.label.toLowerCase()} name...`}
             autoFocus
             required
           />

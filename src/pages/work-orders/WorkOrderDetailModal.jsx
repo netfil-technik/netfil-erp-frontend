@@ -390,7 +390,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                     </div>
 
                     {/* COMMERCIAL TERMS SECTION */}
-                    {workOrder.commercialTerms && (
+                    {(workOrder.commercialTerms || workOrder.salesOrder?.deliveryTerms || workOrder.deliveryTerms) && (
                       <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '12px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
                           <CreditCard size={15} className="text-blue-600" />
@@ -402,44 +402,46 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>1. Payment Terms:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.paymentTerms || '—'}
+                              {workOrder.commercialTerms?.paymentTerms || workOrder.salesOrder?.paymentTerms || '—'}
                             </div>
                           </div>
                           <div>
-                            <span style={{ color: '#64748b', fontWeight: 600 }}>2. Transport Terms:</span>
+                            <span style={{ color: '#64748b', fontWeight: 600 }}>2. Delivery Term:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.transportTerms || '—'}
+                              {(workOrder.salesOrder && typeof workOrder.salesOrder === 'object'
+                                ? workOrder.salesOrder.deliveryTerms
+                                : (workOrder.deliveryTerms || workOrder.commercialTerms?.deliveryTerms || workOrder.commercialTerms?.transportTerms)) || '—'}
                             </div>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>3. Transport Charges:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.transportCharges || '—'}
+                              {workOrder.commercialTerms?.transportCharges || '—'}
                             </div>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>4. Wooden Packing:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.woodenPacking || '—'}
+                              {workOrder.commercialTerms?.woodenPacking || '—'}
                             </div>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>5. Required Forms:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.requiredForms || '—'}
+                              {workOrder.commercialTerms?.requiredForms || '—'}
                             </div>
                           </div>
                           <div>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>6. Marketing Executive:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.marketingPerson?.name || '—'}
-                              {workOrder.commercialTerms.marketingPerson?.contactNumber ? ` (${workOrder.commercialTerms.marketingPerson.contactNumber})` : ''}
+                              {workOrder.commercialTerms?.marketingPerson?.name || '—'}
+                              {workOrder.commercialTerms?.marketingPerson?.contactNumber ? ` (${workOrder.commercialTerms.marketingPerson.contactNumber})` : ''}
                             </div>
                           </div>
                           <div style={{ gridColumn: '1 / -1' }}>
                             <span style={{ color: '#64748b', fontWeight: 600 }}>7. Freight Note:</span>
                             <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                              {workOrder.commercialTerms.freightNote || 'Freight payable at destination'}
+                              {workOrder.commercialTerms?.freightNote || 'Freight payable at destination'}
                             </div>
                           </div>
                         </div>

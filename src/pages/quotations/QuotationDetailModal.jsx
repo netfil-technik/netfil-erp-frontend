@@ -10,6 +10,7 @@ import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import QuotationAmendmentModal from './QuotationAmendmentModal';
+import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
 import {
   Building2,
   Calendar,
@@ -217,12 +218,12 @@ const getItemTechnicalSpecs = (it) => {
     }
   }
 
-  // 2. Airflow CFM - strictly calculated from BOX dimensions
+  // 2. Airflow CFM - strictly calculated from OUTER dimensions
   let cfmVal = dims.cfm || findSpecValue(['capacity', 'cfm', 'cmf', 'airFlow']);
   if (!cfmVal) {
-    let wVal = Number(boxW) || 0;
-    let hVal = Number(boxH) || 0;
-    const uVal = String(unit).toLowerCase();
+    const { outerWidth, outerHeight } = resolveOuterFilterSize(dims, isFlange ? 'FLANGE' : 'BOX');
+    let wVal = outerWidth || 0;
+    let hVal = outerHeight || 0;
     if (!wVal || !hVal) {
       const textStr = `${it.description || ''} ${remarksStr}`;
       const m = textStr.match(/(\d+(?:\.\d+)?)\s*[*×x]\s*(\d+(?:\.\d+)?)/i);
@@ -232,21 +233,8 @@ const getItemTechnicalSpecs = (it) => {
       }
     }
     const fpm = Number(dims.faceVelocity || findSpecValue(['fpm', 'velocity', 'faceVelocity'])) || 0;
-    if (wVal > 0 && hVal > 0 && fpm > 0) {
-      let hFt = hVal;
-      let wFt = wVal;
-      if (uVal === 'mm') {
-        hFt = hVal / 304.8;
-        wFt = wVal / 304.8;
-      } else if (uVal === 'inch' || uVal === 'in' || uVal === 'inches') {
-        hFt = hVal / 12;
-        wFt = wVal / 12;
-      }
-      const rawCfm = hFt * wFt * fpm;
-      const rounded10 = Math.round(rawCfm / 10) * 10;
-      const calcCfm = rounded10 === 0 && rawCfm > 0 ? Math.round(rawCfm) : rounded10;
-      if (calcCfm > 0) cfmVal = `${calcCfm} CFM`;
-    }
+    const calcCfm = calculateOuterFilterCfm(wVal, hVal, fpm, unit);
+    if (calcCfm > 0) cfmVal = `${calcCfm} CFM`;
   }
   if (cfmVal) {
     const cleanCfm = String(cfmVal).toLowerCase().includes('cfm') ? cfmVal : `${cfmVal} CFM`;
@@ -956,7 +944,9 @@ const QuotationDetailModal = ({
               </h4>
               <div style={{ fontSize: '12px', color: 'var(--gray-700)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div><strong>Payment Terms:</strong> {displayQuotation.paymentTerms || 'As per standard agreement'}</div>
-                <div><strong>Delivery Terms:</strong> {displayQuotation.deliveryTerms || 'FOB Ex-works'}</div>
+                <div><strong>Delivery Term:</strong> {displayQuotation.deliveryTerms || 'FOB Ex-works'}</div>
+                <div><strong>Lead Time:</strong> {displayQuotation.leadTimeTerms || '3–4 Weeks'}</div>
+                {displayQuotation.modelTerms && <div><strong>Model:</strong> {displayQuotation.modelTerms}</div>}
                 <div><strong>General Terms:</strong> {displayQuotation.generalTerms || 'None specified'}</div>
                 {displayQuotation.remarks && <div><strong>Remarks:</strong> {displayQuotation.remarks}</div>}
               </div>
