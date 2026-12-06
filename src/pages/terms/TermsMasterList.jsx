@@ -18,7 +18,6 @@ import {
   TAB_DELIVERY,
   TAB_PAYMENT,
   TAB_LEAD_TIME,
-  TAB_MODEL,
   TAB_ALL,
   TERM_TYPE_LIST,
   getTermTypeMeta,
@@ -42,7 +41,7 @@ const TermsMasterList = () => {
   const canEdit = hasPermission('TERM_EDIT');
   const canDelete = hasPermission('TERM_DELETE');
 
-  // Active Tab state ('DELIVERY' | 'PAYMENT' | 'LEAD_TIME' | 'MODEL' | 'ALL')
+  // Active Tab state ('DELIVERY' | 'PAYMENT' | 'LEAD_TIME' | 'ALL')
   const [activeTab, setActiveTab] = useState(TAB_DELIVERY);
 
   // RTK Query hooks
@@ -76,13 +75,13 @@ const TermsMasterList = () => {
       [TAB_DELIVERY]: 0,
       [TAB_PAYMENT]: 0,
       [TAB_LEAD_TIME]: 0,
-      [TAB_MODEL]: 0,
-      [TAB_ALL]: terms.length,
+      [TAB_ALL]: 0,
     };
     for (const term of terms) {
       const normalized = normalizeTermType(term.termType);
-      if (counts[normalized] !== undefined) {
+      if (normalized === TAB_DELIVERY || normalized === TAB_PAYMENT || normalized === TAB_LEAD_TIME) {
         counts[normalized] += 1;
+        counts[TAB_ALL] += 1;
       }
     }
     return counts;
@@ -92,6 +91,9 @@ const TermsMasterList = () => {
   const tabFilteredTerms = useMemo(() => {
     const list = terms.filter((term) => {
       const normalized = normalizeTermType(term.termType);
+      if (normalized !== TAB_DELIVERY && normalized !== TAB_PAYMENT && normalized !== TAB_LEAD_TIME) {
+        return false;
+      }
 
       if (activeTab !== TAB_ALL) {
         if (normalized !== activeTab) return false;
@@ -332,7 +334,7 @@ const TermsMasterList = () => {
       {/* Page Header */}
       <PageHeader
         title="Terms Master"
-        description="Unified master management for Delivery Term, Payment Term, Lead Time, and Model terms."
+        description="Unified master management for Delivery Term, Payment Term, and Lead Time terms."
         breadcrumbs={[
           { label: 'Home', path: '/dashboard' },
           { label: 'Master' },
