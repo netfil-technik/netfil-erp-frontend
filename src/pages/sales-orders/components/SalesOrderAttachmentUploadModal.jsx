@@ -55,16 +55,18 @@ const SalesOrderAttachmentUploadModal = ({
   const [changeSummary, setChangeSummary] = useState('');
 
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const [uploadAttachmentMutation, { isLoading: uploading }] = useUploadSalesOrderAttachmentMutation();
   const [replaceAttachmentMutation, { isLoading: replacing }] = useReplaceSalesOrderAttachmentMutation();
-  const loading = uploading || replacing;
+  const loading = submitting || uploading || replacing;
 
   useEffect(() => {
     if (isOpen) {
       setError('');
       setFileError('');
       setSelectedFile(null);
+      setSubmitting(false);
 
       if (existingAttachment) {
         setDocumentType(existingAttachment.documentType || 'SALES_ORDER_INVOICE');
@@ -137,12 +139,15 @@ const SalesOrderAttachmentUploadModal = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) {
+      return;
+    }
     if (!selectedFile) {
       setFileError('Please select a file to upload.');
       return;
     }
 
-    setLoading(true);
+    setSubmitting(true);
     setError('');
 
     try {
@@ -193,6 +198,8 @@ const SalesOrderAttachmentUploadModal = ({
     } catch (err) {
       console.error('Upload attachment error:', err);
       setError(err?.data?.message || err?.message || 'Failed to attach document.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
