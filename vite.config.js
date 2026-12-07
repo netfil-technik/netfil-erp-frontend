@@ -67,6 +67,10 @@ export default defineConfig(({ mode }) => {
     process.env.VITE_FAVICON_URL ||
     '';
   const tabIconHref = resolveTabIconHref(rawTabIcon);
+  const apiProxyTarget =
+    env.VITE_API_PROXY_TARGET ||
+    process.env.VITE_API_PROXY_TARGET ||
+    'http://localhost:5001';
 
   return {
     plugins: [react(), tabIconHtmlPlugin(tabIconHref)],
@@ -74,7 +78,7 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       proxy: {
         '/api': {
-          target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:5000',
+          target: apiProxyTarget,
           changeOrigin: true,
         },
       },

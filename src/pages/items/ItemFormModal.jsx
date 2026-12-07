@@ -63,6 +63,8 @@ import {
   FIXED_CATEGORY_CODES,
   ITEM_GROUP_CARDS,
   TEMPERATURE_RANGE_OPTIONS,
+  findMatchingTemperatureOption,
+  getBondingOptionsForTemperature,
   STANDARD_GASKET_MOC_OPTIONS,
   STANDARD_MOC_OPTIONS,
   isVariantCompatible,
@@ -423,11 +425,7 @@ const ItemFormModal = ({
       const itemTemp = item.temperatureRange || item.temperatureRating;
       let matchedR = null;
       if (itemTemp) {
-        matchedR = TEMPERATURE_RANGE_OPTIONS.find(r =>
-          String(itemTemp).includes(r.rangeLabel) ||
-          String(itemTemp).includes(r.id) ||
-          (!isNaN(Number(itemTemp)) && Number(itemTemp) >= r.minTemp && Number(itemTemp) <= r.maxTemp)
-        );
+        matchedR = findMatchingTemperatureOption(itemTemp);
         if (matchedR) setSelectedTempRangeId(matchedR.id);
       }
 
@@ -556,7 +554,19 @@ const ItemFormModal = ({
 
     setErrorMessage('');
     setSuccessMessage('');
-  }, [item, isOpen, initialProductType, initialItemName, getMicronForGrade]);
+  // Intentionally omit getMicronForGrade from dependencies so background filterGrades refetches never reset form edits
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item, isOpen, initialProductType, initialItemName]);
+
+  // Populate micron once filterGrades load if editing an item whose micron was derived from its grade
+  useEffect(() => {
+    if (!isOpen || !formData.filterGrade || selectedMicron) return;
+    const derived = getMicronForGrade(formData.filterGrade);
+    if (derived) {
+      setSelectedMicron(derived);
+      setIsGradeMicronLocked(true);
+    }
+  }, [isOpen, formData.filterGrade, selectedMicron, getMicronForGrade]);
 
   // Sync selected Item Group on modal open or when itemGroups load
   useEffect(() => {
@@ -1135,11 +1145,16 @@ const handleTempRangeSelect = (rangeId) => {
         ? prev.moc
         : (range.defaultMoc || 'SS304');
 
+      const allowedAdhesives = range.adhesiveOptions || [range.adhesiveName];
+      const nextBonding = (prev.temperatureRange === range.rangeLabel && allowedAdhesives.includes(prev.bonding))
+        ? prev.bonding
+        : range.adhesiveName;
+
       return {
         ...prev,
         temperatureRange: range.rangeLabel,
         temperatureRating: range.rangeLabel,
-        bonding: range.adhesiveName,
+        bonding: nextBonding,
         gasketMoc: range.gasketMoc,
         moc: nextMoc,
         customGasketMoc: '',
@@ -1200,17 +1215,30 @@ const handleChange = (e) => {
 
     if (name === 'temperatureRange') {
       next.temperatureRating = value;
-      if (!isMocManuallySelected) {
-        if (value.includes('200–250') || value.includes('250–350') || value.includes('200-250') || value.includes('250-350')) {
-          next.moc = 'SS304';
-        } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200')) {
-          next.moc = 'Aluminium';
+      const matchedOpt = findMatchingTemperatureOption(value);
+      setSelectedTempRangeId(matchedOpt ? matchedOpt.id : '');
+      if (matchedOpt) {
+        if (!isMocManuallySelected) {
+          next.moc = matchedOpt.defaultMoc;
         }
-      }
-      if (value.includes('250–350') || value.includes('250-350') || value.includes('350')) {
-        next.gasketMoc = 'Glass Fiber Pad';
-      } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200') || value.includes('200–250')) {
-        next.gasketMoc = 'EPDM';
+        next.gasketMoc = matchedOpt.gasketMoc;
+        const allowed = matchedOpt.adhesiveOptions || [matchedOpt.adhesiveName];
+        if (!next.bonding || !allowed.includes(next.bonding)) {
+          next.bonding = matchedOpt.adhesiveName;
+        }
+      } else {
+        if (!isMocManuallySelected) {
+          if (value.includes('200–250') || value.includes('250–350') || value.includes('350–450') || value.includes('200-250') || value.includes('250-350') || value.includes('350-450')) {
+            next.moc = 'SS304';
+          } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200')) {
+            next.moc = 'Aluminium';
+          }
+        }
+        if (value.includes('350–450') || value.includes('350-450') || value.includes('450') || value.includes('250–350') || value.includes('250-350') || value.includes('350')) {
+          next.gasketMoc = 'Glass Fiber Pad';
+        } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200') || value.includes('200–250')) {
+          next.gasketMoc = 'EPDM';
+        }
       }
     }
 
@@ -2286,9 +2314,9 @@ return (
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {TEMPERATURE_RANGE_OPTIONS.map((rng) => {
-                  const isSelected = selectedTempRangeId === rng.id || (
-                    formData.temperatureRange && formData.temperatureRange.includes(rng.rangeLabel)
-                  );
+                  const matchedCurrent = findMatchingTemperatureOption(formData.temperatureRange);
+                  const isSelected = selectedTempRangeId === rng.id || matchedCurrent?.id === rng.id;
+                  const adhesiveList = rng.adhesiveOptions || [rng.adhesiveName];
                   return (
                     <button
                       key={rng.id}
@@ -2299,15 +2327,15 @@ return (
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                         }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs text-slate-900">{rng.rangeLabel}</span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                          }`}>
-                          {rng.adhesiveName}
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <span className="font-bold text-xs text-slate-900 whitespace-nowrap">{rng.rangeLabel}</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate max-w-[140px] ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                          }`} title={adhesiveList.join(' / ')}>
+                          {adhesiveList.length > 1 ? `${rng.adhesiveName} +${adhesiveList.length - 1}` : rng.adhesiveName}
                         </span>
                       </div>
                       <span className="text-[10.5px] text-slate-500">
-                        Adhesive: <strong>{rng.adhesiveName}</strong>
+                        Adhesive: <strong>{adhesiveList.join(' / ')}</strong>
                       </span>
                     </button>
                   );
@@ -2329,15 +2357,41 @@ return (
                   />
                 </FormField>
 
-                <FormField label="Bonding Adhesive" required helperText="Media-to-casing bonding adhesive.">
-                  <Input
-                    name="bonding"
-                    value={formData.bonding}
-                    onChange={handleChange}
-                    placeholder="e.g. PU"
-                    disabled={submitting}
-                  />
-                </FormField>
+                {(() => {
+                  const bondingOptions = getBondingOptionsForTemperature(
+                    selectedTempRangeId || formData.temperatureRange || formData.temperatureRating
+                  );
+                  return (
+                    <FormField
+                      label="Bonding Adhesive"
+                      required
+                      helperText={
+                        bondingOptions.length > 1
+                          ? `Select bonding adhesive (${bondingOptions.join(' or ')}).`
+                          : 'Media-to-casing bonding adhesive.'
+                      }
+                    >
+                      <Select
+                        name="bonding"
+                        value={formData.bonding}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      >
+                        <option value="">-- Select Bonding Adhesive --</option>
+                        {bondingOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                        {formData.bonding && !bondingOptions.includes(formData.bonding) && (
+                          <option value={formData.bonding}>
+                            {formData.bonding} (Historical)
+                          </option>
+                        )}
+                      </Select>
+                    </FormField>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2606,9 +2660,11 @@ return (
                   label="Gasket MOC"
                   required
                   helperText={
-                    formData.temperatureRange?.includes('250–350')
-                      ? "Automatically set to Glass Fiber Pad for 250–350 °C."
-                      : "Automatically set to EPDM for temperatures up to 250 °C."
+                    (formData.temperatureRange?.includes('350–450') || formData.temperatureRange?.includes('350-450'))
+                      ? "Automatically set to Glass Fiber Pad for 350–450 °C."
+                      : formData.temperatureRange?.includes('250–350')
+                        ? "Automatically set to Glass Fiber Pad for 250–350 °C."
+                        : "Automatically set to EPDM for temperatures up to 250 °C."
                   }
                 >
                   <Select
@@ -3085,7 +3141,7 @@ return (
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                 <span className="text-[10px] text-slate-500 uppercase block font-semibold">Operating Temperature</span>
                 <strong className="text-xs text-slate-800 font-mono">
-                  {formData.temperatureRange || (formData.temperatureRating ? `${formData.temperatureRating} °C` : '—')}
+                  {formData.temperatureRange || (formData.temperatureRating ? (String(formData.temperatureRating).includes('°') ? formData.temperatureRating : `${formData.temperatureRating} °C`) : '—')}
                 </strong>
               </div>
 

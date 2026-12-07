@@ -823,6 +823,16 @@ const QuotationDetailModal = ({
                   Location: {quotation.client.city}, {quotation.client.state}
                 </div>
               )}
+              {quotation.client?.gstNumber && (
+                <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '2px' }} className="font-mono">
+                  GSTIN: {quotation.client.gstNumber}
+                </div>
+              )}
+              {quotation.client?.panNumber && (
+                <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '2px' }} className="font-mono">
+                  PAN: {quotation.client.panNumber}
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-md border border-slate-200 shadow-sm p-4 md:p-5" style={{ padding: '14px' }}>
