@@ -794,6 +794,16 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                     <div style={{ fontSize: '12px', color: 'var(--neutral-500)', marginTop: '4px' }}>
                       Contact: {references?.client?.contactPerson || '-'}
                     </div>
+                    {(references?.client?.gstNumber || salesOrder.client?.gstNumber) && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--neutral-600)', marginTop: '3px' }} className="font-mono">
+                        GSTIN: {references?.client?.gstNumber || salesOrder.client?.gstNumber}
+                      </div>
+                    )}
+                    {(references?.client?.panNumber || salesOrder.client?.panNumber) && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--neutral-600)', marginTop: '2px' }} className="font-mono">
+                        PAN: {references?.client?.panNumber || salesOrder.client?.panNumber}
+                      </div>
+                    )}
                   </div>
 
                   {/* Requirement Reference */}

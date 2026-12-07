@@ -312,6 +312,27 @@ const ClientDetailModal = ({ client, isOpen, onClose, onEdit, canEdit, onStatusU
           </div>
         </div>
 
+        {/* Tax & Statutory details */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div style={{ backgroundColor: '#ffffff', padding: '10px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
+            <div style={{ fontSize: '11px', color: 'var(--neutral-500)', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
+              GST Number
+            </div>
+            <div className="font-mono" style={{ fontSize: '13px', color: client.gstNumber ? 'var(--neutral-900)' : 'var(--neutral-400)', fontWeight: 600 }}>
+              {client.gstNumber || '—'}
+            </div>
+          </div>
+
+          <div style={{ backgroundColor: '#ffffff', padding: '10px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
+            <div style={{ fontSize: '11px', color: 'var(--neutral-500)', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
+              PAN Card Number
+            </div>
+            <div className="font-mono" style={{ fontSize: '13px', color: client.panNumber ? 'var(--neutral-900)' : 'var(--neutral-400)', fontWeight: 600 }}>
+              {client.panNumber || '—'}
+            </div>
+          </div>
+        </div>
+
         {/* Location / Address Box */}
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
