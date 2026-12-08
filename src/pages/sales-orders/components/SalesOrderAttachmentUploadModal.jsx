@@ -31,6 +31,7 @@ const SalesOrderAttachmentUploadModal = ({
   salesOrderNo,
   existingAttachment = null,
   initialDocumentType = 'SALES_ORDER_INVOICE',
+  currencySymbol = '₹',
   onSuccess
 }) => {
   const isReplaceMode = Boolean(existingAttachment);
@@ -300,7 +301,7 @@ const SalesOrderAttachmentUploadModal = ({
                 />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Invoice Amount (₹)</label>
+                <label className="block text-slate-600 mb-1 font-medium">{`Invoice Amount (${currencySymbol})`}</label>
                 <input
                   type="number"
                   step="0.01"

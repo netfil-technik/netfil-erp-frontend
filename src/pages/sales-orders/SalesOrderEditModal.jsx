@@ -11,9 +11,11 @@ import {
   groupActiveTermsByType,
 } from '../terms/termConstants';
 import { ShoppingBag, Lock, Calculator, AlertCircle } from 'lucide-react';
+import { resolveSalesOrderCurrency } from '../../utils/quotationCurrency';
 
 const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
   const isLocked = salesOrder && ['confirmed', 'in_progress', 'completed'].includes(salesOrder.status);
+  const { symbol: soCurrencySymbol } = resolveSalesOrderCurrency(salesOrder || {});
 
   // Administrative / Terms Fields
   const [customerPoNumber, setCustomerPoNumber] = useState('');
@@ -249,7 +251,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
               </h4>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                <FormField label="P&F Amount (₹)">
+                <FormField label={`P&F Amount (${soCurrencySymbol})`}>
                   <Input
                     type="number"
                     min="0"
@@ -259,7 +261,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
                   />
                 </FormField>
 
-                <FormField label="Freight Amount (₹)">
+                <FormField label={`Freight Amount (${soCurrencySymbol})`}>
                   <Input
                     type="number"
                     min="0"
@@ -269,7 +271,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
                   />
                 </FormField>
 
-                <FormField label="Discount Amount (₹)">
+                <FormField label={`Discount Amount (${soCurrencySymbol})`}>
                   <Input
                     type="number"
                     min="0"

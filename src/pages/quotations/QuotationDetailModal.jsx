@@ -11,6 +11,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import QuotationAmendmentModal from './QuotationAmendmentModal';
 import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
+import { resolveQuotationCurrency, resolveModeOfTransportDisplay } from '../../utils/quotationCurrency';
 import {
   Building2,
   Calendar,
@@ -506,6 +507,8 @@ const QuotationDetailModal = ({
 
   if (!isOpen) return null;
 
+  const { code: displayCurrencyCode, symbol: currencySymbol } = resolveQuotationCurrency(displayQuotation);
+
   const handleReleaseAction = async () => {
     if (!quotation) return;
     const confirmMsg = `Are you sure you want to RELEASE Quotation "${quotation.quotationNo}"? Once released, direct edits will be locked.`;
@@ -798,7 +801,7 @@ const QuotationDetailModal = ({
                 Grand Total ({activeRevision?.revisionLabel})
               </div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--primary-700)' }}>
-                ₹{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
             </div>
           </div>
@@ -863,7 +866,7 @@ const QuotationDetailModal = ({
                 Next Follow-up: <strong>{formatDate(displayQuotation.nextFollowUpDate || quotation.requirement?.followUpDate)}</strong>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '4px' }}>
-                Currency: {displayQuotation.currency || 'INR'}
+                Currency: {displayCurrencyCode}
               </div>
             </div>
           </div>
@@ -882,8 +885,8 @@ const QuotationDetailModal = ({
                     <th className="py-2.5 px-3 text-left border-b border-slate-200">Item Description & Specifications</th>
                     <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '90px' }}>HSN</th>
                     <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '110px' }}>Qty & UOM</th>
-                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '120px' }}>Unit Rate (₹)</th>
-                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '130px' }}>Line Total (₹)</th>
+                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '120px' }}>Unit Rate ({currencySymbol})</th>
+                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '130px' }}>Line Total ({currencySymbol})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -933,10 +936,10 @@ const QuotationDetailModal = ({
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right font-semibold text-indigo-700 align-top font-mono text-xs whitespace-nowrap">
-                          ₹{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          {currencySymbol}{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td className="py-3 px-3 text-right font-bold text-slate-950 align-top font-mono text-xs whitespace-nowrap">
-                          ₹{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          {currencySymbol}{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                       </tr>
                     );
@@ -956,6 +959,9 @@ const QuotationDetailModal = ({
                 <div><strong>Payment Terms:</strong> {displayQuotation.paymentTerms || 'As per standard agreement'}</div>
                 <div><strong>Delivery Term:</strong> {displayQuotation.deliveryTerms || 'FOB Ex-works'}</div>
                 <div><strong>Lead Time:</strong> {displayQuotation.leadTimeTerms || '3–4 Weeks'}</div>
+                {String(displayQuotation.quotationType || '').trim().toLowerCase() === 'export' && (
+                  <div><strong>Mode of Transport:</strong> {resolveModeOfTransportDisplay(displayQuotation) || '—'}</div>
+                )}
                 <div><strong>General Terms:</strong> {displayQuotation.generalTerms || 'None specified'}</div>
                 {displayQuotation.remarks && <div><strong>Remarks:</strong> {displayQuotation.remarks}</div>}
               </div>
@@ -972,7 +978,7 @@ const QuotationDetailModal = ({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <span>Subtotal:</span>
-                <strong>₹{(displayQuotation.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                <strong>{currencySymbol}{(displayQuotation.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               {displayQuotation.discountAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--danger-700)' }}>
@@ -985,28 +991,28 @@ const QuotationDetailModal = ({
                       : ''}
                     :
                   </span>
-                  <span>- ₹{displayQuotation.discountAmount.toFixed(2)}</span>
+                  <span>- {currencySymbol}{displayQuotation.discountAmount.toFixed(2)}</span>
                 </div>
               )}
               {displayQuotation.pfAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                   <span>P&F Charges:</span>
-                  <span>+ ₹{displayQuotation.pfAmount.toFixed(2)}</span>
+                  <span>+ {currencySymbol}{displayQuotation.pfAmount.toFixed(2)}</span>
                 </div>
               )}
               {displayQuotation.freightAmount > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
                   <span>Freight Charges:</span>
-                  <span>+ ₹{displayQuotation.freightAmount.toFixed(2)}</span>
+                  <span>+ {currencySymbol}{displayQuotation.freightAmount.toFixed(2)}</span>
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', borderTop: '1px solid var(--gray-200)', paddingTop: '6px' }}>
                 <span>Taxable Amount:</span>
-                <strong>₹{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                <strong>{currencySymbol}{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--primary-700)' }}>
                 <span>{displayQuotation.taxName || 'Tax'} ({displayQuotation.taxRate || 0}%):</span>
-                <span>+ ₹{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>+ {currencySymbol}{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
               </div>
               <div
                 style={{
@@ -1020,7 +1026,7 @@ const QuotationDetailModal = ({
               >
                 <strong>Grand Total:</strong>
                 <strong style={{ color: 'var(--primary-700)' }}>
-                  ₹{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </strong>
               </div>
             </div>
@@ -1352,7 +1358,7 @@ const QuotationDetailModal = ({
                         >
                           <span>Created: <strong>{formatDate(rev.date)}</strong></span>
                           <span>By: <strong>{rev.createdBy}</strong></span>
-                          <span>Total: <strong style={{ color: 'var(--primary-700)' }}>₹{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                          <span>Total: <strong style={{ color: 'var(--primary-700)' }}>{resolveQuotationCurrency(rev.headerSnapshot || quotation).symbol}{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
                         </div>
 
                         {/* Amendment Reason & Remarks */}

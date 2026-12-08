@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import QuotationChangesModal from './components/QuotationChangesModal';
 import { compareQuotationWithSalesOrder } from '../../utils/quotationComparator';
+import { resolveQuotationCurrency, resolveSalesOrderCurrency } from '../../utils/quotationCurrency';
 
 const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
   const [quotationSearch, setQuotationSearch] = useState('');
@@ -158,10 +159,14 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
           }))
         );
 
-        // Pre-fill terms & commercial values from quotation
+        // Pre-fill terms & commercial values from quotation (inheriting currency from quotation)
+        const inheritedCurrency = resolveSalesOrderCurrency(
+          { orderType: qDoc.quotationType, currency: qDoc.currency },
+          qDoc
+        );
         setOrderType(qDoc.quotationType || 'domestic');
         setOrderCategory(qDoc.quotationCategory || 'product');
-        setCurrency(qDoc.currency || 'INR');
+        setCurrency(inheritedCurrency.code);
         setPaymentTerms(qDoc.paymentTerms || '');
         setDeliveryTerms(qDoc.deliveryTerms || '');
         setLeadTimeTerms(qDoc.leadTimeTerms || '');
@@ -585,7 +590,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
                           <div className="text-right flex-shrink-0">
                             <div className="text-xs font-bold text-slate-900">
-                              ₹{(q.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              {resolveQuotationCurrency(q).symbol}{(q.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                             </div>
                             <div className="text-[10px] text-slate-500 mt-0.5">
                               {q.quotationDate ? new Date(q.quotationDate).toLocaleDateString('en-IN') : 'Date N/A'}
@@ -659,7 +664,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                 <div>
                   <div className="text-[11px] text-slate-500">Quotation Total</div>
                   <div className="font-bold text-xs text-slate-700 mt-0.5">
-                    ₹{(selectedQuotationDetails.header.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {resolveQuotationCurrency(selectedQuotationDetails.header).symbol}{(selectedQuotationDetails.header.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                   </div>
                 </div>
               </div>
@@ -674,8 +679,8 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                         <th className="px-3 py-2">Item / Description</th>
                         <th className="px-3 py-2 text-right w-24">Qty</th>
                         <th className="px-3 py-2 w-20">UOM</th>
-                        <th className="px-3 py-2 text-right w-32">Rate (₹)</th>
-                        <th className="px-3 py-2 text-right w-28">Line Total (₹)</th>
+                        <th className="px-3 py-2 text-right w-32">Rate ({resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol})</th>
+                        <th className="px-3 py-2 text-right w-28">Line Total ({resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol})</th>
                         <th className="px-2 py-2 w-16 text-center">Actions</th>
                       </tr>
                     </thead>
@@ -748,7 +753,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                                   />
                                   {isRateChanged && (
                                     <span className="text-[9.5px] text-amber-700 mt-0.5 font-medium">
-                                      Quot: ₹{Number(origItem.unitPrice || 0).toLocaleString('en-IN')}
+                                      Quot: {resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{Number(origItem.unitPrice || 0).toLocaleString('en-IN')}
                                     </span>
                                   )}
                                 </div>
@@ -756,7 +761,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
                               {/* Line Total */}
                               <td className="px-3 py-2 text-right font-bold text-slate-900">
-                                ₹{(item.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                {resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{(item.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                               </td>
 
                               {/* Actions: Toggle Specs + Delete Item */}
@@ -1115,7 +1120,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div>
-                    <label className="text-[10.5px] text-slate-500 block mb-0.5">P&F Charges (₹)</label>
+                    <label className="text-[10.5px] text-slate-500 block mb-0.5">P&F Charges ({resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol})</label>
                     <input
                       type="number"
                       min="0"
@@ -1127,7 +1132,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                   </div>
 
                   <div>
-                    <label className="text-[10.5px] text-slate-500 block mb-0.5">Freight Charges (₹)</label>
+                    <label className="text-[10.5px] text-slate-500 block mb-0.5">Freight Charges ({resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol})</label>
                     <input
                       type="number"
                       min="0"
@@ -1139,7 +1144,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                   </div>
 
                   <div>
-                    <label className="text-[10.5px] text-slate-500 block mb-0.5">Discount Amount (₹)</label>
+                    <label className="text-[10.5px] text-slate-500 block mb-0.5">Discount Amount ({resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol})</label>
                     <input
                       type="number"
                       min="0"
@@ -1165,15 +1170,15 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
                 <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-4 text-slate-600 text-xs">
-                    <span>Subtotal: <strong className="text-slate-800 font-mono">₹{liveTotals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
-                    <span>Taxable: <strong className="text-slate-800 font-mono">₹{liveTotals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
-                    <span>Tax ({taxName} {taxRate}%): <strong className="text-slate-800 font-mono">₹{liveTotals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                    <span>Subtotal: <strong className="text-slate-800 font-mono">{resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{liveTotals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                    <span>Taxable: <strong className="text-slate-800 font-mono">{resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{liveTotals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                    <span>Tax ({taxName} {taxRate}%): <strong className="text-slate-800 font-mono">{resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{liveTotals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
                   </div>
 
                   <div className="text-right">
                     <span className="text-slate-600 font-medium">Sales Order Grand Total: </span>
                     <strong className="text-sm font-bold text-emerald-700 ml-1 font-mono">
-                      ₹{liveTotals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      {resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{liveTotals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </strong>
                   </div>
                 </div>

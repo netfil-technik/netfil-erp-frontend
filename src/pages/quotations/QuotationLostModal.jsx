@@ -5,6 +5,7 @@ import Alert from '../../components/ui/Alert';
 import { Select, Textarea, FormField } from '../../components/ui/FormField';
 import { useMarkQuotationLostMutation } from '../../features/quotations/quotationsApi';
 import { AlertTriangle, FileX } from 'lucide-react';
+import { resolveQuotationCurrency } from '../../utils/quotationCurrency';
 
 const LOST_REASONS = [
   { value: 'PRICE_TOO_HIGH', label: 'Price Too High' },
@@ -113,7 +114,7 @@ const QuotationLostModal = ({ isOpen, onClose, quotation, onSuccess }) => {
                 Quotation Value
               </div>
               <div style={{ fontWeight: 700, color: 'var(--neutral-900)' }}>
-                ₹{(quotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {resolveQuotationCurrency(quotation).symbol}{(quotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
             </div>
           </div>

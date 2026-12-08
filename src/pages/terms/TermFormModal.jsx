@@ -6,6 +6,7 @@ import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import {
   TAB_DELIVERY,
+  TAB_MODE_OF_TRANSPORT,
   TERM_TYPE_LIST,
   getTermTypeMeta,
   normalizeTermType,
@@ -26,6 +27,7 @@ const TermFormModal = ({
   const [formData, setFormData] = useState({
     termType: normalizeTermType(defaultTermType),
     termName: '',
+    termCode: '',
     description: '',
     isActive: true,
   });
@@ -38,6 +40,7 @@ const TermFormModal = ({
       setFormData({
         termType: normalizeTermType(term.termType),
         termName: term.termName || '',
+        termCode: term.termCode || '',
         description: term.description || '',
         isActive: term.isActive !== undefined ? term.isActive : term.status === 'active',
       });
@@ -45,6 +48,7 @@ const TermFormModal = ({
       setFormData({
         termType: normalizeTermType(defaultTermType === 'ALL' ? TAB_DELIVERY : defaultTermType),
         termName: '',
+        termCode: '',
         description: '',
         isActive: true,
       });
@@ -55,6 +59,7 @@ const TermFormModal = ({
   if (!isOpen) return null;
 
   const currentType = normalizeTermType(formData.termType);
+  const isTransportMode = currentType === TAB_MODE_OF_TRANSPORT;
   const typeMeta = getTermTypeMeta(currentType);
   const TypeIcon = typeMeta.icon;
 
@@ -62,14 +67,18 @@ const TermFormModal = ({
     const { name, value, type, checked } = e.target;
     setFormData((prev) => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value,
+      [name]: type === 'checkbox' ? checked : (name === 'termCode' ? value.toUpperCase() : value),
     }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.termName.trim()) {
-      setError('Term name is required');
+      setError(isTransportMode ? 'Transport name is required' : 'Term name is required');
+      return;
+    }
+    if (isTransportMode && !formData.termCode.trim()) {
+      setError('Transport code is required');
       return;
     }
 
@@ -80,6 +89,7 @@ const TermFormModal = ({
       const payload = {
         termType: currentType,
         termName: formData.termName.trim(),
+        termCode: isTransportMode ? formData.termCode.trim().toUpperCase() : '',
         description: formData.description.trim(),
         isActive: formData.isActive,
         status: formData.isActive ? 'active' : 'inactive',
@@ -166,9 +176,9 @@ const TermFormModal = ({
           </Select>
         </FormField>
 
-        {/* Term Name */}
+        {/* Term Name / Transport Name */}
         <FormField
-          label={`${typeMeta.label} Name`}
+          label={isTransportMode ? 'Transport Name' : `${typeMeta.label} Name`}
           required
           helperText={`e.g. ${typeMeta.example}`}
         >
@@ -176,11 +186,33 @@ const TermFormModal = ({
             name="termName"
             value={formData.termName}
             onChange={handleChange}
-            placeholder={`Enter ${typeMeta.label.toLowerCase()} name...`}
+            placeholder={
+              isTransportMode
+                ? 'e.g. Road Transport'
+                : `Enter ${typeMeta.label.toLowerCase()} name...`
+            }
             autoFocus
             required
           />
         </FormField>
+
+        {/* Transport Code (only for Mode of Transport) */}
+        {isTransportMode && (
+          <FormField
+            label="Transport Code"
+            required
+            helperText="Unique uppercase code displayed in quotations and PDFs (e.g. ROAD, AIR, SEA)"
+          >
+            <Input
+              name="termCode"
+              value={formData.termCode}
+              onChange={handleChange}
+              placeholder="e.g. ROAD"
+              className="font-mono uppercase"
+              required
+            />
+          </FormField>
+        )}
 
         {/* Description */}
         <FormField

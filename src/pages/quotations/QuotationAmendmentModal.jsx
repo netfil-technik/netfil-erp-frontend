@@ -3,11 +3,14 @@ import {
   useGetQuotationAmendmentsQuery,
   useCreateQuotationAmendmentMutation,
 } from '../../features/quotations/quotationsApi';
+import { useGetTermsQuery } from '../../features/masterData/masterDataApi';
+import { groupActiveTermsByType } from '../terms/termConstants';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
-import { Input } from '../../components/ui/FormField';
+import { Input, Select } from '../../components/ui/FormField';
 import { FileDiff, History, Plus } from 'lucide-react';
+import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
 
 const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [activeTab, setActiveTab] = useState('create');
@@ -35,7 +38,25 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [deliveryTerms, setDeliveryTerms] = useState(quotation?.deliveryTerms || '');
   const [leadTimeTerms, setLeadTimeTerms] = useState(quotation?.leadTimeTerms || '');
   const [generalTerms, setGeneralTerms] = useState(quotation?.generalTerms || '');
+  const [modeOfTransportTerm, setModeOfTransportTerm] = useState(
+    quotation?.modeOfTransportTerm?._id || (typeof quotation?.modeOfTransportTerm === 'string' ? quotation.modeOfTransportTerm : '') || ''
+  );
+  const [modeOfTransportCode, setModeOfTransportCode] = useState(
+    quotation?.modeOfTransportCode || quotation?.modeOfTransportTerm?.termCode || quotation?.modeOfTransport || ''
+  );
+  const [modeOfTransportName, setModeOfTransportName] = useState(
+    quotation?.modeOfTransportName || quotation?.modeOfTransportTerm?.termName || ''
+  );
   const [syncRequirementItems, setSyncRequirementItems] = useState(true);
+  const isExportQuotation = String(quotation?.quotationType || '').trim().toLowerCase() === 'export';
+  const currencySymbol = resolveQuotationCurrency(quotation).symbol;
+
+  const { data: termsData } = useGetTermsQuery({ status: 'active' }, { skip: !isOpen || !isExportQuotation });
+  const { transportModeTermsList } = groupActiveTermsByType(termsData);
+  const { options: transportModeOptions, selectedValue: selectedTransportValue } = buildTransportModeOptions(
+    transportModeTermsList,
+    { modeOfTransportTerm, modeOfTransportCode, modeOfTransportName }
+  );
 
   const subtotal = quotation?.subtotal || quotation?.subTotal || 0;
   const numDiscountRate = Math.min(100, Math.max(0, Number(discountRate) || 0));
@@ -64,6 +85,15 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
       setDeliveryTerms(quotation.deliveryTerms || '');
       setLeadTimeTerms(quotation.leadTimeTerms || '');
       setGeneralTerms(quotation.generalTerms || '');
+      setModeOfTransportTerm(
+        quotation.modeOfTransportTerm?._id || (typeof quotation.modeOfTransportTerm === 'string' ? quotation.modeOfTransportTerm : '') || ''
+      );
+      setModeOfTransportCode(
+        quotation.modeOfTransportCode || quotation.modeOfTransportTerm?.termCode || quotation.modeOfTransport || ''
+      );
+      setModeOfTransportName(
+        quotation.modeOfTransportName || quotation.modeOfTransportTerm?.termName || ''
+      );
       setError('');
     }
   }, [isOpen, quotation?._id]);
@@ -92,6 +122,14 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
           deliveryTerms: deliveryTerms.trim(),
           leadTimeTerms: leadTimeTerms.trim(),
           generalTerms: generalTerms.trim(),
+          ...(isExportQuotation
+            ? {
+                modeOfTransportTerm: modeOfTransportTerm || null,
+                modeOfTransportCode: modeOfTransportCode || '',
+                modeOfTransportName: modeOfTransportName || '',
+                modeOfTransport: modeOfTransportCode || '',
+              }
+            : {}),
         },
       };
 
@@ -198,13 +236,13 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
                 />
                 {numDiscountRate > 0 && subtotal > 0 && (
                   <div style={{ fontSize: '11px', color: 'var(--amber-700, #b45309)', marginTop: '3px', fontWeight: 500 }}>
-                    = -₹{calculatedDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} off subtotal
+                    = -{currencySymbol}{calculatedDiscountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} off subtotal
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="form-label">P&F Amount (₹)</label>
+                <label className="form-label">P&F Amount ({currencySymbol})</label>
                 <Input
                   type="number"
                   min="0"
@@ -214,7 +252,7 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
               </div>
 
               <div>
-                <label className="form-label">Freight Amount (₹)</label>
+                <label className="form-label">Freight Amount ({currencySymbol})</label>
                 <Input
                   type="number"
                   min="0"
@@ -256,14 +294,54 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
               </div>
             </div>
 
-            <div style={{ marginTop: '12px' }}>
-              <label className="form-label">Lead Time</label>
-              <Input
-                type="text"
-                placeholder="e.g. 3-4 Weeks"
-                value={leadTimeTerms}
-                onChange={(e) => setLeadTimeTerms(e.target.value)}
-              />
+            <div
+              style={{
+                display: isExportQuotation ? 'grid' : 'block',
+                gridTemplateColumns: isExportQuotation ? '1fr 1fr' : undefined,
+                gap: isExportQuotation ? '12px' : undefined,
+                marginTop: '12px',
+              }}
+            >
+              <div>
+                <label className="form-label">Lead Time</label>
+                <Input
+                  type="text"
+                  placeholder="e.g. 3-4 Weeks"
+                  value={leadTimeTerms}
+                  onChange={(e) => setLeadTimeTerms(e.target.value)}
+                />
+              </div>
+              {isExportQuotation && (
+                <div>
+                  <label className="form-label">Mode of Transport</label>
+                  <Select
+                    value={selectedTransportValue}
+                    onChange={(e) => {
+                      const chosenVal = e.target.value;
+                      if (!chosenVal) {
+                        setModeOfTransportTerm('');
+                        setModeOfTransportCode('');
+                        setModeOfTransportName('');
+                        return;
+                      }
+                      const matched = transportModeOptions.find((opt) => opt.value === chosenVal);
+                      if (matched) {
+                        setModeOfTransportTerm(matched._id || '');
+                        setModeOfTransportCode(matched.termCode || '');
+                        setModeOfTransportName(matched.termName || '');
+                      }
+                    }}
+                  >
+                    <option value="">-- Select Mode of Transport --</option>
+                    {transportModeOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.termCode || opt.termName}
+                        {opt.isInactive ? ' (Inactive)' : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
             </div>
           </div>
 

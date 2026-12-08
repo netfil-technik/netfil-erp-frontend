@@ -15,6 +15,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import ActionDropdown from '../../components/ui/ActionDropdown';
 import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
+import { resolveSalesOrderCurrency } from '../../utils/quotationCurrency';
 
 const SalesOrderCreateModal = lazy(() => import('./SalesOrderCreateModal'));
 const SalesOrderDetailModal = lazy(() => import('./SalesOrderDetailModal'));
@@ -411,14 +412,17 @@ const SalesOrderList = () => {
       },
       {
         key: 'grandTotal',
-        header: 'Amount (₹)',
+        header: 'Amount',
         sortable: true,
         align: 'right',
-        render: (val) => (
-          <strong className="text-slate-900 font-bold whitespace-nowrap">
-            ₹{(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </strong>
-        )
+        render: (val, row) => {
+          const { symbol } = resolveSalesOrderCurrency(row);
+          return (
+            <strong className="text-slate-900 font-bold whitespace-nowrap">
+              {symbol}{(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </strong>
+          );
+        }
       },
       {
         key: 'status',
