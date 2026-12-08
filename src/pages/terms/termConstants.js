@@ -1,9 +1,10 @@
-import { Truck, CreditCard, Clock, Box } from 'lucide-react';
+import { Truck, CreditCard, Clock, Box, Ship } from 'lucide-react';
 
 export const TAB_DELIVERY = 'DELIVERY';
 export const TAB_PAYMENT = 'PAYMENT';
 export const TAB_LEAD_TIME = 'LEAD_TIME';
 export const TAB_MODEL = 'MODEL';
+export const TAB_MODE_OF_TRANSPORT = 'MODE_OF_TRANSPORT';
 export const TAB_ALL = 'ALL';
 
 export const normalizeTermType = (type) => {
@@ -13,6 +14,15 @@ export const normalizeTermType = (type) => {
   if (key === 'PAYMENT' || key === 'PAYMENT_TERM') return TAB_PAYMENT;
   if (key === 'LEAD_TIME' || key === 'LEADTIME' || key === 'FREIGHT' || key === 'FREIGHT_TERM') return TAB_LEAD_TIME;
   if (key === 'MODEL' || key === 'MODEL_TERM') return TAB_MODEL;
+  if (
+    key === 'MODE_OF_TRANSPORT' ||
+    key === 'MODEOFTRANSPORT' ||
+    key === 'TRANSPORT' ||
+    key === 'TRANSPORT_MODE' ||
+    key === 'MODE_OF_TRANSPORT_TERM'
+  ) {
+    return TAB_MODE_OF_TRANSPORT;
+  }
   return key;
 };
 
@@ -57,12 +67,23 @@ export const TERM_TYPE_META = {
     iconTextClass: 'text-amber-600',
     example: 'NF-HEPA-13, NF-ULPA-15, Standard Flange Filter Model',
   },
+  [TAB_MODE_OF_TRANSPORT]: {
+    value: TAB_MODE_OF_TRANSPORT,
+    label: 'Mode of Transport',
+    pluralLabel: 'Mode of Transport',
+    icon: Ship,
+    badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    pillIconClass: 'bg-cyan-100 text-cyan-700',
+    iconTextClass: 'text-cyan-600',
+    example: 'Road Transport (ROAD), Air Transport (AIR), Sea Transport (SEA)',
+  },
 };
 
 export const TERM_TYPE_LIST = [
   TERM_TYPE_META[TAB_DELIVERY],
   TERM_TYPE_META[TAB_PAYMENT],
   TERM_TYPE_META[TAB_LEAD_TIME],
+  TERM_TYPE_META[TAB_MODE_OF_TRANSPORT],
 ];
 
 export const getTermTypeMeta = (type) => {
@@ -100,5 +121,6 @@ export const groupActiveTermsByType = (termsData) => {
     paymentTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_PAYMENT),
     leadTimeTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_LEAD_TIME),
     modelTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_MODEL),
+    transportModeTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_MODE_OF_TRANSPORT),
   };
 };

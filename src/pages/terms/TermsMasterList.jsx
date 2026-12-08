@@ -18,6 +18,7 @@ import {
   TAB_DELIVERY,
   TAB_PAYMENT,
   TAB_LEAD_TIME,
+  TAB_MODE_OF_TRANSPORT,
   TAB_ALL,
   TERM_TYPE_LIST,
   getTermTypeMeta,
@@ -75,11 +76,17 @@ const TermsMasterList = () => {
       [TAB_DELIVERY]: 0,
       [TAB_PAYMENT]: 0,
       [TAB_LEAD_TIME]: 0,
+      [TAB_MODE_OF_TRANSPORT]: 0,
       [TAB_ALL]: 0,
     };
     for (const term of terms) {
       const normalized = normalizeTermType(term.termType);
-      if (normalized === TAB_DELIVERY || normalized === TAB_PAYMENT || normalized === TAB_LEAD_TIME) {
+      if (
+        normalized === TAB_DELIVERY ||
+        normalized === TAB_PAYMENT ||
+        normalized === TAB_LEAD_TIME ||
+        normalized === TAB_MODE_OF_TRANSPORT
+      ) {
         counts[normalized] += 1;
         counts[TAB_ALL] += 1;
       }
@@ -91,7 +98,12 @@ const TermsMasterList = () => {
   const tabFilteredTerms = useMemo(() => {
     const list = terms.filter((term) => {
       const normalized = normalizeTermType(term.termType);
-      if (normalized !== TAB_DELIVERY && normalized !== TAB_PAYMENT && normalized !== TAB_LEAD_TIME) {
+      if (
+        normalized !== TAB_DELIVERY &&
+        normalized !== TAB_PAYMENT &&
+        normalized !== TAB_LEAD_TIME &&
+        normalized !== TAB_MODE_OF_TRANSPORT
+      ) {
         return false;
       }
 
@@ -111,10 +123,11 @@ const TermsMasterList = () => {
 
       const termLower = searchTerm.toLowerCase();
       const name = (term.termName || '').toLowerCase();
+      const code = (term.termCode || '').toLowerCase();
       const desc = (term.description || '').toLowerCase();
       const typeLabel = getTermTypeMeta(normalized).label.toLowerCase();
 
-      return name.includes(termLower) || desc.includes(termLower) || typeLabel.includes(termLower);
+      return name.includes(termLower) || code.includes(termLower) || desc.includes(termLower) || typeLabel.includes(termLower);
     });
 
     return [...list].sort((a, b) =>
@@ -209,8 +222,13 @@ const TermsMasterList = () => {
           >
             {val}
           </button>
-          <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">
-            ID: {row._id ? String(row._id).slice(-6) : '—'}
+          <div className="text-[10.5px] text-slate-400 font-mono mt-0.5 flex items-center gap-2">
+            {row.termCode && (
+              <span className="px-1.5 py-0.2 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-semibold">
+                {row.termCode}
+              </span>
+            )}
+            <span>ID: {row._id ? String(row._id).slice(-6) : '—'}</span>
           </div>
         </div>
       ),
@@ -334,7 +352,7 @@ const TermsMasterList = () => {
       {/* Page Header */}
       <PageHeader
         title="Terms Master"
-        description="Unified master management for Delivery Term, Payment Term, and Lead Time terms."
+        description="Unified master management for Delivery Term, Payment Term, Lead Time, and Mode of Transport."
         breadcrumbs={[
           { label: 'Home', path: '/dashboard' },
           { label: 'Master' },

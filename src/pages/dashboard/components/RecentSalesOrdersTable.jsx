@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import StatusBadge from '../../../components/ui/StatusBadge';
+import { resolveSalesOrderCurrency } from '../../../utils/quotationCurrency';
 
 const RecentSalesOrdersTable = ({ orders }) => {
   if (!orders || orders.length === 0) {
@@ -41,7 +42,7 @@ const RecentSalesOrdersTable = ({ orders }) => {
                   {new Date(so.orderDate || so.createdAt).toLocaleDateString()}
                 </td>
                 <td className="px-3 py-2 text-[13px] text-slate-700 font-medium text-right">
-                  ₹{(so.totalAmount || so.orderValue || 0).toLocaleString()}
+                  {resolveSalesOrderCurrency(so).symbol}{(so.totalAmount || so.orderValue || 0).toLocaleString()}
                 </td>
                 <td className="px-3 py-2">
                   <StatusBadge status={so.status} />

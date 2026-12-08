@@ -63,6 +63,11 @@ const TermDetailModal = ({ isOpen, onClose, term, onEdit }) => {
                 >
                   {meta.label}
                 </span>
+                {term.termCode && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                    Code: {term.termCode}
+                  </span>
+                )}
                 <StatusBadge status={isCurrentActive ? 'active' : 'inactive'} />
               </div>
               <h3 className="text-sm font-bold text-slate-900 mt-1.5 break-words">

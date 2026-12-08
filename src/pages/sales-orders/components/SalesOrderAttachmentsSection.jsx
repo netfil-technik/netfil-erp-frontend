@@ -66,6 +66,7 @@ const SalesOrderAttachmentsSection = ({
   attachments = [],
   loading = false,
   canEdit = false,
+  currencySymbol = '₹',
   onRefresh
 }) => {
   const [expandedHistories, setExpandedHistories] = useState({});
@@ -335,7 +336,7 @@ const SalesOrderAttachmentsSection = ({
                               <span className="text-slate-400 block text-[10px] uppercase">Invoice Amount</span>
                               <strong className="text-slate-700">
                                 {attachment.invoiceAmount 
-                                  ? `₹${Number(attachment.invoiceAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` 
+                                  ? `${currencySymbol}${Number(attachment.invoiceAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` 
                                   : '-'}
                               </strong>
                             </div>
@@ -543,6 +544,7 @@ const SalesOrderAttachmentsSection = ({
           salesOrderNo={salesOrderNo}
           existingAttachment={replaceTarget}
           initialDocumentType="TAX_INVOICE"
+          currencySymbol={currencySymbol}
           onSuccess={(attachment, isReplaced) => {
             setActionSuccess(
               isReplaced

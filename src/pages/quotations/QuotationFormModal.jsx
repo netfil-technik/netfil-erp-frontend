@@ -24,6 +24,7 @@ import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
 import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
+import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
 
 const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, initialRequirement = null }) => {
   const isEdit = Boolean(quotation && quotation._id);
@@ -92,7 +93,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       : (Array.isArray(employeesData?.data) ? employeesData.data : (Array.isArray(employeesData) ? employeesData : []));
   }, [employeesData]);
 
-  const { deliveryTermsList, paymentTermsList, leadTimeTermsList } = useMemo(
+  const { deliveryTermsList, paymentTermsList, leadTimeTermsList, transportModeTermsList } = useMemo(
     () => groupActiveTermsByType(termsData),
     [termsData]
   );
@@ -133,6 +134,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
     deliveryTerms: '',
     leadTimeTerms: '',
     generalTerms: '',
+    modeOfTransportTerm: '',
+    modeOfTransportCode: '',
+    modeOfTransportName: '',
+    modeOfTransport: '',
     remarks: '',
   });
 
@@ -425,7 +430,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           validTill: q.validTill ? new Date(q.validTill).toISOString().split('T')[0] : '',
           deadline: (q.deadline || q.validTill) ? new Date(q.deadline || q.validTill).toISOString().split('T')[0] : '',
           nextFollowUpDate: (q.nextFollowUpDate || q.requirement?.followUpDate) ? new Date(q.nextFollowUpDate || q.requirement?.followUpDate).toISOString().split('T')[0] : '',
-          currency: q.currency || 'INR',
+          currency: resolveQuotationCurrency(q).code,
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: calcRate,
@@ -435,6 +440,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
           generalTerms: q.generalTerms || '',
+          modeOfTransportTerm: q.modeOfTransportTerm?._id || (typeof q.modeOfTransportTerm === 'string' ? q.modeOfTransportTerm : '') || '',
+          modeOfTransportCode: q.modeOfTransportCode || q.modeOfTransportTerm?.termCode || q.modeOfTransport || '',
+          modeOfTransportName: q.modeOfTransportName || q.modeOfTransportTerm?.termName || '',
+          modeOfTransport: q.modeOfTransportCode || q.modeOfTransportTerm?.termCode || q.modeOfTransport || '',
           remarks: q.remarks || '',
         });
       } else {
@@ -451,7 +460,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           validTill: q.validTill ? new Date(q.validTill).toISOString().split('T')[0] : '',
           deadline: (q.deadline || q.validTill) ? new Date(q.deadline || q.validTill).toISOString().split('T')[0] : '',
           nextFollowUpDate: (q.nextFollowUpDate || q.requirement?.followUpDate) ? new Date(q.nextFollowUpDate || q.requirement?.followUpDate).toISOString().split('T')[0] : '',
-          currency: q.currency || 'INR',
+          currency: resolveQuotationCurrency(q).code,
           pfAmount: q.pfAmount || 0,
           freightAmount: q.freightAmount || 0,
           discountRate: 0,
@@ -461,6 +470,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
           deliveryTerms: q.deliveryTerms || '',
           leadTimeTerms: q.leadTimeTerms || '',
           generalTerms: q.generalTerms || '',
+          modeOfTransportTerm: q.modeOfTransportTerm?._id || (typeof q.modeOfTransportTerm === 'string' ? q.modeOfTransportTerm : '') || '',
+          modeOfTransportCode: q.modeOfTransportCode || q.modeOfTransportTerm?.termCode || q.modeOfTransport || '',
+          modeOfTransportName: q.modeOfTransportName || q.modeOfTransportTerm?.termName || '',
+          modeOfTransport: q.modeOfTransportCode || q.modeOfTransportTerm?.termCode || q.modeOfTransport || '',
           remarks: q.remarks || '',
         });
       }
@@ -972,6 +985,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         remarks: item.remarks || '',
       }));
 
+      const isExportPayload = String(formData.quotationType || '').trim().toLowerCase() === 'export';
       const headerPayload = {
         client: formData.client,
         requirement: formData.requirement,
@@ -983,7 +997,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         validTill: formData.validTill || null,
         deadline: formData.deadline || null,
         nextFollowUpDate: formData.nextFollowUpDate || null,
-        currency: formData.currency,
+        currency: resolveQuotationCurrency(formData.quotationType, formData.currency).code,
         pfAmount: Number(formData.pfAmount) || 0,
         freightAmount: Number(formData.freightAmount) || 0,
         discountAmount: Number(totals.discountAmount) || 0,
@@ -993,6 +1007,14 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
         deliveryTerms: formData.deliveryTerms,
         leadTimeTerms: formData.leadTimeTerms,
         generalTerms: formData.generalTerms,
+        ...(isExportPayload
+          ? {
+              modeOfTransportTerm: formData.modeOfTransportTerm || null,
+              modeOfTransportCode: formData.modeOfTransportCode || '',
+              modeOfTransportName: formData.modeOfTransportName || '',
+              modeOfTransport: formData.modeOfTransportCode || formData.modeOfTransport || '',
+            }
+          : {}),
         remarks: formData.remarks,
         items: lineItemsPayload,
       };
@@ -1039,6 +1061,13 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
       setCustomSubmitting(false);
     }
   };
+
+  const isExportQuotation = String(formData.quotationType || '').trim().toLowerCase() === 'export';
+  const currencySymbol = resolveQuotationCurrency(formData.quotationType, formData.currency).symbol;
+  const { options: transportModeOptions, selectedValue: selectedTransportValue } = buildTransportModeOptions(
+    transportModeTermsList,
+    formData
+  );
 
   return (
     <Modal
@@ -1100,7 +1129,14 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 <label className="form-label">Quotation Type</label>
                 <Select
                   value={formData.quotationType}
-                  onChange={(e) => setFormData({ ...formData, quotationType: e.target.value })}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      quotationType: nextType,
+                      currency: resolveQuotationCurrency(nextType).code,
+                    }));
+                  }}
                 >
                   <option value="domestic">Domestic</option>
                   <option value="export">Export</option>
@@ -1319,10 +1355,10 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                       </Select>
                     </div>
 
-                    {/* Rate / Unit (₹) */}
+                    {/* Rate / Unit */}
                     <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
                       <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
-                        <span>Rate / Unit (₹) *</span>
+                        <span>Rate / Unit ({currencySymbol}) *</span>
                       </label>
                       <Input
                         type="number"
@@ -1563,7 +1599,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                     <div className="flex items-center space-x-1.5">
                       <span className="text-xs text-emerald-700">Line Total:</span>
                       <span className="text-sm font-bold text-emerald-950 font-mono">
-                        ₹{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        {currencySymbol}{((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </span>
                     </div>
                   </div>
@@ -1580,7 +1616,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
-                <label className="form-label">P&F Amount (₹)</label>
+                <label className="form-label">P&F Amount ({currencySymbol})</label>
                 <Input
                   type="number"
                   min="0"
@@ -1591,7 +1627,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               </div>
 
               <div>
-                <label className="form-label">Freight Amount (₹)</label>
+                <label className="form-label">Freight Amount ({currencySymbol})</label>
                 <Input
                   type="number"
                   min="0"
@@ -1621,7 +1657,7 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                 />
                 {Number(formData.discountRate) > 0 && (
                   <div className="text-[10px] text-indigo-600 mt-1 font-medium">
-                    = ₹{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} off
+                    = {currencySymbol}{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} off
                   </div>
                 )}
               </div>
@@ -1654,24 +1690,24 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
               <div className="lg:col-span-2 grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
                 <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-slate-500 text-[10px] block font-medium">Subtotal:</span>
-                  <div className="text-xs font-bold text-slate-800 mt-0.5">₹{totals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
                 <div className="p-2.5 bg-amber-50/70 rounded-lg border border-amber-100">
                   <span className="text-amber-700 text-[10px] block font-medium">Discount:</span>
-                  <div className="text-xs font-bold text-amber-900 mt-0.5">-₹{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div className="text-xs font-bold text-amber-900 mt-0.5">-{currencySymbol}{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
                 <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                   <span className="text-slate-500 text-[10px] block font-medium">Taxable:</span>
-                  <div className="text-xs font-bold text-slate-800 mt-0.5">₹{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div className="text-xs font-bold text-slate-800 mt-0.5">{currencySymbol}{totals.taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
                 <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100">
                   <span className="text-sky-700 text-[10px] block font-medium">Tax Amount:</span>
-                  <div className="text-xs font-bold text-sky-800 mt-0.5">₹{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                  <div className="text-xs font-bold text-sky-800 mt-0.5">{currencySymbol}{totals.taxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                 </div>
                 <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-100 col-span-2 md:col-span-1">
                   <span className="text-emerald-700 text-[10px] block font-medium">Grand Total:</span>
                   <div className="text-xs font-bold text-emerald-950 mt-0.5">
-                    ₹{totals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {currencySymbol}{totals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                 </div>
               </div>
@@ -1755,6 +1791,53 @@ const QuotationFormModal = ({ isOpen, onClose, onSuccess, quotation = null, init
                   onChange={(e) => setFormData({ ...formData, generalTerms: e.target.value })}
                 />
               </div>
+
+              {isExportQuotation && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="form-label mb-0">Mode of Transport</label>
+                    {transportModeTermsList.length > 0 && (
+                      <span className="text-[11px] text-blue-600 font-medium">
+                        Terms Master ({transportModeTermsList.length} available)
+                      </span>
+                    )}
+                  </div>
+                  <Select
+                    value={selectedTransportValue}
+                    onChange={(e) => {
+                      const chosenVal = e.target.value;
+                      if (!chosenVal) {
+                        setFormData((prev) => ({
+                          ...prev,
+                          modeOfTransportTerm: '',
+                          modeOfTransportCode: '',
+                          modeOfTransportName: '',
+                          modeOfTransport: '',
+                        }));
+                        return;
+                      }
+                      const matched = transportModeOptions.find((opt) => opt.value === chosenVal);
+                      if (matched) {
+                        setFormData((prev) => ({
+                          ...prev,
+                          modeOfTransportTerm: matched._id || '',
+                          modeOfTransportCode: matched.termCode || '',
+                          modeOfTransportName: matched.termName || '',
+                          modeOfTransport: matched.termCode || '',
+                        }));
+                      }
+                    }}
+                  >
+                    <option value="">-- Select Mode of Transport --</option>
+                    {transportModeOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.termCode || opt.termName}
+                        {opt.isInactive ? ' (Inactive)' : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
 
               <div>
                 <label className="form-label">Remarks</label>
