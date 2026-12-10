@@ -52,6 +52,13 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: [{ type: 'Products', id: 'LIST' }, 'ItemNextCode'],
     }),
+    checkDuplicateItem: builder.mutation({
+      query: (itemData) => ({
+        url: '/items/check-duplicate',
+        method: 'post',
+        data: itemData,
+      }),
+    }),
     updateItem: builder.mutation({
       query: ({ id, ...itemData }) => ({
         url: `/items/${id}`,
@@ -147,6 +154,7 @@ export const {
   useGetItemFilterOptionsQuery,
   useGetNextItemCodeQuery,
   useCreateItemMutation,
+  useCheckDuplicateItemMutation,
   useUpdateItemMutation,
   useUpdateItemStatusMutation,
   useDeleteItemMutation,
