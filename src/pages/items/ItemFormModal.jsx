@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   useCreateItemMutation,
+  useCheckDuplicateItemMutation,
   useUpdateItemMutation,
   useGetNextItemCodeQuery,
   useGetItemSpecificationsQuery,
@@ -25,6 +26,7 @@ import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import { calculateOuterFilterCfm } from '../../utils/filterCfmHelper';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
+import DuplicateItemConfirmModal from '../../components/items/DuplicateItemConfirmModal';
 import {
   Image as ImageIcon,
   UploadCloud,
@@ -181,8 +183,10 @@ const ItemFormModal = ({
   const [faceVelocityLookupAttempted, setFaceVelocityLookupAttempted] = useState(false);
   const [faceVelocityAmbiguityError, setFaceVelocityAmbiguityError] = useState('');
   const lookupRequestIdRef = useRef(0);
+  const [createdItemCode, setCreatedItemCode] = useState('');
 
   const displayItemCode = useMemo(() => {
+    if (createdItemCode) return createdItemCode;
     if (isEditMode) return formData.itemCode || '—';
     if (formData.productType === 'FILTER') {
       if (!filterType) return '';
@@ -197,7 +201,7 @@ const ItemFormModal = ({
         : (nextCodeRes?.nextItemCode || 'NFF-0001');
     }
     return nextCodeRes?.nextItemCode || 'AUTO GENERATED';
-  }, [isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode]);
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode]);
 
   useEffect(() => {
     if (!isEditMode) {
@@ -302,6 +306,7 @@ const ItemFormModal = ({
 
   // RTK Query Mutations
   const [createItemMutation] = useCreateItemMutation();
+  const [checkDuplicateItemMutation] = useCheckDuplicateItemMutation();
   const [updateItemMutation] = useUpdateItemMutation();
   const [uploadItemImageMutation] = useUploadItemImageMutation();
   const [removeItemImageMutation] = useRemoveItemImageMutation();
@@ -309,6 +314,13 @@ const ItemFormModal = ({
   const [updateItemSpecMutation] = useUpdateItemSpecificationMutation();
 
   const [submitting, setSubmitting] = useState(false);
+  const submitInFlightRef = useRef(false);
+  const [duplicateCheckState, setDuplicateCheckState] = useState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
@@ -552,8 +564,15 @@ const ItemFormModal = ({
       setCurrentStep(1);
     }
 
+    setDuplicateCheckState({
+      open: false,
+      duplicates: [],
+      incomingSummary: null,
+      pendingContext: null,
+    });
     setErrorMessage('');
     setSuccessMessage('');
+    setCreatedItemCode('');
   // Intentionally omit getMicronForGrade from dependencies so background filterGrades refetches never reset form edits
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, isOpen, initialProductType, initialItemName]);
@@ -1517,18 +1536,153 @@ const validate = () => {
   return null;
 };
 
+const buildEffectiveSpecsSnapshot = (effectiveTempRange, effectiveGasketMoc) => {
+  const effectiveSpecs = { ...specsData };
+  if (formData.productType === 'FILTER') {
+    categorySpecs.forEach((spec) => {
+      const specId = spec._id;
+      const code = (spec.specificationCode || '').toUpperCase().trim();
+      const name = (spec.specificationName || '').toUpperCase().trim();
+
+      let autoVal = null;
+      if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') autoVal = formData.filterLength;
+      else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') autoVal = formData.filterWidth;
+      else if (code === 'DEPTH' || name === 'DEPTH') autoVal = formData.filterDepth;
+      else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) autoVal = calculatedCfm;
+      else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
+        const fg = filterGrades.find(f => String(f._id) === String(formData.filterGrade));
+        autoVal = fg ? fg.filterGrade : '';
+      }
+      else if (code.includes('TEMP') || name.includes('TEMPERATURE') || name.includes('OPERATING TEMP')) {
+        autoVal = effectiveTempRange || formData.temperatureRating || '';
+      }
+      else if (code.includes('GASKET') || name.includes('GASKET')) {
+        autoVal = effectiveGasketMoc;
+      }
+      else if (code.includes('BOND') || name.includes('BONDING') || name.includes('ADHESIVE')) {
+        autoVal = formData.bonding || '';
+      }
+      else if (code.includes('BOX_CONST') || code.includes('OVERALL_BOX') || name.includes('BOX CONSTRUCTION') || name.includes('OVERALL BOX')) {
+        autoVal = calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '';
+      }
+      else if (code === 'MOC' || code === 'SPEC_MOC' || code.includes('MOC') || name === 'MOC' || name.includes('MATERIAL OF CONSTRUCTION') || name.includes('CASING MATERIAL')) {
+        autoVal = formData.moc || '';
+      }
+
+      if (autoVal !== null && autoVal !== undefined && autoVal !== '') {
+        effectiveSpecs[specId] = {
+          ...(effectiveSpecs[specId] || {}),
+          value: String(autoVal),
+          isApply: true,
+          isFix: true,
+        };
+      }
+    });
+  }
+
+  const specificationsArray = Object.entries(effectiveSpecs)
+    .filter(([, specVal]) => specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '')
+    .map(([specificationId, specVal]) => ({
+      specificationId,
+      value: specVal.value,
+      isApply: !!specVal.isApply,
+      isFix: !!specVal.isFix,
+    }));
+
+  return { effectiveSpecs, specificationsArray };
+};
+
+const executeItemPersistence = async ({ submitPayload, effectiveSpecs, specificationsArray, confirmDuplicate = false }) => {
+  let savedItem;
+  let specsAlreadySynced = false;
+
+  if (isEditMode) {
+    const res = await updateItemMutation({ id: item._id, ...submitPayload }).unwrap();
+    savedItem = res.item || res;
+  } else {
+    const createPayload = {
+      ...submitPayload,
+      ...(specificationsArray.length > 0 ? { specifications: specificationsArray } : {}),
+      ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+    };
+    const res = await createItemMutation(createPayload).unwrap();
+    savedItem = res.item || res;
+    specsAlreadySynced = Boolean(res?.specsSynced);
+  }
+
+  // Save category specifications to backend when not already persisted atomically by createItem
+  const targetItemId = savedItem?._id || savedItem?.id;
+  if (targetItemId && (isEditMode || !specsAlreadySynced)) {
+    for (const [specId, specVal] of Object.entries(effectiveSpecs)) {
+      if (specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '') {
+        try {
+          if (specVal.isExisting && isEditMode) {
+            await updateItemSpecMutation({
+              itemId: targetItemId,
+              specId,
+              specData: {
+                value: specVal.value,
+                isApply: !!specVal.isApply,
+                isFix: !!specVal.isFix,
+              },
+            }).unwrap();
+          } else {
+            await assignItemSpecMutation({
+              itemId: targetItemId,
+              specData: {
+                specificationId: specId,
+                value: specVal.value,
+                isApply: !!specVal.isApply,
+                isFix: !!specVal.isFix,
+              },
+            }).unwrap();
+          }
+        } catch (specErr) {
+          console.error(`Error saving spec ${specId}:`, specErr);
+        }
+      }
+    }
+  }
+
+  setDuplicateCheckState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
+  if (!isEditMode && savedItem?.itemCode) {
+    setCreatedItemCode(savedItem.itemCode);
+    setFormData((prev) => ({ ...prev, itemCode: savedItem.itemCode }));
+  }
+  setSuccessMessage(
+    isEditMode
+      ? 'Item updated successfully!'
+      : (savedItem?.itemCode
+          ? `Item created successfully! Assigned Item Code: ${savedItem.itemCode}`
+          : 'Item created successfully!')
+  );
+  setTimeout(() => {
+    if (typeof onSuccess === 'function') onSuccess(savedItem);
+    onClose();
+  }, 1000);
+};
+
 const handleSubmit = async (e) => {
   if (e) e.preventDefault();
+  if (submitInFlightRef.current || submitting) return;
+
   const valError = validate();
   if (valError) {
     setErrorMessage(valError);
     return;
   }
 
+  submitInFlightRef.current = true;
   setSubmitting(true);
   setErrorMessage('');
   setSuccessMessage('');
 
+  let pendingContext = null;
   try {
     const selectedCategoryObj = itemCategories.find((c) => String(c._id) === String(formData.itemCategory));
     const derivedGroupId = selectedCategoryObj?.itemGroup?._id || selectedCategoryObj?.itemGroup || null;
@@ -1606,105 +1760,82 @@ const handleSubmit = async (e) => {
       imagePublicId: formData.imagePublicId || '',
     };
 
-    let savedItem;
-    if (isEditMode) {
-      const res = await updateItemMutation({ id: item._id, ...submitPayload }).unwrap();
-      savedItem = res.item || res;
-    } else {
-      const res = await createItemMutation(submitPayload).unwrap();
-      savedItem = res.item || res;
-    }
+    const { effectiveSpecs, specificationsArray } = buildEffectiveSpecsSnapshot(effectiveTempRange, effectiveGasketMoc);
+    pendingContext = { submitPayload, effectiveSpecs, specificationsArray };
 
-    // Synchronize specifications
-    const effectiveSpecs = { ...specsData };
-    if (formData.productType === 'FILTER') {
-      categorySpecs.forEach((spec) => {
-        const specId = spec._id;
-        const code = (spec.specificationCode || '').toUpperCase().trim();
-        const name = (spec.specificationName || '').toUpperCase().trim();
+    // Duplicate Detection on Create flow (FILTER & RAW_ITEM only)
+    if (!isEditMode && (formData.productType === 'FILTER' || formData.productType === 'RAW_ITEM')) {
+      const selectedUomObj = uoms.find((u) => String(u._id) === String(formData.inventoryUom));
+      const dupRes = await checkDuplicateItemMutation({
+        ...submitPayload,
+        itemCategoryName: selectedCategoryObj?.categoryName || '',
+        inventoryUomName: selectedUomObj?.uomCode || '',
+        specifications: specificationsArray,
+      }).unwrap();
 
-        let autoVal = null;
-        if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') autoVal = formData.filterLength;
-        else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') autoVal = formData.filterWidth;
-        else if (code === 'DEPTH' || name === 'DEPTH') autoVal = formData.filterDepth;
-        else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) autoVal = calculatedCfm;
-        else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
-          const fg = filterGrades.find(f => String(f._id) === String(formData.filterGrade));
-          autoVal = fg ? fg.filterGrade : '';
-        }
-        else if (code.includes('TEMP') || name.includes('TEMPERATURE') || name.includes('OPERATING TEMP')) {
-          autoVal = effectiveTempRange || formData.temperatureRating || '';
-        }
-        else if (code.includes('GASKET') || name.includes('GASKET')) {
-          autoVal = effectiveGasketMoc;
-        }
-        else if (code.includes('BOND') || name.includes('BONDING') || name.includes('ADHESIVE')) {
-          autoVal = formData.bonding || '';
-        }
-        else if (code.includes('BOX_CONST') || code.includes('OVERALL_BOX') || name.includes('BOX CONSTRUCTION') || name.includes('OVERALL BOX')) {
-          autoVal = calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '';
-        }
-        else if (code === 'MOC' || code === 'SPEC_MOC' || code.includes('MOC') || name === 'MOC' || name.includes('MATERIAL OF CONSTRUCTION') || name.includes('CASING MATERIAL')) {
-          autoVal = formData.moc || '';
-        }
-
-        if (autoVal !== null && autoVal !== undefined && autoVal !== '') {
-          effectiveSpecs[specId] = {
-            ...(effectiveSpecs[specId] || {}),
-            value: String(autoVal),
-            isApply: true,
-            isFix: true,
-          };
-        }
-      });
-    }
-
-    // Save category specifications to backend
-    const targetItemId = savedItem._id || savedItem.id;
-    if (targetItemId) {
-      for (const [specId, specVal] of Object.entries(effectiveSpecs)) {
-        if (specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '') {
-          try {
-            if (specVal.isExisting && isEditMode) {
-              await updateItemSpecMutation({
-                itemId: targetItemId,
-                specId,
-                specData: {
-                  value: specVal.value,
-                  isApply: !!specVal.isApply,
-                  isFix: !!specVal.isFix,
-                },
-              }).unwrap();
-            } else {
-              await assignItemSpecMutation({
-                itemId: targetItemId,
-                specData: {
-                  specificationId: specId,
-                  value: specVal.value,
-                  isApply: !!specVal.isApply,
-                  isFix: !!specVal.isFix,
-                },
-              }).unwrap();
-            }
-          } catch (specErr) {
-            console.error(`Error saving spec ${specId}:`, specErr);
-          }
-        }
+      if (dupRes?.hasDuplicates && Array.isArray(dupRes.duplicates) && dupRes.duplicates.length > 0) {
+        setDuplicateCheckState({
+          open: true,
+          duplicates: dupRes.duplicates,
+          incomingSummary: dupRes.incomingSummary || null,
+          pendingContext,
+        });
+        return;
       }
     }
 
-    setSuccessMessage(isEditMode ? 'Item updated successfully!' : 'Item created successfully!');
-    setTimeout(() => {
-      if (typeof onSuccess === 'function') onSuccess(savedItem);
-      onClose();
-    }, 700);
-
+    await executeItemPersistence(pendingContext);
   } catch (err) {
+    const concurrentDuplicates = err?.data?.duplicates || err?.response?.data?.duplicates;
+    const errCode = err?.data?.code || err?.response?.data?.code;
+    if (!isEditMode && pendingContext && errCode === 'DUPLICATE_ITEM_CONFIGURATION' && Array.isArray(concurrentDuplicates) && concurrentDuplicates.length > 0) {
+      setDuplicateCheckState({
+        open: true,
+        duplicates: concurrentDuplicates,
+        incomingSummary: err?.data?.incomingSummary || err?.response?.data?.incomingSummary || null,
+        pendingContext,
+      });
+      return;
+    }
+
     const apiMsg = err.data?.message || err.response?.data?.message || err.message || 'Failed to save item.';
     setErrorMessage(apiMsg);
   } finally {
     setSubmitting(false);
+    submitInFlightRef.current = false;
   }
+};
+
+const handleConfirmDuplicateCreate = async () => {
+  if (submitInFlightRef.current || submitting || !duplicateCheckState.pendingContext) return;
+  submitInFlightRef.current = true;
+  setSubmitting(true);
+  setErrorMessage('');
+  setSuccessMessage('');
+
+  try {
+    await executeItemPersistence({
+      ...duplicateCheckState.pendingContext,
+      confirmDuplicate: true,
+    });
+  } catch (err) {
+    const apiMsg = err.data?.message || err.response?.data?.message || err.message || 'Failed to save item.';
+    setErrorMessage(apiMsg);
+    setDuplicateCheckState((prev) => ({ ...prev, open: false }));
+  } finally {
+    setSubmitting(false);
+    submitInFlightRef.current = false;
+  }
+};
+
+const handleCancelDuplicateCreate = () => {
+  if (submitting) return;
+  setDuplicateCheckState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
 };
 
 const renderSpecInput = (spec, isRequired = false) => {
@@ -3418,6 +3549,16 @@ return (
     </Modal>
   )
 }
+
+      {/* Duplicate Configuration Confirmation Modal */}
+      <DuplicateItemConfirmModal
+        isOpen={duplicateCheckState.open}
+        duplicates={duplicateCheckState.duplicates}
+        incomingSummary={duplicateCheckState.incomingSummary}
+        submitting={submitting}
+        onConfirm={handleConfirmDuplicateCreate}
+        onCancel={handleCancelDuplicateCreate}
+      />
     </Modal >
   );
 };

@@ -18,6 +18,15 @@ import {
   selectSearchQuery,
 } from '../features/ui/uiSlice';
 import {
+  HOVER_COLLAPSE_DELAY_MS,
+  TOUCH_GHOST_MOUSE_GUARD_MS,
+  isDesktopHoverMode,
+  isMobileViewport,
+  isNodeInsideSidebarArea,
+  resolveEffectiveSidebarCollapsed,
+  supportsHoverInteraction,
+} from '../utils/sidebarHover';
+import {
   Users,
   UserCheck,
   Building2,
@@ -53,32 +62,79 @@ const MainLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Screen size check for mobile drawer mode
-  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 1024);
+  // Screen size and pointer capability checks (mobile/touch use click, desktop uses hover)
+  const [isMobile, setIsMobile] = useState(() => isMobileViewport());
+  const [supportsHover, setSupportsHover] = useState(() => supportsHoverInteraction());
+  const [sidebarHovered, setSidebarHovered] = useState(false);
 
   // Redux-managed UI states
-  const collapsed = useAppSelector(selectSidebarCollapsed);
+  const reduxCollapsed = useAppSelector(selectSidebarCollapsed);
   const mobileOpen = useAppSelector(selectMobileSidebarOpen);
   const expandedGroups = useAppSelector(selectSidebarExpandedGroups);
   const searchOpen = useAppSelector(selectSearchModalOpen);
   const searchQuery = useAppSelector(selectSearchQuery);
 
-  // Local dropdown states for header popovers
+  const hoverMode = isDesktopHoverMode({ isMobile, supportsHover });
+  const collapsed = resolveEffectiveSidebarCollapsed({
+    isMobile,
+    supportsHover,
+    sidebarHovered,
+    persistedCollapsed: reduxCollapsed,
+  });
+
+  // Local dropdown states & sidebar hover refs
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef(null);
+  const sidebarRef = useRef(null);
+  const triggerRef = useRef(null);
+  const collapseTimerRef = useRef(null);
+  const lastPointerPosRef = useRef({ x: 0, y: 0 });
+  const lastTouchTimestampRef = useRef(0);
 
-  // Handle window resize for mobile breakpoint
+  const cancelPendingCollapse = () => {
+    if (collapseTimerRef.current) {
+      clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+  };
+
+  // Handle window resize and hover capability updates
   useEffect(() => {
-    const handleResize = () => {
-      const mobile = window.innerWidth < 1024;
+    const syncViewportAndPointerMode = () => {
+      const mobile = isMobileViewport();
+      const canHover = supportsHoverInteraction();
       setIsMobile(mobile);
+      setSupportsHover(canHover);
       if (!mobile) {
         dispatch(setMobileSidebarOpen(false));
       }
+      if (!isDesktopHoverMode({ isMobile: mobile, supportsHover: canHover })) {
+        cancelPendingCollapse();
+        setSidebarHovered(false);
+      }
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+
+    window.addEventListener('resize', syncViewportAndPointerMode);
+    const hoverMedia =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: hover)')
+        : null;
+    if (hoverMedia && typeof hoverMedia.addEventListener === 'function') {
+      hoverMedia.addEventListener('change', syncViewportAndPointerMode);
+    }
+
+    return () => {
+      window.removeEventListener('resize', syncViewportAndPointerMode);
+      if (hoverMedia && typeof hoverMedia.removeEventListener === 'function') {
+        hoverMedia.removeEventListener('change', syncViewportAndPointerMode);
+      }
+    };
   }, [dispatch]);
+
+  // Clear pending hover timers on unmount
+  useEffect(() => {
+    return () => cancelPendingCollapse();
+  }, []);
 
   // Close popovers on click outside
   useEffect(() => {
@@ -161,10 +217,78 @@ const MainLayout = () => {
     dispatch(setMobileSidebarOpen(false));
   }, [location.pathname, dispatch]);
 
+  const scheduleSidebarCollapse = () => {
+    cancelPendingCollapse();
+    collapseTimerRef.current = setTimeout(() => {
+      collapseTimerRef.current = null;
+      const sidebarEl = sidebarRef.current;
+      const triggerEl = triggerRef.current;
+      const stillHoveredCss =
+        (typeof sidebarEl?.matches === 'function' && sidebarEl.matches(':hover')) ||
+        (typeof triggerEl?.matches === 'function' && triggerEl.matches(':hover'));
+      if (stillHoveredCss) return;
+
+      const { x, y } = lastPointerPosRef.current;
+      if ((x > 0 || y > 0) && typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+        const elementUnderPointer = document.elementFromPoint(x, y);
+        if (isNodeInsideSidebarArea(elementUnderPointer, sidebarEl, triggerEl)) {
+          return;
+        }
+      }
+
+      setSidebarHovered(false);
+    }, HOVER_COLLAPSE_DELAY_MS);
+  };
+
+  // Track pointer exits cleanly while desktop sidebar is expanded by hover
+  useEffect(() => {
+    if (!hoverMode || !sidebarHovered) return undefined;
+
+    const handleWindowMouseMove = (e) => {
+      lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+      if (isNodeInsideSidebarArea(e.target, sidebarRef.current, triggerRef.current)) {
+        cancelPendingCollapse();
+      } else if (!collapseTimerRef.current) {
+        scheduleSidebarCollapse();
+      }
+    };
+
+    window.addEventListener('mousemove', handleWindowMouseMove, { passive: true });
+    return () => window.removeEventListener('mousemove', handleWindowMouseMove);
+  }, [hoverMode, sidebarHovered]);
+
+  const handleTouchInteraction = () => {
+    lastTouchTimestampRef.current = Date.now();
+  };
+
+  const handleSidebarAreaMouseEnter = (e) => {
+    if (!hoverMode) return;
+    if (
+      lastTouchTimestampRef.current &&
+      Date.now() - lastTouchTimestampRef.current < TOUCH_GHOST_MOUSE_GUARD_MS
+    ) {
+      return;
+    }
+    if (e && typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+      lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+    }
+    cancelPendingCollapse();
+    setSidebarHovered(true);
+  };
+
+  const handleSidebarAreaMouseLeave = (e) => {
+    if (!hoverMode) return;
+    if (isNodeInsideSidebarArea(e?.relatedTarget, sidebarRef.current, triggerRef.current)) {
+      cancelPendingCollapse();
+      return;
+    }
+    scheduleSidebarCollapse();
+  };
+
   const toggleSidebar = () => {
     if (isMobile) {
       dispatch(toggleMobileSidebar());
-    } else {
+    } else if (!hoverMode) {
       dispatch(toggleSidebarAction());
     }
   };
@@ -416,6 +540,10 @@ const isItemActive = (navItem) => {
 };
 
 const breadcrumbs = getBreadcrumbs();
+const isSidebarExpanding = isMobile ? mobileOpen : !collapsed;
+const sidebarTimingClass = isSidebarExpanding
+  ? 'duration-200 ease-out'
+  : 'duration-[180ms] ease-out';
 
 return (
   <div className="flex h-screen w-full bg-slate-100 text-slate-800 overflow-hidden font-sans select-none">
@@ -430,21 +558,28 @@ return (
 
     {/* SIDEBAR CONTAINER */}
     <aside
+      ref={sidebarRef}
+      onMouseEnter={hoverMode ? handleSidebarAreaMouseEnter : undefined}
+      onMouseLeave={hoverMode ? handleSidebarAreaMouseLeave : undefined}
+      onTouchStart={handleTouchInteraction}
+      data-collapsed={collapsed && !isMobile ? 'true' : 'false'}
+      data-hover-mode={hoverMode ? 'true' : 'false'}
       className={`
           fixed lg:static top-0 bottom-0 left-0 z-50
-          bg-slate-900 text-slate-200 flex flex-col shrink-0
+          bg-slate-900 text-slate-200 flex flex-col shrink-0 overflow-hidden
           border-r border-slate-800 shadow-xl lg:shadow-none
-          transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]
+          sidebar-smooth will-change-[width,transform]
+          transition-[width,transform] ${sidebarTimingClass} motion-reduce:transition-none
           ${isMobile ? (mobileOpen ? 'translate-x-0 w-60' : '-translate-x-full w-60') : (collapsed ? 'w-[60px]' : 'w-60')}
         `}
     >
       {/* Sidebar Brand Header */}
-      <div className="h-14 px-3 border-b border-slate-800/80 flex items-center justify-between overflow-hidden shrink-0 bg-white transition-all duration-300">
+      <div className={`h-14 px-3 border-b border-slate-800/80 flex items-center justify-between overflow-hidden shrink-0 bg-white transition-all ${sidebarTimingClass} motion-reduce:transition-none`}>
         <div className="flex items-center justify-center overflow-hidden py-1 w-full">
           <img
             src="/logo.png"
             alt="Netfil Clean Solutions"
-            className={`object-contain transition-all duration-300 ${collapsed && !isMobile ? 'h-7 w-7' : 'h-8 max-w-[170px]'}`}
+            className={`object-contain transition-[width,height] ${sidebarTimingClass} motion-reduce:transition-none ${collapsed && !isMobile ? 'h-7 w-7' : 'h-8 w-[148px]'}`}
           />
         </div>
 
@@ -474,9 +609,9 @@ return (
               {/* Section Title */}
               <div
                 className={`
-                    text-[10px] uppercase tracking-wider text-slate-400 px-2.5 py-1 font-bold font-mono
-                    transition-all duration-300 ease-in-out overflow-hidden whitespace-nowrap
-                    ${collapsed && !isMobile ? 'opacity-0 max-h-0 py-0' : 'opacity-100 max-h-8'}
+                    text-[10px] uppercase tracking-wider text-slate-400 px-2.5 font-bold font-mono
+                    transition-[max-height,opacity,padding] ${sidebarTimingClass} motion-reduce:transition-none overflow-hidden whitespace-nowrap
+                    ${collapsed && !isMobile ? 'opacity-0 max-h-0 py-0' : 'opacity-100 max-h-7 py-1'}
                   `}
               >
                 {section.title}
@@ -494,7 +629,11 @@ return (
                         type="button"
                         onClick={() => {
                           if (collapsed && !isMobile) {
-                            dispatch(setSidebarCollapsed(false));
+                            if (hoverMode) {
+                              setSidebarHovered(true);
+                            } else {
+                              dispatch(setSidebarCollapsed(false));
+                            }
                             dispatch(setNavGroups({ [item.id]: true }));
                           } else {
                             toggleGroup(item.id);
@@ -502,18 +641,17 @@ return (
                         }}
                         title={collapsed && !isMobile ? item.label : undefined}
                         className={`
-                            w-full flex items-center justify-between py-2 rounded-lg text-xs font-medium
-                            transition-all duration-300 ease-in-out group cursor-pointer overflow-hidden
-                            ${collapsed && !isMobile ? 'px-0 justify-center' : 'px-2.5'}
+                            w-full flex items-center justify-between pl-[13px] pr-2.5 py-2 rounded-lg text-xs font-medium
+                            transition-[background-color,color,box-shadow] duration-200 ease-out group cursor-pointer overflow-hidden
                             ${isChildActive ? 'text-blue-400 font-semibold bg-slate-800/80 shadow-xs' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}
                           `}
                       >
-                        <div className={`flex items-center gap-2.5 min-w-0 ${collapsed && !isMobile ? 'justify-center w-full' : ''}`}>
-                          <GroupIcon size={17} className={`shrink-0 transition-colors ${isChildActive ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                        <div className="flex items-center min-w-0 overflow-hidden">
+                          <GroupIcon size={17} className={`shrink-0 transition-colors duration-200 ${isChildActive ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
                           <span
                             className={`
-                                truncate transition-all duration-300 ease-in-out whitespace-nowrap
-                                ${collapsed && !isMobile ? 'opacity-0 max-w-0 hidden' : 'opacity-100 max-w-xs'}
+                                ml-2.5 whitespace-nowrap transition-opacity ${sidebarTimingClass} motion-reduce:transition-none
+                                ${collapsed && !isMobile ? 'opacity-0' : 'opacity-100'}
                               `}
                           >
                             {item.label}
@@ -521,8 +659,8 @@ return (
                         </div>
                         <div
                           className={`
-                              transition-all duration-300 shrink-0
-                              ${collapsed && !isMobile ? 'opacity-0 hidden' : 'opacity-100 scale-100'}
+                              transition-[width,opacity,transform] ${sidebarTimingClass} motion-reduce:transition-none shrink-0 overflow-hidden
+                              ${collapsed && !isMobile ? 'opacity-0 w-0' : 'opacity-100 w-3.5'}
                               ${isExpanded ? 'rotate-180 text-blue-400' : 'text-slate-500'}
                             `}
                         >
@@ -530,15 +668,16 @@ return (
                         </div>
                       </button>
 
-                      {/* Accordion Submenu */}
+                      {/* Accordion Submenu (CSS grid 0fr -> 1fr with subtle opacity transition) */}
                       <div
                         className={`
-                            pl-2.5 border-l border-slate-800/80 space-y-0.5 overflow-hidden transition-all duration-300 ease-in-out
+                            grid transition-[grid-template-rows,opacity] ${sidebarTimingClass} motion-reduce:transition-none
                             ${collapsed && !isMobile
-                            ? 'max-h-0 opacity-0 ml-0'
-                            : (isExpanded ? 'max-h-[800px] opacity-100 ml-3 mt-0.5' : 'max-h-0 opacity-0 ml-3')}
+                            ? 'grid-rows-[0fr] opacity-0 ml-0 mt-0 pointer-events-none'
+                            : (isExpanded ? 'grid-rows-[1fr] opacity-100 ml-3 mt-0.5' : 'grid-rows-[0fr] opacity-0 ml-3 mt-0 pointer-events-none')}
                           `}
                       >
+                        <div className="min-h-0 overflow-hidden pl-2.5 border-l border-slate-800/80 space-y-0.5">
                         {item.children.map((child) => {
                           if (child.isGroup) {
                             const isSubExpanded = !!expandedGroups[child.id];
@@ -563,7 +702,7 @@ return (
                                   </div>
                                   <div
                                     className={`
-                                        transition-all duration-300 shrink-0
+                                        transition-transform duration-[180ms] ease-out motion-reduce:transition-none shrink-0
                                         ${isSubExpanded ? 'rotate-180 text-blue-400' : 'text-slate-500'}
                                       `}
                                   >
@@ -574,30 +713,32 @@ return (
                                 {/* Nested Submenu */}
                                 <div
                                   className={`
-                                      pl-2.5 border-l border-slate-800/60 space-y-0.5 overflow-hidden transition-all duration-300 ease-in-out ml-2.5
-                                      ${isSubExpanded ? 'max-h-96 opacity-100 mt-0.5' : 'max-h-0 opacity-0'}
+                                      grid ml-2.5 transition-[grid-template-rows,opacity] ${sidebarTimingClass} motion-reduce:transition-none
+                                      ${isSubExpanded ? 'grid-rows-[1fr] opacity-100 mt-0.5' : 'grid-rows-[0fr] opacity-0 mt-0 pointer-events-none'}
                                     `}
                                 >
-                                  {child.children.map((subChild) => {
-                                    const SubChildIcon = subChild.icon;
-                                    return (
-                                      <NavLink
-                                        key={subChild.path}
-                                        to={subChild.path}
-                                        onClick={handleNavLinkClick}
-                                        className={({ isActive }) => `
-                                            flex items-center gap-2 px-2 py-1.5 rounded-md text-[12px] font-medium
-                                            transition-all duration-200 relative group whitespace-nowrap
-                                            ${isActive
-                                            ? 'bg-blue-600 text-white shadow-xs font-semibold'
-                                            : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}
-                                          `}
-                                      >
-                                        <SubChildIcon size={13} className="shrink-0" />
-                                        <span className="truncate">{subChild.label}</span>
-                                      </NavLink>
-                                    );
-                                  })}
+                                  <div className="min-h-0 overflow-hidden pl-2.5 border-l border-slate-800/60 space-y-0.5">
+                                    {child.children.map((subChild) => {
+                                      const SubChildIcon = subChild.icon;
+                                      return (
+                                        <NavLink
+                                          key={subChild.path}
+                                          to={subChild.path}
+                                          onClick={handleNavLinkClick}
+                                          className={({ isActive }) => `
+                                              flex items-center gap-2 px-2 py-1.5 rounded-md text-[12px] font-medium
+                                              transition-colors duration-200 relative group whitespace-nowrap
+                                              ${isActive
+                                              ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                                              : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}
+                                            `}
+                                        >
+                                          <SubChildIcon size={13} className="shrink-0" />
+                                          <span className="truncate">{subChild.label}</span>
+                                        </NavLink>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               </div>
                             );
@@ -614,7 +755,7 @@ return (
                               onClick={handleNavLinkClick}
                               className={({ isActive }) => `
                                   flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] font-medium
-                                  transition-all duration-200 relative group whitespace-nowrap
+                                  transition-colors duration-200 relative group whitespace-nowrap
                                   ${(isActive || isDirectActive)
                                   ? 'bg-blue-600 text-white shadow-xs font-semibold'
                                   : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}
@@ -625,6 +766,7 @@ return (
                             </NavLink>
                           );
                         })}
+                        </div>
                       </div>
                     </div>
                   );
@@ -640,19 +782,18 @@ return (
                     onClick={handleNavLinkClick}
                     title={collapsed && !isMobile ? item.label : undefined}
                     className={({ isActive }) => `
-                        flex items-center py-2 rounded-lg text-xs font-medium
-                        transition-all duration-300 ease-in-out group overflow-hidden whitespace-nowrap
-                        ${collapsed && !isMobile ? 'justify-center px-0' : 'px-2.5 gap-2.5'}
+                        flex items-center pl-[13px] pr-2.5 py-2 rounded-lg text-xs font-medium
+                        transition-[background-color,color,box-shadow] duration-200 ease-out group overflow-hidden whitespace-nowrap
                         ${isActive
                         ? 'bg-blue-600 text-white shadow-xs font-semibold'
                         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}
                       `}
                   >
-                    <Icon size={17} className="shrink-0 text-slate-400 group-hover:text-slate-200 transition-colors" />
+                    <Icon size={17} className="shrink-0 text-slate-400 group-hover:text-slate-200 transition-colors duration-200" />
                     <span
                       className={`
-                          truncate transition-all duration-300 ease-in-out
-                          ${collapsed && !isMobile ? 'opacity-0 max-w-0 hidden' : 'opacity-100 max-w-xs'}
+                          ml-2.5 whitespace-nowrap transition-opacity ${sidebarTimingClass} motion-reduce:transition-none
+                          ${collapsed && !isMobile ? 'opacity-0' : 'opacity-100'}
                         `}
                     >
                       {item.label}
@@ -668,14 +809,14 @@ return (
       {/* Sidebar Footer User Info */}
       <div className="p-2 border-t border-slate-800/80 bg-slate-950/40">
         <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-900 border border-slate-800 overflow-hidden">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center min-w-0">
             <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs shrink-0">
               {user?.username?.charAt(0).toUpperCase() || 'A'}
             </div>
             <div
               className={`
-                  transition-all duration-300 ease-in-out overflow-hidden whitespace-nowrap min-w-0
-                  ${collapsed && !isMobile ? 'opacity-0 max-w-0 hidden' : 'opacity-100 max-w-xs'}
+                  ml-2 transition-opacity ${sidebarTimingClass} motion-reduce:transition-none overflow-hidden whitespace-nowrap min-w-0
+                  ${collapsed && !isMobile ? 'opacity-0' : 'opacity-100'}
                 `}
             >
               <div className="text-xs font-semibold text-white truncate">
@@ -689,8 +830,8 @@ return (
             onClick={handleLogout}
             title="Sign Out"
             className={`
-                p-1 rounded-md text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-all duration-300 cursor-pointer shrink-0
-                ${collapsed && !isMobile ? 'opacity-0 max-w-0 hidden' : 'opacity-100'}
+                rounded-md text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-[width,opacity,padding,color,background-color] ${sidebarTimingClass} motion-reduce:transition-none cursor-pointer shrink-0 overflow-hidden
+                ${collapsed && !isMobile ? 'opacity-0 w-0 p-0 pointer-events-none' : 'opacity-100 w-7 p-1'}
               `}
           >
             <LogOut size={15} />
@@ -700,7 +841,7 @@ return (
     </aside>
 
     {/* MAIN LAYOUT WRAPPER */}
-    <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden bg-slate-100">
+    <div className={`flex-1 flex flex-col min-w-0 h-screen overflow-hidden bg-slate-100 sidebar-smooth transition-[width,margin] ${sidebarTimingClass} motion-reduce:transition-none`}>
 
       {/* TOP NAVBAR */}
       <header className="h-14 bg-white border-b border-slate-200/90 flex items-center justify-between px-4 lg:px-6 shadow-2xs z-30 shrink-0">
@@ -708,18 +849,23 @@ return (
         {/* Left Controls: Hamburger + Breadcrumbs */}
         <div className="flex items-center gap-3">
 
-          {/* Custom Animated Hamburger Button */}
+          {/* Custom Animated Hamburger Button / Desktop Hover Trigger */}
           <button
+            ref={triggerRef}
             type="button"
             onClick={toggleSidebar}
-            className="p-1.5 rounded-lg text-slate-700 bg-slate-100 hover:bg-slate-200/80 hover:text-slate-900 active:scale-95 transition-all cursor-pointer border border-slate-200 shadow-2xs group"
-            title={isMobile ? (mobileOpen ? 'Close Menu' : 'Open Menu') : (collapsed ? 'Expand Sidebar' : 'Collapse Sidebar')}
+            onMouseEnter={hoverMode ? handleSidebarAreaMouseEnter : undefined}
+            onMouseLeave={hoverMode ? handleSidebarAreaMouseLeave : undefined}
+            onTouchStart={handleTouchInteraction}
+            aria-label={isMobile ? (mobileOpen ? 'Close Menu' : 'Open Menu') : (hoverMode ? 'Sidebar Hover Trigger' : (collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'))}
+            className={`p-1.5 rounded-lg text-slate-700 bg-slate-100 hover:bg-slate-200/80 hover:text-slate-900 transition-all motion-reduce:transition-none border border-slate-200 shadow-2xs group ${hoverMode ? 'cursor-default' : 'active:scale-95 cursor-pointer'}`}
+            title={isMobile ? (mobileOpen ? 'Close Menu' : 'Open Menu') : (hoverMode ? 'Hover to expand sidebar' : (collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'))}
           >
             {/* Morphing Hamburger Icon */}
             <div className="w-5 h-5 flex flex-col justify-center items-center gap-1">
-              <span className={`h-0.5 bg-current rounded-full transition-all duration-300 ${collapsed ? 'w-4' : 'w-4'}`} />
-              <span className={`h-0.5 bg-current rounded-full transition-all duration-300 ${collapsed ? 'w-2.5' : 'w-3.5'}`} />
-              <span className={`h-0.5 bg-current rounded-full transition-all duration-300 ${collapsed ? 'w-3.5' : 'w-2.5'}`} />
+              <span className={`h-0.5 bg-current rounded-full transition-all ${sidebarTimingClass} motion-reduce:transition-none ${collapsed ? 'w-4' : 'w-4'}`} />
+              <span className={`h-0.5 bg-current rounded-full transition-all ${sidebarTimingClass} motion-reduce:transition-none ${collapsed ? 'w-2.5' : 'w-3.5'}`} />
+              <span className={`h-0.5 bg-current rounded-full transition-all ${sidebarTimingClass} motion-reduce:transition-none ${collapsed ? 'w-3.5' : 'w-2.5'}`} />
             </div>
           </button>
 
