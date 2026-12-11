@@ -67,6 +67,7 @@ import {
   TEMPERATURE_RANGE_OPTIONS,
   findMatchingTemperatureOption,
   getBondingOptionsForTemperature,
+  getGasketMocOptionsForTemperature,
   STANDARD_GASKET_MOC_OPTIONS,
   STANDARD_MOC_OPTIONS,
   isVariantCompatible,
@@ -441,10 +442,7 @@ const ItemFormModal = ({
         if (matchedR) setSelectedTempRangeId(matchedR.id);
       }
 
-      let initialGasket = item.gasketMoc || (matchedR ? matchedR.gasketMoc : 'EPDM');
-      if (initialGasket !== 'Glass Fiber Pad') {
-        initialGasket = 'EPDM';
-      }
+      const initialGasket = String(item.gasketMoc || '').trim() || (matchedR ? matchedR.gasketMoc : 'EPDM');
 
       setFormData({
         itemCode: item.itemCode || '',
@@ -1169,12 +1167,18 @@ const handleTempRangeSelect = (rangeId) => {
         ? prev.bonding
         : range.adhesiveName;
 
+      const allowedGaskets = getGasketMocOptionsForTemperature(range.id);
+      const nextGasketMoc =
+        (prev.temperatureRange === range.rangeLabel && allowedGaskets.includes(prev.gasketMoc))
+          ? prev.gasketMoc
+          : range.gasketMoc;
+
       return {
         ...prev,
         temperatureRange: range.rangeLabel,
         temperatureRating: range.rangeLabel,
         bonding: nextBonding,
-        gasketMoc: range.gasketMoc,
+        gasketMoc: nextGasketMoc,
         moc: nextMoc,
         customGasketMoc: '',
         customMoc: '',
@@ -1240,7 +1244,10 @@ const handleChange = (e) => {
         if (!isMocManuallySelected) {
           next.moc = matchedOpt.defaultMoc;
         }
-        next.gasketMoc = matchedOpt.gasketMoc;
+        const allowedGaskets = getGasketMocOptionsForTemperature(matchedOpt.id);
+        next.gasketMoc = (prev.temperatureRange === value && allowedGaskets.includes(prev.gasketMoc))
+          ? prev.gasketMoc
+          : matchedOpt.gasketMoc;
         const allowed = matchedOpt.adhesiveOptions || [matchedOpt.adhesiveName];
         if (!next.bonding || !allowed.includes(next.bonding)) {
           next.bonding = matchedOpt.adhesiveName;
@@ -2787,35 +2794,42 @@ return (
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <FormField
-                  label="Gasket MOC"
-                  required
-                  helperText={
-                    (formData.temperatureRange?.includes('350–450') || formData.temperatureRange?.includes('350-450'))
-                      ? "Automatically set to Glass Fiber Pad for 350–450 °C."
-                      : formData.temperatureRange?.includes('250–350')
-                        ? "Automatically set to Glass Fiber Pad for 250–350 °C."
-                        : "Automatically set to EPDM for temperatures up to 250 °C."
-                  }
-                >
-                  <Select
-                    name="gasketMoc"
-                    value={formData.gasketMoc}
-                    onChange={handleChange}
-                    disabled={submitting}
-                  >
-                    {STANDARD_GASKET_MOC_OPTIONS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                    {formData.gasketMoc && !STANDARD_GASKET_MOC_OPTIONS.includes(formData.gasketMoc) && (
-                      <option value={formData.gasketMoc}>
-                        {formData.gasketMoc} (Historical)
-                      </option>
-                    )}
-                  </Select>
-                </FormField>
+                {(() => {
+                  const gasketOptions = getGasketMocOptionsForTemperature(
+                    selectedTempRangeId || formData.temperatureRange || formData.temperatureRating
+                  );
+                  return (
+                    <FormField
+                      label="Gasket MOC"
+                      required
+                      helperText={
+                        (formData.temperatureRange?.includes('350–450') || formData.temperatureRange?.includes('350-450'))
+                          ? "Automatically set to Glass Fiber Pad for 350–450 °C."
+                          : formData.temperatureRange?.includes('250–350')
+                            ? "Automatically set to Glass Fiber Pad for 250–350 °C."
+                            : "Automatically set to EPDM for temperatures up to 250 °C."
+                      }
+                    >
+                      <Select
+                        name="gasketMoc"
+                        value={formData.gasketMoc}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      >
+                        {gasketOptions.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                        {formData.gasketMoc && !gasketOptions.includes(formData.gasketMoc) && (
+                          <option value={formData.gasketMoc}>
+                            {formData.gasketMoc} (Historical)
+                          </option>
+                        )}
+                      </Select>
+                    </FormField>
+                  );
+                })()}
               </div>
             </div>
 

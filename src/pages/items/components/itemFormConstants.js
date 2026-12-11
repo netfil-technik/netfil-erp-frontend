@@ -54,8 +54,9 @@ export const TEMPERATURE_RANGE_OPTIONS = [
     rangeLabel: '20–70 °C',
     adhesiveName: 'PU',
     bondingValue: 'PU',
-    adhesiveOptions: ['PU', 'Neoprene Gasket'],
+    adhesiveOptions: ['PU'],
     gasketMoc: 'EPDM',
+    gasketOptions: ['EPDM', 'Glass Fiber Pad', 'Neoprene Gasket'],
     defaultMoc: 'Aluminium',
     minTemp: 20,
     maxTemp: 70
@@ -152,11 +153,24 @@ export const getBondingOptionsForTemperature = (tempValue) => {
   );
 };
 
-// Standard Gasket MOC options (Only EPDM and Glass Fiber Pad)
+// Standard Gasket MOC options (existing base options preserved; Neoprene Gasket added conditionally for 20–70 °C)
 export const STANDARD_GASKET_MOC_OPTIONS = [
   'EPDM',
   'Glass Fiber Pad'
 ];
+
+/**
+ * Returns the selectable Gasket MOC options for a given temperature range.
+ * Preserves all existing options across every temperature range and enables
+ * 'Neoprene Gasket' strictly when '20–70 °C' is selected.
+ */
+export const getGasketMocOptionsForTemperature = (tempValue) => {
+  const matched = findMatchingTemperatureOption(tempValue);
+  if (matched?.gasketOptions?.length) {
+    return matched.gasketOptions;
+  }
+  return STANDARD_GASKET_MOC_OPTIONS;
+};
 
 // Standard MOC options (Only Aluminium, SS304, SS316)
 export const STANDARD_MOC_OPTIONS = [
