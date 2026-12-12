@@ -122,6 +122,58 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
       providesTags: (result, error, itemId) => [{ type: 'Products', id: `SPECS_${itemId}` }],
     }),
+    getRawMaterials: builder.query({
+      query: (params = {}) => ({
+        url: '/raw-materials',
+        method: 'get',
+        params,
+      }),
+      providesTags: [{ type: 'RawMaterials', id: 'LIST' }],
+    }),
+    getRawMaterialFormData: builder.query({
+      query: () => ({
+        url: '/raw-materials/form-data',
+        method: 'get',
+      }),
+      providesTags: [{ type: 'RawMaterials', id: 'FORM_DATA' }],
+    }),
+    getRawMaterialCategorySpecifications: builder.query({
+      query: (categoryId) => ({
+        url: `/raw-materials/categories/${categoryId}/specifications`,
+        method: 'get',
+      }),
+      providesTags: (result, error, categoryId) => [{ type: 'RawMaterials', id: `CAT_SPECS_${categoryId}` }],
+    }),
+    checkDuplicateRawMaterial: builder.mutation({
+      query: (itemData) => ({
+        url: '/raw-materials/check-duplicate',
+        method: 'post',
+        data: itemData,
+      }),
+    }),
+    createRawMaterial: builder.mutation({
+      query: (itemData) => ({
+        url: '/raw-materials',
+        method: 'post',
+        data: itemData,
+      }),
+      invalidatesTags: [
+        { type: 'RawMaterials', id: 'LIST' },
+        { type: 'RawMaterials', id: 'FORM_DATA' },
+        { type: 'Products', id: 'LIST' },
+        'ItemNextCode',
+      ],
+    }),
+    uploadRawMaterialImage: builder.mutation({
+      query: ({ formData }) => ({
+        url: '/raw-materials/upload-image',
+        method: 'post',
+        data: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }),
+    }),
     assignItemSpecification: builder.mutation({
       query: ({ itemId, specData }) => ({
         url: `/items/${itemId}/specifications`,
@@ -150,6 +202,7 @@ export const productsApi = apiSlice.injectEndpoints({
 
 export const {
   useGetItemsQuery,
+  useLazyGetItemsQuery,
   useGetItemByIdQuery,
   useGetItemFilterOptionsQuery,
   useGetNextItemCodeQuery,
@@ -161,6 +214,12 @@ export const {
   useUploadItemImageMutation,
   useRemoveItemImageMutation,
   useGetItemSpecificationsQuery,
+  useGetRawMaterialsQuery,
+  useGetRawMaterialFormDataQuery,
+  useGetRawMaterialCategorySpecificationsQuery,
+  useCheckDuplicateRawMaterialMutation,
+  useCreateRawMaterialMutation,
+  useUploadRawMaterialImageMutation,
   useAssignItemSpecificationMutation,
   useUpdateItemSpecificationMutation,
   useRemoveItemSpecificationMutation,

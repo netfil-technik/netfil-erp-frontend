@@ -191,7 +191,8 @@ const createNewItemObj = (idIndex = 0, defaultFlangeId = '') => ({
 
 const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
   const isEditMode = !!requirement;
-  const { hasPermission } = useAuth();
+  const { user, isAdmin, hasPermission } = useAuth();
+  const loggedInEmployee = user?.employee && typeof user.employee === 'object' ? user.employee : null;
   const canCreateItem = typeof hasPermission === 'function' ? hasPermission('ITEM_CREATE') : false;
 
   const [createRequirementMutation] = useCreateRequirementMutation();
@@ -559,14 +560,14 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         remarks: '',
         followUpDate: getFourDaysFromDate(today),
         status: 'draft',
-        salesPerson: '',
+        salesPerson: loggedInEmployee?._id || '',
       });
       setClientSearch('');
     }
 
     setErrorMessage('');
     setSuccessMessage('');
-  }, [requirement, isOpen, flangeDesigns]);
+  }, [requirement, isOpen, flangeDesigns, loggedInEmployee?._id]);
 
   if (!isOpen) return null;
 
@@ -1382,17 +1383,33 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
               </Select>
             </FormField>
 
-            <FormField label="Sales Person (Assigned Employee)">
+            <FormField
+              label="Employee Code (Sales Person)"
+              helperText={
+                !isEditMode
+                  ? (loggedInEmployee
+                      ? `Auto-selected from logged-in user: ${loggedInEmployee.employeeCode} — ${loggedInEmployee.fullName}`
+                      : 'No Employee record linked to current user; creator User ID will still be recorded.')
+                  : (requirement?.employeeCode
+                      ? `Created by Employee: ${requirement.employeeCode}${requirement.employeeName ? ` — ${requirement.employeeName}` : ''}`
+                      : 'Creator Employee: Not Available')
+              }
+            >
               <Select
                 name="salesPerson"
                 value={formData.salesPerson}
                 onChange={handleFormChange}
-                disabled={submitting || loadingMasters}
+                disabled={submitting || loadingMasters || (!isEditMode && Boolean(loggedInEmployee) && !isAdmin)}
               >
                 <option value="">-- Unassigned --</option>
+                {loggedInEmployee && !employees.some((emp) => String(emp._id) === String(loggedInEmployee._id)) && (
+                  <option value={loggedInEmployee._id}>
+                    {loggedInEmployee.employeeCode} — {loggedInEmployee.fullName}
+                  </option>
+                )}
                 {employees.map((emp) => (
                   <option key={emp._id} value={emp._id}>
-                    {emp.employeeCode || emp.fullName}
+                    {emp.employeeCode ? `${emp.employeeCode} — ${emp.fullName}` : emp.fullName}
                   </option>
                 ))}
               </Select>
@@ -1566,7 +1583,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                       title="Open Add New Item dialog pre-filled with current search term"
                                     >
                                       <Plus size={11} />
-                                      <span>+ Add New Item to Catalog</span>
+                                      <span>Add New Item to Catalog</span>
                                     </button>
                                   )}
                                 </div>

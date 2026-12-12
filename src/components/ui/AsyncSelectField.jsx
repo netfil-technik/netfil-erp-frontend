@@ -244,3 +244,154 @@ export const AsyncSelect = ({
     />
   );
 };
+
+export const AsyncMultiSelect = ({
+  hasError,
+  className = '',
+  value = [],
+  onChange,
+  loadOptions,
+  defaultOptions = true,
+  disabled,
+  placeholder = 'Search and select...',
+  closeMenuOnSelect = false,
+  ...props
+}) => {
+  const debouncedFetch = useMemo(() => {
+    return debounce((inputValue, callback) => {
+      loadOptions(inputValue)
+        .then((options) => callback(options || []))
+        .catch(() => callback([]));
+    }, 250);
+  }, [loadOptions]);
+
+  const handleLoadOptions = (inputValue, callback) => {
+    debouncedFetch(inputValue, callback);
+  };
+
+  const handleChange = (selected) => {
+    if (onChange) {
+      onChange(Array.isArray(selected) ? selected : []);
+    }
+  };
+
+  const customStyles = {
+    container: (base) => ({
+      ...base,
+      ...(props.style?.width ? { width: props.style.width } : {}),
+      ...(props.style?.minWidth ? { minWidth: props.style.minWidth } : {}),
+      ...(props.style?.maxWidth ? { maxWidth: props.style.maxWidth } : {}),
+    }),
+    control: (base, state) => ({
+      ...base,
+      minHeight: '38px',
+      backgroundColor: disabled ? '#f8fafc' : 'white',
+      borderColor: hasError ? '#dc2626' : state.isFocused ? '#2563eb' : '#cbd5e1',
+      boxShadow: state.isFocused ? (hasError ? '0 0 0 2px #fee2e2' : '0 0 0 2px #dbeafe') : 'none',
+      '&:hover': {
+        borderColor: hasError ? '#dc2626' : state.isFocused ? '#2563eb' : '#cbd5e1',
+      },
+      borderRadius: '0.375rem',
+      fontSize: '0.75rem',
+      padding: '2px 4px',
+      cursor: disabled ? 'not-allowed' : 'text',
+    }),
+    valueContainer: (base) => ({
+      ...base,
+      padding: '2px 6px',
+      gap: '4px',
+      flexWrap: 'wrap',
+    }),
+    multiValue: (base, { data }) => ({
+      ...base,
+      backgroundColor: data?.isInactive ? '#fffbeb' : '#eff6ff',
+      border: `1px solid ${data?.isInactive ? '#fde68a' : '#bfdbfe'}`,
+      borderRadius: '0.375rem',
+      margin: 0,
+    }),
+    multiValueLabel: (base, { data }) => ({
+      ...base,
+      color: data?.isInactive ? '#92400e' : '#1e40af',
+      fontSize: '0.7rem',
+      fontWeight: 600,
+      padding: '2px 6px',
+    }),
+    multiValueRemove: (base, { data }) => ({
+      ...base,
+      color: data?.isInactive ? '#b45309' : '#3b82f6',
+      borderRadius: '0 0.375rem 0.375rem 0',
+      cursor: 'pointer',
+      '&:hover': {
+        backgroundColor: data?.isInactive ? '#fef3c7' : '#dbeafe',
+        color: '#dc2626',
+      },
+    }),
+    option: (base, state) => ({
+      ...base,
+      padding: '6px 10px',
+      backgroundColor: state.isSelected ? '#3b82f6' : state.isFocused ? '#eff6ff' : 'white',
+      color: state.isSelected ? 'white' : '#1e293b',
+      cursor: 'pointer',
+    }),
+    menuPortal: (base) => ({
+      ...base,
+      zIndex: 9999,
+    }),
+    indicatorSeparator: () => ({ display: 'none' }),
+  };
+
+  const formatOptionLabel = (option, { context }) => {
+    if (context === 'value') {
+      return (
+        <span className="inline-flex items-center gap-1">
+          <span>{option.chipLabel || option.label}</span>
+          {option.isInactive && <span className="text-[10px] font-normal">(Inactive)</span>}
+        </span>
+      );
+    }
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-col">
+          <span className="font-semibold text-slate-800">{option.label}</span>
+          {option.secondaryLabel && (
+            <span className="text-[10px] text-slate-500">{option.secondaryLabel}</span>
+          )}
+        </div>
+        {option.isInactive && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+            Inactive
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <AsyncReactSelect
+      isMulti
+      isSearchable
+      closeMenuOnSelect={closeMenuOnSelect}
+      hideSelectedOptions={false}
+      value={Array.isArray(value) ? value : []}
+      onChange={handleChange}
+      loadOptions={handleLoadOptions}
+      defaultOptions={defaultOptions}
+      isDisabled={disabled}
+      styles={customStyles}
+      components={{
+        IndicatorSeparator: () => null,
+        DropdownIndicator: CustomDropdownIndicator,
+        ClearIndicator: CustomClearIndicator,
+      }}
+      isClearable={!disabled}
+      className={`${baseFieldClasses} ${className}`}
+      placeholder={placeholder}
+      menuPortalTarget={typeof document !== 'undefined' ? document.body : undefined}
+      menuPosition="fixed"
+      formatOptionLabel={formatOptionLabel}
+      noOptionsMessage={({ inputValue }) => (!inputValue ? 'Type to search raw materials...' : 'No matching raw materials found')}
+      loadingMessage={() => 'Searching raw materials...'}
+      {...props}
+    />
+  );
+};

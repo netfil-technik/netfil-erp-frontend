@@ -17,6 +17,8 @@ export const PERMISSION_ALIASES = {
   TERMS_EDIT: ['TERMS_EDIT', 'TERM_EDIT', 'QUOTATION_EDIT'],
   TERM_DELETE: ['TERM_DELETE', 'TERMS_DELETE', 'TERM_EDIT', 'QUOTATION_EDIT'],
   TERMS_DELETE: ['TERMS_DELETE', 'TERM_DELETE', 'TERM_EDIT', 'QUOTATION_EDIT'],
+  'employee_tracking.view': ['employee_tracking.view', 'EMPLOYEE_TRACKING.VIEW', 'EMPLOYEE_TRACKING_VIEW'],
+  'EMPLOYEE_TRACKING.VIEW': ['employee_tracking.view', 'EMPLOYEE_TRACKING.VIEW', 'EMPLOYEE_TRACKING_VIEW'],
 };
 
 export const getEquivalentPermissionCodes = (permissionCode) => {

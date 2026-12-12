@@ -51,11 +51,27 @@ export function resolveEffectiveSidebarCollapsed({
 }
 
 /**
+ * Safely check whether a DOM container holds a target node without throwing
+ * when browsers emit non-Node targets (e.g. `window` on viewport mouseleave).
+ */
+function safeContains(container, target) {
+  if (!container || typeof container.contains !== 'function') {
+    return false;
+  }
+  if (typeof Node === 'function' && container instanceof Node && !(target instanceof Node)) {
+    return false;
+  }
+  try {
+    return Boolean(container.contains(target));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Check if a DOM node belongs to either the sidebar container or its desktop hover trigger.
  */
 export function isNodeInsideSidebarArea(node, sidebarEl, triggerEl) {
-  if (!node) return false;
-  const inSidebar = Boolean(sidebarEl && typeof sidebarEl.contains === 'function' && sidebarEl.contains(node));
-  const inTrigger = Boolean(triggerEl && typeof triggerEl.contains === 'function' && triggerEl.contains(node));
-  return inSidebar || inTrigger;
+  if (!node || typeof node !== 'object') return false;
+  return safeContains(sidebarEl, node) || safeContains(triggerEl, node);
 }

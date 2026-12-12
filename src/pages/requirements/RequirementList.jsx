@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useGetRequirementsQuery } from '../../features/requirements/requirementsApi';
 import { useGetClientsQuery } from '../../features/masterData/masterDataApi';
 import { useAuth } from '../../context/AuthContext';
@@ -21,26 +22,58 @@ import {
   Edit, 
   RefreshCw, 
   FileText, 
-  FileDiff
+  FileDiff,
+  UserCheck,
+  X,
+  ArrowLeft
 } from 'lucide-react';
 
 const RequirementList = () => {
   const { hasPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const canCreate = hasPermission('REQUIREMENT_CREATE');
   const canEdit = hasPermission('REQUIREMENT_EDIT');
 
-  const { data: reqsData, isLoading: reqsLoading, error: reqsError, refetch: refetchReqs } = useGetRequirementsQuery();
+  const urlEmployeeId = searchParams.get('employeeId') || '';
+  const urlEmployeeCode = searchParams.get('employeeCode') || '';
+  const urlEmployeeName = searchParams.get('employeeName') || '';
+  const urlFromDate = searchParams.get('fromDate') || '';
+  const urlToDate = searchParams.get('toDate') || '';
+  const urlStatus = searchParams.get('status') || 'all';
+
+  // Filter states
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState(urlStatus || 'all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [partyFilter, setPartyFilter] = useState('all');
+
+  useEffect(() => {
+    setStatusFilter(urlStatus || 'all');
+  }, [urlStatus]);
+
+  const serverQueryArgs = useMemo(() => {
+    const args = {};
+    if (urlEmployeeId) args.employeeId = urlEmployeeId;
+    if (urlFromDate) args.fromDate = urlFromDate;
+    if (urlToDate) args.toDate = urlToDate;
+    if (statusFilter === 'completed' || statusFilter === 'won') {
+      args.status = statusFilter;
+    }
+    return args;
+  }, [urlEmployeeId, urlFromDate, urlToDate, statusFilter]);
+
+  const { data: reqsData, isLoading: reqsLoading, error: reqsError, refetch: refetchReqs } = useGetRequirementsQuery(serverQueryArgs);
   const { data: clientsData, isLoading: clientsLoading } = useGetClientsQuery();
 
   const loading = reqsLoading || clientsLoading;
   const [error, setError] = useState('');
 
-  // Filter states
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [partyFilter, setPartyFilter] = useState('all');
+  const handleClearTrackingFilters = () => {
+    setSearchParams({});
+    setStatusFilter('all');
+  };
 
   // Modal states
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -67,8 +100,14 @@ const RequirementList = () => {
   // Filter logic
   const filteredRequirements = useMemo(() => {
     return requirements.filter((req) => {
-      // Status filter
-      if (statusFilter !== 'all' && req.status !== statusFilter) return false;
+      // Status filter (supports mutually exclusive Won / Completed lifecycle classification)
+      if (statusFilter === 'completed') {
+        if (!req.isCompleted && req.status !== 'closed') return false;
+      } else if (statusFilter === 'won') {
+        if (req.isCompleted || (!req.isWon && req.status !== 'won')) return false;
+      } else if (statusFilter !== 'all' && req.status !== statusFilter) {
+        return false;
+      }
 
       // Type filter
       if (typeFilter !== 'all' && req.type !== typeFilter) return false;
@@ -322,6 +361,32 @@ const RequirementList = () => {
       },
     },
     {
+      key: 'employee',
+      header: 'Employee',
+      width: '150px',
+      minWidth: '150px',
+      render: (_, row) => {
+        const empCode = row.employeeCode || row.employee?.employeeCode;
+        const empName = row.employeeName || row.employee?.fullName;
+        if (!empCode && !empName) {
+          return <span className="text-slate-400 text-xs italic">Not Available</span>;
+        }
+        return (
+          <div className="flex flex-col text-xs leading-tight">
+            <span className="font-mono font-semibold text-slate-800">{empCode || 'Not Available'}</span>
+            {empName && <span className="text-slate-500 truncate max-w-[140px]">{empName}</span>}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'createdAt',
+      header: 'Created Date',
+      width: '115px',
+      minWidth: '115px',
+      render: (val) => <span className="text-xs text-slate-600 whitespace-nowrap">{formatDate(val)}</span>,
+    },
+    {
       key: 'actions',
       header: 'Actions',
       align: 'right',
@@ -420,6 +485,54 @@ const RequirementList = () => {
       {error && <Alert type="danger" message={error} onClose={() => setError('')} />}
 
       <div className="bg-white rounded-md border border-slate-200 shadow-sm p-4 md:p-5">
+        {(urlEmployeeId || urlFromDate || urlToDate) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <UserCheck size={15} className="text-blue-700 shrink-0" />
+              <span className="font-semibold">Employee Tracking Filter:</span>
+              {urlEmployeeId && (
+                <span className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-blue-200">
+                  {urlEmployeeId === 'unattributed'
+                    ? 'Not Available (Historical)'
+                    : [urlEmployeeCode, urlEmployeeName].filter(Boolean).join(' — ') || urlEmployeeId}
+                </span>
+              )}
+              {(urlFromDate || urlToDate) && (
+                <span className="bg-white px-2 py-0.5 rounded border border-blue-200">
+                  {urlFromDate || '...'} to {urlToDate || '...'}
+                </span>
+              )}
+              {statusFilter !== 'all' && (
+                <span className="bg-white px-2 py-0.5 rounded border border-blue-200 capitalize">
+                  Status: {statusFilter.replace('_', ' ')}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {hasPermission('employee_tracking.view') && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => navigate('/employee-tracking')}
+                >
+                  <ArrowLeft size={13} />
+                  <span>Employee Tracking</span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleClearTrackingFilters}
+              >
+                <X size={13} />
+                <span>Clear Employee Filter</span>
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Toolbar Controls & Filtering */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
           <div className="relative flex-1 min-w-[260px]">
@@ -471,6 +584,7 @@ const RequirementList = () => {
                 <option value="under_revision">Under Revision</option>
                 <option value="follow_up">Follow Up</option>
                 <option value="won">Won</option>
+                <option value="completed">Completed</option>
                 <option value="lost">Lost</option>
                 <option value="cancelled">Cancelled</option>
                 <option value="closed">Closed</option>

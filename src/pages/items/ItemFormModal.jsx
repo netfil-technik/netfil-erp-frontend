@@ -9,6 +9,11 @@ import {
   useUpdateItemSpecificationMutation,
   useUploadItemImageMutation,
   useRemoveItemImageMutation,
+  useGetRawMaterialFormDataQuery,
+  useGetRawMaterialCategorySpecificationsQuery,
+  useCheckDuplicateRawMaterialMutation,
+  useCreateRawMaterialMutation,
+  useUploadRawMaterialImageMutation,
 } from '../../features/products/productsApi';
 import {
   useGetItemGroupsQuery,
@@ -81,15 +86,17 @@ const ItemFormModal = ({
   onSuccess,
   initialProductType = '',
   initialItemName = '',
+  rawMaterialOnly = false,
 }) => {
   const isEditMode = !!item;
+  const minStep = (isEditMode || rawMaterialOnly) ? 2 : 1;
 
   // Exact Four-Step Workflow Sequence:
   // Step 1: Item Group
   // Step 2: Item Details
   // Step 3: Filter Config (or Configuration / Specifications for non-filter)
   // Step 4: Review & Save
-  const [currentStep, setCurrentStep] = useState(isEditMode ? 2 : 1);
+  const [currentStep, setCurrentStep] = useState(minStep);
 
   const [filterType, setFilterType] = useState(
     (item?.filterType === 'BOX' || item?.filterType === 'FLANGE')
@@ -161,21 +168,34 @@ const ItemFormModal = ({
   // Specification state: map of specId -> { value, isApply, isFix, isExisting }
   const [specsData, setSpecsData] = useState({});
 
-  // RTK Query Master Data
+  // RTK Query Master Data (standard Item Master mode vs isolated Raw Material mode)
+  const useRawFormDataHook = useGetRawMaterialFormDataQuery || (() => ({ data: null, isLoading: false }));
+  const useRawCatSpecsHook = useGetRawMaterialCategorySpecificationsQuery || (() => ({ data: null }));
+  const useRawCheckDupHook = useCheckDuplicateRawMaterialMutation || (() => [() => ({ unwrap: async () => ({}) })]);
+  const useRawCreateHook = useCreateRawMaterialMutation || (() => [() => ({ unwrap: async () => ({}) })]);
+  const useRawUploadImgHook = useUploadRawMaterialImageMutation || (() => [() => ({ unwrap: async () => ({}) })]);
+
+  const { data: rawFormDataRes, isLoading: loadingRawFormData } = useRawFormDataHook(undefined, {
+    skip: !isOpen || !rawMaterialOnly,
+  });
+
   const { data: groupsRes, isLoading: loadingGroups } = useGetItemGroupsQuery(
     { typeFilter: 'MASTER', status: 'active' },
-    { skip: !isOpen }
+    { skip: !isOpen || rawMaterialOnly }
   );
-  const { data: catsRes, isLoading: loadingCats } = useGetItemCategoriesQuery({ typeFilter: 'MASTER' }, { skip: !isOpen });
-  const { data: uomsRes, isLoading: loadingUoms } = useGetUOMsQuery({}, { skip: !isOpen });
-  const { data: binsRes, isLoading: loadingBins } = useGetBinsQuery({}, { skip: !isOpen });
-  const { data: fgsRes, isLoading: loadingFgs } = useGetFilterGradesQuery({}, { skip: !isOpen });
-  const { data: allSpecsRes } = useGetSpecificationsQuery({}, { skip: !isOpen });
+  const { data: catsRes, isLoading: loadingCats } = useGetItemCategoriesQuery(
+    { typeFilter: 'MASTER' },
+    { skip: !isOpen || rawMaterialOnly }
+  );
+  const { data: uomsRes, isLoading: loadingUoms } = useGetUOMsQuery({}, { skip: !isOpen || rawMaterialOnly });
+  const { data: binsRes, isLoading: loadingBins } = useGetBinsQuery({}, { skip: !isOpen || rawMaterialOnly });
+  const { data: fgsRes, isLoading: loadingFgs } = useGetFilterGradesQuery({}, { skip: !isOpen || rawMaterialOnly });
+  const { data: allSpecsRes } = useGetSpecificationsQuery({}, { skip: !isOpen || rawMaterialOnly });
 
   // Dynamic next Item Code preview based on Filter Type
   const { data: nextCodeRes, isFetching: isFetchingNextCode } = useGetNextItemCodeQuery(
     { filterType: formData.productType === 'FILTER' ? filterType : '' },
-    { skip: !isOpen || isEditMode || (formData.productType === 'FILTER' && !filterType) }
+    { skip: !isOpen || isEditMode || rawMaterialOnly || (formData.productType === 'FILTER' && !filterType) }
   );
 
   // Face Velocity Master dynamic lookup
@@ -201,8 +221,10 @@ const ItemFormModal = ({
         ? (nextCodeRes?.nextItemCode || 'NFB-0001')
         : (nextCodeRes?.nextItemCode || 'NFF-0001');
     }
-    return nextCodeRes?.nextItemCode || 'AUTO GENERATED';
-  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode]);
+    return rawMaterialOnly
+      ? (rawFormDataRes?.nextItemCode || 'AUTO GENERATED')
+      : (nextCodeRes?.nextItemCode || 'AUTO GENERATED');
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isFetchingNextCode]);
 
   useEffect(() => {
     if (!isEditMode) {
@@ -221,10 +243,11 @@ const ItemFormModal = ({
           setFormData((prev) => ({ ...prev, itemCode: 'AUTO' }));
         }
       } else {
-        setFormData((prev) => ({ ...prev, itemCode: nextCodeRes?.nextItemCode || 'AUTO' }));
+        const previewCode = rawMaterialOnly ? rawFormDataRes?.nextItemCode : nextCodeRes?.nextItemCode;
+        setFormData((prev) => ({ ...prev, itemCode: previewCode || 'AUTO' }));
       }
     }
-  }, [filterType, formData.productType, nextCodeRes, isEditMode]);
+  }, [filterType, formData.productType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isEditMode]);
 
   const isFlange = (filterType || formData.constructionType || '').toUpperCase() === 'FLANGE';
   const isBox = (filterType || formData.constructionType || '').toUpperCase() === 'BOX';
@@ -255,24 +278,28 @@ const ItemFormModal = ({
   };
 
   const itemGroups = useMemo(() => {
-    const raw = groupsRes?.itemGroups || groupsRes?.groups || [];
+    const raw = rawMaterialOnly
+      ? (rawFormDataRes?.itemGroups || [])
+      : (groupsRes?.itemGroups || groupsRes?.groups || []);
     return Array.isArray(raw) ? raw.filter((g) => g.status === 'active' && !isSystemCode(g.groupCode)) : [];
-  }, [groupsRes]);
+  }, [groupsRes, rawFormDataRes, rawMaterialOnly]);
 
   const itemCategories = useMemo(() => {
-    const raw = catsRes?.itemCategories || catsRes?.categories || [];
+    const raw = rawMaterialOnly
+      ? (rawFormDataRes?.itemCategories || [])
+      : (catsRes?.itemCategories || catsRes?.categories || []);
     return Array.isArray(raw) ? raw.filter((c) => c.status === 'active' && !isSystemCode(c.categoryCode)) : [];
-  }, [catsRes]);
+  }, [catsRes, rawFormDataRes, rawMaterialOnly]);
 
   const uoms = useMemo(() => {
-    const raw = uomsRes?.uoms || [];
+    const raw = rawMaterialOnly ? (rawFormDataRes?.uoms || []) : (uomsRes?.uoms || []);
     return Array.isArray(raw) ? raw.filter((u) => u.status === 'active') : [];
-  }, [uomsRes]);
+  }, [uomsRes, rawFormDataRes, rawMaterialOnly]);
 
   const bins = useMemo(() => {
-    const raw = binsRes?.bins || [];
+    const raw = rawMaterialOnly ? (rawFormDataRes?.bins || []) : (binsRes?.bins || []);
     return Array.isArray(raw) ? raw.filter((b) => b.status === 'active') : [];
-  }, [binsRes]);
+  }, [binsRes, rawFormDataRes, rawMaterialOnly]);
 
   const filterGrades = useMemo(() => {
     const raw = fgsRes?.filterGrades || [];
@@ -303,7 +330,9 @@ const ItemFormModal = ({
     return Array.from(set).sort((a, b) => Number(b) - Number(a));
   }, [filterGrades, getMicronForGrade]);
 
-  const loadingData = loadingGroups || loadingCats || loadingUoms || loadingBins || loadingFgs;
+  const loadingData = rawMaterialOnly
+    ? loadingRawFormData
+    : (loadingGroups || loadingCats || loadingUoms || loadingBins || loadingFgs);
 
   // RTK Query Mutations
   const [createItemMutation] = useCreateItemMutation();
@@ -313,6 +342,9 @@ const ItemFormModal = ({
   const [removeItemImageMutation] = useRemoveItemImageMutation();
   const [assignItemSpecMutation] = useAssignItemSpecificationMutation();
   const [updateItemSpecMutation] = useUpdateItemSpecificationMutation();
+  const [checkDuplicateRawMaterialMutation] = useRawCheckDupHook();
+  const [createRawMaterialMutation] = useRawCreateHook();
+  const [uploadRawMaterialImageMutation] = useRawUploadImgHook();
 
   const [submitting, setSubmitting] = useState(false);
   const submitInFlightRef = useRef(false);
@@ -326,9 +358,13 @@ const ItemFormModal = ({
   const [successMessage, setSuccessMessage] = useState('');
 
   // Category specifications via RTK Query
-  const { data: catSpecsRes } = useGetCategorySpecificationsQuery(formData.itemCategory, {
-    skip: !formData.itemCategory,
+  const { data: stdCatSpecsRes } = useGetCategorySpecificationsQuery(formData.itemCategory, {
+    skip: !formData.itemCategory || rawMaterialOnly,
   });
+  const { data: rawCatSpecsRes } = useRawCatSpecsHook(formData.itemCategory, {
+    skip: !formData.itemCategory || !rawMaterialOnly,
+  });
+  const catSpecsRes = rawMaterialOnly ? rawCatSpecsRes : stdCatSpecsRes;
 
   const categorySpecs = useMemo(() => {
     if (!catSpecsRes?.specifications || !Array.isArray(catSpecsRes.specifications)) return [];
@@ -500,7 +536,7 @@ const ItemFormModal = ({
       setImageError('');
       setCurrentStep(2);
     } else {
-      const pType = initialProductType || '';
+      const pType = rawMaterialOnly ? 'RAW_ITEM' : (initialProductType || '');
       setSelectedItemGroupId('');
       setIsMocManuallySelected(false);
       setMatchedFaceVelocityConfig(null);
@@ -524,7 +560,7 @@ const ItemFormModal = ({
         leadTimeDays: 0,
         defaultBin: '',
         description: '',
-        itemType: PRODUCT_TYPE_TO_ITEM_TYPE[pType] || 'finished_goods',
+        itemType: PRODUCT_TYPE_TO_ITEM_TYPE[pType] || (rawMaterialOnly ? 'raw_material' : 'finished_goods'),
         productType: pType,
         filterGrade: '',
         filterGradeVariant: '',
@@ -559,7 +595,7 @@ const ItemFormModal = ({
       setIsGradeMicronLocked(false);
       setSelectedTempRangeId('');
       setShowAdvancedDetails(false);
-      setCurrentStep(1);
+      setCurrentStep(rawMaterialOnly ? 2 : 1);
     }
 
     setDuplicateCheckState({
@@ -1307,7 +1343,9 @@ const handleImageFileChange = async (e) => {
     const uploadData = new FormData();
     uploadData.append('image', file);
 
-    const res = await uploadItemImageMutation({ id: item?._id || null, formData: uploadData }).unwrap();
+    const res = rawMaterialOnly
+      ? await uploadRawMaterialImageMutation({ formData: uploadData }).unwrap()
+      : await uploadItemImageMutation({ id: item?._id || null, formData: uploadData }).unwrap();
     if (res?.imageUrl) {
       setFormData((prev) => ({
         ...prev,
@@ -1456,7 +1494,7 @@ const handleNextStep = () => {
 
 const handlePrevStep = () => {
   setErrorMessage('');
-  if (currentStep > 1) {
+  if (currentStep > minStep) {
     setCurrentStep((prev) => prev - 1);
   }
 };
@@ -1612,7 +1650,9 @@ const executeItemPersistence = async ({ submitPayload, effectiveSpecs, specifica
       ...(specificationsArray.length > 0 ? { specifications: specificationsArray } : {}),
       ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
     };
-    const res = await createItemMutation(createPayload).unwrap();
+    const res = rawMaterialOnly
+      ? await createRawMaterialMutation(createPayload).unwrap()
+      : await createItemMutation(createPayload).unwrap();
     savedItem = res.item || res;
     specsAlreadySynced = Boolean(res?.specsSynced);
   }
@@ -1773,7 +1813,7 @@ const handleSubmit = async (e) => {
     // Duplicate Detection on Create flow (FILTER & RAW_ITEM only)
     if (!isEditMode && (formData.productType === 'FILTER' || formData.productType === 'RAW_ITEM')) {
       const selectedUomObj = uoms.find((u) => String(u._id) === String(formData.inventoryUom));
-      const dupRes = await checkDuplicateItemMutation({
+      const dupRes = await (rawMaterialOnly ? checkDuplicateRawMaterialMutation : checkDuplicateItemMutation)({
         ...submitPayload,
         itemCategoryName: selectedCategoryObj?.categoryName || '',
         inventoryUomName: selectedUomObj?.uomCode || '',
@@ -1911,12 +1951,21 @@ const renderSpecInput = (spec, isRequired = false) => {
 const isFilter = formData.productType === 'FILTER';
 const totalSteps = 4;
 
-const stepLabels = useMemo(() => [
-  { num: 1, label: 'Item Group' },
-  { num: 2, label: 'Item Details' },
-  { num: 3, label: isFilter ? 'Filter Config' : 'Configuration' },
-  { num: 4, label: 'Review & Save' }
-], [isFilter]);
+const stepLabels = useMemo(() => {
+  if (rawMaterialOnly) {
+    return [
+      { num: 2, displayNum: 1, label: 'Raw Material Details' },
+      { num: 3, displayNum: 2, label: 'Specifications' },
+      { num: 4, displayNum: 3, label: 'Review & Save' }
+    ];
+  }
+  return [
+    { num: 1, displayNum: 1, label: 'Item Group' },
+    { num: 2, displayNum: 2, label: 'Item Details' },
+    { num: 3, displayNum: 3, label: isFilter ? 'Filter Config' : 'Configuration' },
+    { num: 4, displayNum: 4, label: 'Review & Save' }
+  ];
+}, [isFilter, rawMaterialOnly]);
 
   const isNextDisabled = useMemo(() => {
     if (submitting) return true;
@@ -1971,12 +2020,12 @@ return (
   <Modal
     isOpen={isOpen}
     onClose={onClose}
-    title={isEditMode ? `Edit Item — ${formData.itemCode}` : 'Add New Item'}
+    title={isEditMode ? `Edit Item — ${formData.itemCode}` : (rawMaterialOnly ? 'Add Raw Material' : 'Add New Item')}
     maxWidth="840px"
     footer={
       <div className="flex items-center justify-between w-full">
         <div>
-          {currentStep > 1 ? (
+          {currentStep > minStep ? (
             <Button
               variant="outline"
               type="button"
@@ -1994,7 +2043,7 @@ return (
         </div>
 
         <div className="flex items-center gap-2">
-          {currentStep > 1 && (
+          {currentStep > minStep && (
             <Button variant="ghost" onClick={onClose} disabled={submitting} className="text-slate-500 text-xs">
               Cancel
             </Button>
@@ -2049,7 +2098,7 @@ return (
                         : 'bg-white text-slate-400 border border-slate-300'
                     }`}
                 >
-                  {isCompleted ? <Check size={14} className="stroke-[3]" /> : st.num}
+                  {isCompleted ? <Check size={14} className="stroke-[3]" /> : (st.displayNum ?? st.num)}
                 </div>
                 <span
                   className={`text-[11px] font-semibold mt-1 transition-colors ${isCurrent ? 'text-blue-700 font-bold' : isCompleted ? 'text-slate-700' : 'text-slate-400'
