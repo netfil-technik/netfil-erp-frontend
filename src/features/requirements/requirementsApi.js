@@ -34,7 +34,10 @@ export const requirementsApi = apiSlice.injectEndpoints({
         method: 'post',
         data,
       }),
-      invalidatesTags: [{ type: 'Requirements', id: 'LIST' }],
+      invalidatesTags: [
+        { type: 'Requirements', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
+      ],
     }),
     updateRequirement: builder.mutation({
       query: ({ id, data, ...rest }) => ({
@@ -46,6 +49,7 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id },
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
       ],
     }),
     updateRequirementStatus: builder.mutation({
@@ -58,6 +62,7 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id },
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
       ],
     }),
     getUnifiedMis: builder.query({

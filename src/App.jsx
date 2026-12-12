@@ -12,6 +12,7 @@ import Login from './pages/Login';
 // Lazy load all major application modules for code splitting and performance
 const Dashboard = lazy(() => import('./pages/dashboard/Dashboard'));
 const EmployeeList = lazy(() => import('./pages/employees/EmployeeList'));
+const EmployeeTrackingList = lazy(() => import('./pages/employee-tracking/EmployeeTrackingList'));
 const DepartmentList = lazy(() => import('./pages/departments/DepartmentList'));
 const UserList = lazy(() => import('./pages/users/UserList'));
 const RoleList = lazy(() => import('./pages/roles/RoleList'));
@@ -48,6 +49,7 @@ const SupplierList = lazy(() => import('./pages/suppliers/SupplierList'));
 const SupplierForm = lazy(() => import('./pages/suppliers/SupplierForm'));
 const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
 const StoreList = lazy(() => import('./pages/store/StoreList'));
+const RawMaterialList = lazy(() => import('./pages/inventory/RawMaterialList'));
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
@@ -82,6 +84,18 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Employee Module Error">
                           <EmployeeList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Employee Tracking Module Route */}
+                  <Route element={<ProtectedRoute requiredPermission="employee_tracking.view" />}>
+                    <Route
+                      path="/employee-tracking"
+                      element={
+                        <ErrorBoundary level="module" title="Employee Tracking Error">
+                          <EmployeeTrackingList />
                         </ErrorBoundary>
                       }
                     />
@@ -462,6 +476,18 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Store Management Error">
                           <StoreList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Add Raw Material Route (Store & Inventory) */}
+                  <Route element={<ProtectedRoute requiredPermission="RAW_MATERIAL_CREATE" />}>
+                    <Route
+                      path="/raw-materials"
+                      element={
+                        <ErrorBoundary level="module" title="Add Raw Material Error">
+                          <RawMaterialList />
                         </ErrorBoundary>
                       }
                     />

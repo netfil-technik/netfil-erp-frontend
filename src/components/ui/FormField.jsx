@@ -224,7 +224,7 @@ export const Select = ({ hasError, className = '', children, value, onChange, di
   );
 };
 
-export { AsyncSelect } from './AsyncSelectField';
+export { AsyncSelect, AsyncMultiSelect } from './AsyncSelectField';
 
 export const Textarea = ({ hasError, className = '', rows = 3, ...props }) => {
   return (

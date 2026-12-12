@@ -517,6 +517,70 @@ const SupplierDetail = () => {
             </div>
           </div>
 
+          {/* Associated Raw Materials Card */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4 md:col-span-2">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Package size={16} className="text-blue-600" />
+                Associated Raw Materials
+              </h3>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                {Array.isArray(supplier.rawMaterials) ? supplier.rawMaterials.length : 0} Mapped
+              </span>
+            </div>
+
+            {Array.isArray(supplier.rawMaterials) && supplier.rawMaterials.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {supplier.rawMaterials.map((mat, idx) => {
+                  const isObj = mat && typeof mat === 'object';
+                  const key = isObj ? (mat._id || mat.itemCode || idx) : `${mat}-${idx}`;
+                  const code = isObj ? mat.itemCode : String(mat);
+                  const name = isObj ? mat.itemName : '';
+                  const uomLabel = isObj ? (mat.inventoryUom?.uomCode || mat.inventoryUom?.uomName || '—') : '—';
+                  const isInactive = isObj && mat.status === 'inactive';
+
+                  return (
+                    <div
+                      key={key}
+                      className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                        isInactive
+                          ? 'bg-amber-50/60 border-amber-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-blue-700 truncate">
+                          {code || '—'}
+                        </div>
+                        {name && (
+                          <div className="font-medium text-slate-800 truncate" title={name}>
+                            {name}
+                          </div>
+                        )}
+                        <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">
+                          UOM: {uomLabel}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                          isInactive
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {isInactive ? 'Inactive' : 'Active'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                No raw materials have been associated with this supplier yet.
+              </p>
+            )}
+          </div>
+
           {/* Approval & Audit Information Card */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4 md:col-span-2">
             <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-2">

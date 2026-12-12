@@ -443,6 +443,27 @@ describe("Sidebar Hover Interaction & Mobile/Touch Fallback", async () => {
     assert.equal(isNodeInsideSidebarArea(mockChild, mockSidebar, mockTrigger), true);
     assert.equal(isNodeInsideSidebarArea(mockTrigger, mockSidebar, mockTrigger), true);
     assert.equal(isNodeInsideSidebarArea({}, mockSidebar, mockTrigger), false);
+
+    // Regression: browser Node.prototype.contains throws TypeError when relatedTarget is window or non-Node
+    const prevNode = globalThis.Node;
+    class FakeNode {
+      contains(target) {
+        if (!(target instanceof FakeNode)) {
+          throw new TypeError("Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.");
+        }
+        return target === this;
+      }
+    }
+    globalThis.Node = FakeNode;
+    try {
+      const domSidebar = new FakeNode();
+      const domTrigger = new FakeNode();
+      assert.equal(isNodeInsideSidebarArea(domSidebar, domSidebar, domTrigger), true);
+      assert.equal(isNodeInsideSidebarArea({ notANode: true }, domSidebar, domTrigger), false);
+      assert.equal(isNodeInsideSidebarArea(null, domSidebar, domTrigger), false);
+    } finally {
+      globalThis.Node = prevNode;
+    }
   });
 
   test("Desktop: expands on sidebar or trigger mouseEnter, ignores child moves/clicks, collapses smoothly on mouseLeave", async () => {
@@ -560,6 +581,25 @@ describe("Sidebar Hover Interaction & Mobile/Touch Fallback", async () => {
       view = harness.render();
       assert.equal(view.aside.props["data-collapsed"], "true");
       assert.ok(view.aside.props.className.includes("w-[60px]"));
+
+      // 8. Regression: Mouse leaves to a non-Node target (e.g. window) without throwing TypeError
+      view.aside.props.onMouseEnter({ clientX: 50, clientY: 120 });
+      view = harness.render();
+      assert.equal(view.aside.props["data-collapsed"], "false");
+      const strictContains = (origFn) => (target) => {
+        if (target && target.isFakeWindow) {
+          throw new TypeError("Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.");
+        }
+        return origFn(target);
+      };
+      harness.sidebarNode.contains = strictContains(harness.sidebarNode.contains);
+      harness.triggerNode.contains = strictContains(harness.triggerNode.contains);
+      assert.doesNotThrow(() => {
+        view.aside.props.onMouseLeave({ relatedTarget: { isFakeWindow: true } });
+      });
+      await new Promise((r) => setTimeout(r, harness.hoverExports.HOVER_COLLAPSE_DELAY_MS + 40));
+      view = harness.render();
+      assert.equal(view.aside.props["data-collapsed"], "true");
     } finally {
       harness.cleanup();
     }

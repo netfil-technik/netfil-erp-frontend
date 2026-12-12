@@ -12,10 +12,12 @@ export const apiSlice = createApi({
   tagTypes: [
     'Auth',
     'Employees',
+    'EmployeeTracking',
     'Departments',
     'Users',
     'Roles',
     'Products',
+    'RawMaterials',
     'ItemGroups',
     'ItemCategories',
     'Specifications',
