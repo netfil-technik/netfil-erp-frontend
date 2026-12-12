@@ -101,6 +101,8 @@ const ClientList = () => {
       const city = (client.city || '').toLowerCase();
       const state = (client.state || '').toLowerCase();
       const country = (client.country || '').toLowerCase();
+      const gst = (client.gstNumber || '').toLowerCase();
+      const pan = (client.panNumber || '').toLowerCase();
 
       return (
         code.toLowerCase().includes(term) ||
@@ -110,7 +112,9 @@ const ClientList = () => {
         email.includes(term) ||
         city.includes(term) ||
         state.includes(term) ||
-        country.includes(term)
+        country.includes(term) ||
+        gst.includes(term) ||
+        pan.includes(term)
       );
     });
   }, [clients, searchTerm, statusFilter, approvalFilter, typeFilter]);
@@ -129,13 +133,13 @@ const ClientList = () => {
     {
       key: 'companyName',
       header: 'Party Name',
-      width: '240px',
+      width: '210px',
       render: (val) => <strong style={{ color: 'var(--neutral-900)' }}>{val}</strong>,
     },
     {
       key: 'contactPerson',
       header: 'Contact Person & Mobile',
-      width: '220px',
+      width: '200px',
       render: (_, row) => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
           <span style={{ fontWeight: 500, color: 'var(--neutral-900)' }}>
@@ -153,7 +157,7 @@ const ClientList = () => {
     {
       key: 'email',
       header: 'Email / Location',
-      width: '220px',
+      width: '200px',
       render: (_, row) => (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
           <span style={{ fontSize: '13px', color: 'var(--neutral-800)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -166,6 +170,21 @@ const ClientList = () => {
               {[row.city, row.state, row.country && row.country !== 'India' ? row.country : null].filter(Boolean).join(', ')}
             </span>
           )}
+        </div>
+      ),
+    },
+    {
+      key: 'gstNumber',
+      header: 'GST / PAN',
+      width: '175px',
+      render: (_, row) => (
+        <div className="font-mono" style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '12px' }}>
+          <span style={{ color: row.gstNumber ? 'var(--neutral-900)' : 'var(--neutral-400)' }}>
+            GST: {row.gstNumber || '—'}
+          </span>
+          <span style={{ color: row.panNumber ? 'var(--neutral-700)' : 'var(--neutral-400)', fontSize: '11.5px' }}>
+            PAN: {row.panNumber || '—'}
+          </span>
         </div>
       ),
     },
@@ -336,7 +355,7 @@ const ClientList = () => {
           <div className="relative flex-1 min-w-[220px]">
             <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <Input className="pl-8"
-              placeholder="Search by party code, party name, contact person, mobile, email, or city..."
+              placeholder="Search by party code, name, GST/PAN, contact, mobile, email, or city..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />

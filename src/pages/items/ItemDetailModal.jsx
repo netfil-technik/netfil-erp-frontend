@@ -72,6 +72,12 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     return val;
   };
 
+  const formatTempDisplay = (val) => {
+    if (val === null || val === undefined || val === '') return '—';
+    const str = String(val).trim();
+    return str.includes('°') ? str : `${str} °C`;
+  };
+
   const isFilterItem = item.productType === 'FILTER' || !!item.constructionType || !!item.filterLength || !!item.filterGrade;
   const selectedGradeVariant = item.gradeVariant || null;
   const gradeConfigurationsCount = typeof item.gradeConfigurationsCount === 'number'
@@ -100,7 +106,9 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     item.flangeType ? { label: 'Flange Profile', value: item.flangeType?.designName || item.flangeType?.designCode } : null,
     item.moc ? { label: 'MOC', value: item.moc } : null,
     item.bonding ? { label: 'Bonding Adhesive', value: formatBondingDisplay(item.bonding) } : null,
-    (item.temperatureRating !== null && item.temperatureRating !== undefined) ? { label: 'Rated Operating Temp', value: `${item.temperatureRating} °C` } : null,
+    (item.temperatureRange || (item.temperatureRating !== null && item.temperatureRating !== undefined))
+      ? { label: 'Rated Operating Temp', value: formatTempDisplay(item.temperatureRange || item.temperatureRating) }
+      : null,
     item.filterGrade?.filterGrade ? { label: 'Filter Grade', value: item.filterGrade.filterGrade } : null
   ].filter(Boolean) : [];
 
@@ -518,10 +526,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                       <div className="font-bold text-slate-800 mt-0.5">{formatBondingDisplay(item.bonding)}</div>
                     </div>
                   )}
-                  {item.temperatureRating !== null && item.temperatureRating !== undefined && (
+                  {(item.temperatureRange || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
                     <div className="bg-slate-50 p-2 rounded border border-slate-200">
                       <span className="text-[10px] uppercase font-semibold text-slate-500">Rated Operating Temp</span>
-                      <div className="font-bold text-slate-800 mt-0.5">{item.temperatureRating} °C</div>
+                      <div className="font-bold text-slate-800 mt-0.5">{formatTempDisplay(item.temperatureRange || item.temperatureRating)}</div>
                     </div>
                   )}
                 </div>
@@ -661,7 +669,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
                     <span className="text-[10px] uppercase font-semibold text-slate-500">Rated Operating Temp</span>
                     <div className="font-bold text-slate-800 mt-0.5">
-                      {item.temperatureRating !== null && item.temperatureRating !== undefined ? `${item.temperatureRating} °C` : '—'}
+                      {formatTempDisplay(item.temperatureRange || item.temperatureRating)}
                     </div>
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded border border-slate-200">

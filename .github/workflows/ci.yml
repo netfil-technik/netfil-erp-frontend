@@ -295,9 +295,35 @@ jobs:
             exit 1
           fi
 
+          echo "Reading frontend favicon configuration..."
+
+          FRONTEND_ENV_FILE="$PROJECT/.env.production"
+          if [ ! -f "$FRONTEND_ENV_FILE" ]; then
+            echo "ERROR: Missing required frontend environment file: $FRONTEND_ENV_FILE" >&2
+            exit 1
+          fi
+
+          VITE_TITLE_IMAGE_URL="$(
+            grep -E '^[[:space:]]*(export[[:space:]]+)?VITE_TITLE_IMAGE_URL=' "$FRONTEND_ENV_FILE" \
+              | tail -n 1 \
+              | sed -E "s/^[[:space:]]*(export[[:space:]]+)?VITE_TITLE_IMAGE_URL=//" \
+              | tr -d '\r' \
+              | sed -E "s/^[[:space:]]+//; s/[[:space:]]+$//; s/^(['\"])(.*)\\1$/\\2/" || true
+          )"
+
+          if [ -z "$VITE_TITLE_IMAGE_URL" ]; then
+            echo "ERROR: VITE_TITLE_IMAGE_URL is missing or empty in $FRONTEND_ENV_FILE" >&2
+            exit 1
+          fi
+
           echo "Building frontend image..."
 
-          sudo docker build -t "$IMAGE" -t "netfil-frontend:${SHORT_SHA}" .
+          sudo docker build \
+            --build-arg VITE_API_URL=/api \
+            --build-arg VITE_TITLE_IMAGE_URL="$VITE_TITLE_IMAGE_URL" \
+            -t "$IMAGE" \
+            -t "netfil-frontend:${SHORT_SHA}" \
+            .
 
           echo "Stopping previous frontend..."
 

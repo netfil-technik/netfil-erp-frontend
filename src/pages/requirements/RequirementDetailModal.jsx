@@ -349,6 +349,23 @@ const RequirementDetailModal = ({
               </div>
             </div>
 
+            {(party?.gstNumber || party?.panNumber) && (
+              <>
+                <div>
+                  <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>GST Number</div>
+                  <div className="font-mono" style={{ fontSize: '12.5px', color: 'var(--neutral-800)' }}>
+                    {party?.gstNumber || '—'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>PAN Card Number</div>
+                  <div className="font-mono" style={{ fontSize: '12.5px', color: 'var(--neutral-800)' }}>
+                    {party?.panNumber || '—'}
+                  </div>
+                </div>
+              </>
+            )}
+
             {(party?.address || party?.city || party?.state) && (
               <div style={{ gridColumn: 'span 2' }}>
                 <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>Address / Location</div>

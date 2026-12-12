@@ -28,6 +28,14 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
       providesTags: (result, error, id) => [{ type: 'Products', id }],
     }),
+    getItemFilterOptions: builder.query({
+      query: (params = {}) => ({
+        url: '/items/filter-options',
+        method: 'get',
+        params,
+      }),
+      providesTags: [{ type: 'Products', id: 'FILTER_OPTIONS' }],
+    }),
     getNextItemCode: builder.query({
       query: (params = {}) => ({
         url: '/items/next-code',
@@ -43,6 +51,13 @@ export const productsApi = apiSlice.injectEndpoints({
         data: itemData,
       }),
       invalidatesTags: [{ type: 'Products', id: 'LIST' }, 'ItemNextCode'],
+    }),
+    checkDuplicateItem: builder.mutation({
+      query: (itemData) => ({
+        url: '/items/check-duplicate',
+        method: 'post',
+        data: itemData,
+      }),
     }),
     updateItem: builder.mutation({
       query: ({ id, ...itemData }) => ({
@@ -136,8 +151,10 @@ export const productsApi = apiSlice.injectEndpoints({
 export const {
   useGetItemsQuery,
   useGetItemByIdQuery,
+  useGetItemFilterOptionsQuery,
   useGetNextItemCodeQuery,
   useCreateItemMutation,
+  useCheckDuplicateItemMutation,
   useUpdateItemMutation,
   useUpdateItemStatusMutation,
   useDeleteItemMutation,

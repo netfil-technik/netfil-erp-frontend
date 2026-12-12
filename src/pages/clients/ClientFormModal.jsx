@@ -5,6 +5,11 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import { COUNTRIES } from '../../constants/countries';
+import {
+  normalizeTaxNumber,
+  validateGstNumber,
+  validatePanNumber,
+} from '../../utils/taxValidation';
 
 const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
   const isEditMode = !!client;
@@ -24,12 +29,15 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
     city: '',
     state: '',
     pincode: '',
+    gstNumber: '',
+    panNumber: '',
     status: 'active',
   });
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({ gstNumber: '', panNumber: '' });
 
   useEffect(() => {
     if (client) {
@@ -45,6 +53,8 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
         city: client.city || '',
         state: client.state || '',
         pincode: client.pincode || '',
+        gstNumber: normalizeTaxNumber(client.gstNumber),
+        panNumber: normalizeTaxNumber(client.panNumber),
         status: client.status || 'active',
       });
     } else {
@@ -60,11 +70,14 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
         city: '',
         state: '',
         pincode: '',
+        gstNumber: '',
+        panNumber: '',
         status: 'active',
       });
     }
     setErrorMessage('');
     setSuccessMessage('');
+    setFieldErrors({ gstNumber: '', panNumber: '' });
   }, [client, isOpen]);
 
   if (!isOpen) return null;
@@ -73,10 +86,23 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    const upperFields = new Set(['clientCode', 'gstNumber', 'panNumber']);
     setFormData((prev) => ({
       ...prev,
-      [name]: name === 'clientCode' ? value.toUpperCase() : value,
+      [name]: upperFields.has(name) ? value.toUpperCase() : value,
     }));
+    if (name === 'gstNumber' || name === 'panNumber') {
+      setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const handleTaxBlur = (e) => {
+    const { name, value } = e.target;
+    if (name === 'gstNumber') {
+      setFieldErrors((prev) => ({ ...prev, gstNumber: validateGstNumber(value) || '' }));
+    } else if (name === 'panNumber') {
+      setFieldErrors((prev) => ({ ...prev, panNumber: validatePanNumber(value) || '' }));
+    }
   };
 
   const validate = () => {
@@ -120,6 +146,15 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
         }
       }
     }
+    const gstError = validateGstNumber(formData.gstNumber);
+    const panError = validatePanNumber(formData.panNumber);
+    if (gstError || panError) {
+      setFieldErrors({
+        gstNumber: gstError || '',
+        panNumber: panError || '',
+      });
+      return gstError || panError;
+    }
     if (!['active', 'inactive'].includes(formData.status)) {
       return 'Status must be active or inactive.';
     }
@@ -138,16 +173,22 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
     setErrorMessage('');
     setSuccessMessage('');
 
+    const payload = {
+      ...formData,
+      gstNumber: normalizeTaxNumber(formData.gstNumber),
+      panNumber: normalizeTaxNumber(formData.panNumber),
+    };
+
     try {
       if (isEditMode) {
-        await updateClientMutation({ id: client._id, ...formData }).unwrap();
+        await updateClientMutation({ id: client._id, ...payload }).unwrap();
         setSuccessMessage('Party record updated successfully!');
         setTimeout(() => {
           if (onSuccess) onSuccess();
           onClose();
         }, 800);
       } else {
-        await createClientMutation(formData).unwrap();
+        await createClientMutation(payload).unwrap();
         setSuccessMessage('Party record created successfully!');
         setTimeout(() => {
           if (onSuccess) onSuccess();
@@ -362,6 +403,50 @@ const ClientFormModal = ({ client, isOpen, onClose, onSuccess }) => {
                 placeholder={isIndia ? "e.g. 390010" : "e.g. 90210, SW1A 1AA"}
                 value={formData.pincode}
                 onChange={handleChange}
+                disabled={submitting}
+              />
+            </FormField>
+          </div>
+        </div>
+
+        {/* SECTION 4: TAX & STATUTORY DETAILS */}
+        <div style={{ backgroundColor: 'var(--neutral-50)', padding: '12px', borderRadius: '6px', border: '1px solid var(--neutral-200)' }}>
+          <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-800)', textTransform: 'uppercase', marginBottom: '10px' }}>
+            4. Tax & Statutory Details (Optional)
+          </div>
+          <div className="form-grid">
+            <FormField
+              label="GST Number"
+              error={fieldErrors.gstNumber}
+              helperText="Optional 15-character GSTIN (e.g. 27AAACA1234A1Z5)"
+            >
+              <Input
+                name="gstNumber"
+                placeholder="e.g. 27AAACA1234A1Z5"
+                value={formData.gstNumber}
+                onChange={handleChange}
+                onBlur={handleTaxBlur}
+                maxLength={15}
+                hasError={Boolean(fieldErrors.gstNumber)}
+                className="font-mono uppercase"
+                disabled={submitting}
+              />
+            </FormField>
+
+            <FormField
+              label="PAN Card Number"
+              error={fieldErrors.panNumber}
+              helperText="Optional 10-character PAN (e.g. AAACA1234A)"
+            >
+              <Input
+                name="panNumber"
+                placeholder="e.g. AAACA1234A"
+                value={formData.panNumber}
+                onChange={handleChange}
+                onBlur={handleTaxBlur}
+                maxLength={10}
+                hasError={Boolean(fieldErrors.panNumber)}
+                className="font-mono uppercase"
                 disabled={submitting}
               />
             </FormField>

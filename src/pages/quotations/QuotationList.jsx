@@ -23,6 +23,7 @@ import QuotationAmendmentModal from './QuotationAmendmentModal';
 import QuotationLostModal from './QuotationLostModal';
 import QuotationFollowUpModal from './QuotationFollowUpModal';
 import ActionDropdown from '../../components/ui/ActionDropdown';
+import { resolveQuotationCurrency } from '../../utils/quotationCurrency';
 import {
   Plus,
   Search,
@@ -480,14 +481,17 @@ const QuotationList = () => {
       },
       {
         key: 'grandTotal',
-        header: 'Amount (₹)',
+        header: 'Amount',
         sortable: true,
         align: 'right',
-        render: (val) => (
-          <strong style={{ color: 'var(--neutral-900)' }}>
-            ₹{(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </strong>
-        ),
+        render: (val, row) => {
+          const { symbol } = resolveQuotationCurrency(row);
+          return (
+            <strong style={{ color: 'var(--neutral-900)' }}>
+              {symbol}{(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </strong>
+          );
+        },
       },
       {
         key: 'status',

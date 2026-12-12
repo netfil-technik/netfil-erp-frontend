@@ -42,6 +42,7 @@ import SalesOrderDrawingWorkspaceModal from './SalesOrderDrawingWorkspaceModal';
 import SalesOrderAttachmentsSection from './components/SalesOrderAttachmentsSection';
 import SalesOrderWorkOrderCreateModal from './SalesOrderWorkOrderCreateModal';
 import WorkOrderDetailModal from '../work-orders/WorkOrderDetailModal';
+import { resolveSalesOrderCurrency } from '../../utils/quotationCurrency';
 
 const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatusUpdated, initialTab = 'details' }) => {
   const { hasPermission } = useAuth();
@@ -186,6 +187,8 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
   const hasEligibleDrawings = items.some(checkDrawingEligible);
 
   if (!isOpen) return null;
+
+  const { code: soCurrencyCode, symbol: soCurrencySymbol } = resolveSalesOrderCurrency(salesOrder || {});
 
   return (
     <Modal
@@ -508,8 +511,8 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                       <th style={{ padding: '8px 12px' }}>Item / Description</th>
                       <th style={{ padding: '8px 12px', textAlign: 'right' }}>Qty</th>
                       <th style={{ padding: '8px 12px' }}>UOM</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Unit Price (₹)</th>
-                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Line Total (₹)</th>
+                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Unit Price ({soCurrencySymbol})</th>
+                      <th style={{ padding: '8px 12px', textAlign: 'right' }}>Line Total ({soCurrencySymbol})</th>
                       <th style={{ padding: '8px 12px', textAlign: 'center' }}>Drawing</th>
                     </tr>
                   </thead>
@@ -550,10 +553,10 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                             {typeof it.uom === 'object' ? it.uom?.uomCode || it.uom?.uomName || it.uom?.unitSymbol || it.uom?.unitName : 'Units'}
                           </td>
                           <td style={{ padding: '8px 12px', textAlign: 'right' }}>
-                            ₹{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            {soCurrencySymbol}{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
                           <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: 'var(--neutral-900)' }}>
-                            ₹{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            {soCurrencySymbol}{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
                           <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                             {checkDrawingEligible(it) ? (
@@ -584,41 +587,41 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                 <h4 style={{ margin: '0 0 12px 0', fontSize: '13px', color: 'var(--neutral-800)', textTransform: 'uppercase', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Commercial Summary (Historical Snapshot)</span>
                   <span style={{ fontSize: '11px', color: 'var(--neutral-500)', textTransform: 'none', fontWeight: 400 }}>
-                    Currency: {salesOrder.currency || 'INR'}
+                    Currency: {soCurrencyCode}
                   </span>
                 </h4>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', fontSize: '12.5px' }}>
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>Subtotal</span>
-                    <strong>₹{(salesOrder.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>P&F Amount</span>
-                    <strong>₹{(salesOrder.pfAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.pfAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>Freight Amount</span>
-                    <strong>₹{(salesOrder.freightAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.freightAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>Discount Amount</span>
-                    <strong>₹{(salesOrder.discountAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.discountAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>Taxable Amount</span>
-                    <strong>₹{(salesOrder.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'white', padding: '8px 12px', borderRadius: '4px', border: '1px solid var(--neutral-200)', gridColumn: 'span 2' }}>
                     <span style={{ color: 'var(--neutral-500)', display: 'block', fontSize: '11px' }}>
                       Tax ({salesOrder.taxName || 'GST'} @ {salesOrder.taxRate || 0}%)
                     </span>
-                    <strong>₹{(salesOrder.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    <strong>{soCurrencySymbol}{(salesOrder.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                   </div>
 
                   <div style={{ background: 'var(--success-50)', padding: '10px 14px', borderRadius: '4px', border: '1px solid var(--success-200)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
@@ -626,7 +629,7 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                       Grand Total
                     </span>
                     <strong style={{ fontSize: '16px', color: 'var(--success-800)' }}>
-                      ₹{(salesOrder.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      {soCurrencySymbol}{(salesOrder.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </strong>
                   </div>
                 </div>
@@ -767,6 +770,7 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
               attachments={attachments}
               loading={attachmentsLoading}
               canEdit={canEdit && salesOrder.status !== 'cancelled'}
+              currencySymbol={soCurrencySymbol}
               onRefresh={refreshAttachments}
             />
           )}
@@ -794,6 +798,16 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                     <div style={{ fontSize: '12px', color: 'var(--neutral-500)', marginTop: '4px' }}>
                       Contact: {references?.client?.contactPerson || '-'}
                     </div>
+                    {(references?.client?.gstNumber || salesOrder.client?.gstNumber) && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--neutral-600)', marginTop: '3px' }} className="font-mono">
+                        GSTIN: {references?.client?.gstNumber || salesOrder.client?.gstNumber}
+                      </div>
+                    )}
+                    {(references?.client?.panNumber || salesOrder.client?.panNumber) && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--neutral-600)', marginTop: '2px' }} className="font-mono">
+                        PAN: {references?.client?.panNumber || salesOrder.client?.panNumber}
+                      </div>
+                    )}
                   </div>
 
                   {/* Requirement Reference */}

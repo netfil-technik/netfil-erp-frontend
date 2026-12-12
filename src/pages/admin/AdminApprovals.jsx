@@ -172,7 +172,9 @@ const AdminApprovals = () => {
         (item.name || '').toLowerCase().includes(term) ||
         (item.legalName || '').toLowerCase().includes(term) ||
         (item.contactPerson || '').toLowerCase().includes(term) ||
-        (item.city || '').toLowerCase().includes(term)
+        (item.city || '').toLowerCase().includes(term) ||
+        (item.gstNumber || item.gstin || '').toLowerCase().includes(term) ||
+        (item.panNumber || item.pan || '').toLowerCase().includes(term)
       );
     };
 
@@ -540,8 +542,14 @@ const AdminApprovals = () => {
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 border rounded-lg bg-white space-y-1">
                 <span className="text-slate-500 uppercase font-semibold block text-[10px]">Tax Registration</span>
-                <div className="font-mono text-slate-800">GSTIN: {selectedRecord.gstin || 'Unregistered'}</div>
-                {selectedRecord.pan && <div className="font-mono text-slate-800">PAN: {selectedRecord.pan}</div>}
+                <div className="font-mono text-slate-800">
+                  GSTIN: {selectedRecord.gstNumber || selectedRecord.gstin || 'Unregistered'}
+                </div>
+                {(selectedRecord.panNumber || selectedRecord.pan) && (
+                  <div className="font-mono text-slate-800">
+                    PAN: {selectedRecord.panNumber || selectedRecord.pan}
+                  </div>
+                )}
               </div>
 
               <div className="p-3 border rounded-lg bg-white space-y-1">

@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   useGetItemsQuery,
+  useGetItemFilterOptionsQuery,
   useDeleteItemMutation,
   useUploadItemImageMutation,
   useRemoveItemImageMutation
 } from '../../features/products/productsApi';
 import {
-  useGetItemGroupsQuery,
-  useGetItemCategoriesQuery
-} from '../../features/masterData/masterDataApi';
+  ITEM_TYPE_FILTER_OPTIONS,
+  DEFAULT_LISTING_FILTERS,
+  getVisibleListingFilters,
+  handleItemTypeFilterChange,
+  buildItemListingQueryArgs,
+  hasActiveListingFilters
+} from '../../utils/itemListingFilters';
 import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
@@ -61,9 +66,7 @@ const ItemList = () => {
   // Filter & sort states
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [productTypeFilter, setProductTypeFilter] = useState('all');
-  const [groupFilter, setGroupFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [listingFilters, setListingFilters] = useState(DEFAULT_LISTING_FILTERS);
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('code_asc');
 
@@ -78,23 +81,21 @@ const ItemList = () => {
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, productTypeFilter, groupFilter, categoryFilter, statusFilter, sortBy]);
+  }, [debouncedSearch, listingFilters, statusFilter, sortBy]);
 
   // RTK Query parameters
-  const queryArgs = useMemo(() => {
-    const params = {
-      typeFilter: 'MASTER',
-      page,
-      limit: pageSize,
-    };
-    if (debouncedSearch && debouncedSearch.trim()) params.search = debouncedSearch.trim();
-    if (productTypeFilter !== 'all') params.productType = productTypeFilter;
-    if (groupFilter !== 'all') params.itemGroup = groupFilter;
-    if (categoryFilter !== 'all') params.itemCategory = categoryFilter;
-    if (statusFilter !== 'all') params.status = statusFilter;
-    if (sortBy) params.sortBy = sortBy;
-    return params;
-  }, [page, pageSize, debouncedSearch, productTypeFilter, groupFilter, categoryFilter, statusFilter, sortBy]);
+  const queryArgs = useMemo(
+    () =>
+      buildItemListingQueryArgs({
+        page,
+        pageSize,
+        debouncedSearch,
+        statusFilter,
+        sortBy,
+        filters: listingFilters,
+      }),
+    [page, pageSize, debouncedSearch, listingFilters, statusFilter, sortBy]
+  );
 
   // RTK Query Hooks
   const {
@@ -105,35 +106,28 @@ const ItemList = () => {
     refetch: fetchItemData
   } = useGetItemsQuery(queryArgs);
 
-  const { data: groupsData } = useGetItemGroupsQuery({ typeFilter: 'MASTER' });
-  const { data: categoriesData } = useGetItemCategoriesQuery({ typeFilter: 'MASTER' });
+  const { data: filterOptionsData } = useGetItemFilterOptionsQuery({ typeFilter: 'MASTER' });
+
+  const filterOptions = useMemo(
+    () =>
+      filterOptionsData?.filterOptions || {
+        grades: [],
+        uoms: [],
+        constructionTypes: [],
+        mocOptions: [],
+        temperatureOptions: [],
+      },
+    [filterOptionsData]
+  );
+
+  const visibleFilterKeys = useMemo(
+    () => getVisibleListingFilters(listingFilters.productType),
+    [listingFilters.productType]
+  );
 
   const [deleteItemMutation] = useDeleteItemMutation();
   const [uploadItemImageMutation] = useUploadItemImageMutation();
   const [removeItemImageMutation] = useRemoveItemImageMutation();
-
-  const isSystemCode = (code) => {
-    if (!code) return false;
-    const u = String(code).toUpperCase();
-    return (
-      u.startsWith('CAT-WO-') ||
-      u === 'CAT-INV' ||
-      u === 'CAT-OBOM' ||
-      u.startsWith('GP-WO-') ||
-      u === 'GP-INV' ||
-      u === 'GP-OBOM'
-    );
-  };
-
-  const itemGroups = useMemo(() => {
-    const arr = groupsData?.itemGroups || groupsData?.groups || [];
-    return Array.isArray(arr) ? arr.filter((g) => !isSystemCode(g.groupCode)) : [];
-  }, [groupsData]);
-
-  const itemCategories = useMemo(() => {
-    const arr = categoriesData?.itemCategories || categoriesData?.categories || [];
-    return Array.isArray(arr) ? arr.filter((cat) => !isSystemCode(cat.categoryCode)) : [];
-  }, [categoriesData]);
 
   const items = useMemo(() => itemsData?.items || [], [itemsData]);
   const totalRecords = typeof itemsData?.total === 'number' ? itemsData.total : (itemsData?.count || 0);
@@ -273,35 +267,11 @@ const ItemList = () => {
   const handleClearFilters = () => {
     setSearchTerm('');
     setDebouncedSearch('');
-    setProductTypeFilter('all');
-    setGroupFilter('all');
-    setCategoryFilter('all');
+    setListingFilters(DEFAULT_LISTING_FILTERS);
     setStatusFilter('all');
     setSortBy('code_asc');
     setPage(1);
-    fetchItemData({
-      page: 1,
-      search: '',
-      productType: 'all',
-      group: 'all',
-      category: 'all',
-      status: 'all',
-      sortBy: 'code_asc',
-    });
   };
-
-  // Categories available for filtering: fixed categories (Raw, Filter, Coil, AHU) first
-  const availableCategoryFilters = useMemo(() => {
-    const FIXED_CODES = ['RAW', 'FILTER', 'COIL', 'AHU'];
-    return [...itemCategories].sort((a, b) => {
-      const aFixed = FIXED_CODES.indexOf(a.categoryCode?.toUpperCase());
-      const bFixed = FIXED_CODES.indexOf(b.categoryCode?.toUpperCase());
-      if (aFixed !== -1 && bFixed !== -1) return aFixed - bFixed;
-      if (aFixed !== -1) return -1;
-      if (bFixed !== -1) return 1;
-      return (a.categoryName || '').localeCompare(b.categoryName || '');
-    });
-  }, [itemCategories]);
 
   const columns = [
     {
@@ -511,13 +481,15 @@ const ItemList = () => {
     },
   ];
 
-  const hasActiveFilters = Boolean(
-    searchTerm ||
-    productTypeFilter !== 'all' ||
-    groupFilter !== 'all' ||
-    categoryFilter !== 'all' ||
-    statusFilter !== 'all' ||
-    sortBy !== 'code_asc'
+  const hasActiveFilters = useMemo(
+    () =>
+      hasActiveListingFilters({
+        searchTerm,
+        statusFilter,
+        sortBy,
+        filters: listingFilters,
+      }),
+    [searchTerm, statusFilter, sortBy, listingFilters]
   );
 
   return (
@@ -634,7 +606,7 @@ const ItemList = () => {
             </div>
           </div>
 
-          {/* Row 2: Classification Filter Bar (Product Type, Group, Category) */}
+          {/* Row 2: Dynamic Item Type & Conditional Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/70">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold uppercase tracking-wider text-[11px] mr-1">
@@ -642,58 +614,133 @@ const ItemList = () => {
                 <span>Filters:</span>
               </div>
 
-              {/* Product Type Filter */}
+              {/* Item Type Selector */}
               <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
-                <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Type:</span>
+                <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Item Type:</span>
                 <select
-                  value={productTypeFilter}
-                  onChange={(e) => setProductTypeFilter(e.target.value)}
+                  aria-label="Item Type"
+                  value={listingFilters.productType}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setListingFilters((prev) => handleItemTypeFilterChange(prev, nextType));
+                  }}
                   className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer"
                 >
                   <option value="all">All Types</option>
-                  <option value="RAW_ITEM">Raw Item</option>
-                  <option value="FILTER">Filter</option>
-                  <option value="COIL">Coil</option>
-                  <option value="AHU">AHU</option>
-                </select>
-              </div>
-
-              {/* Item Group Filter */}
-              <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
-                <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Group:</span>
-                <select
-                  value={groupFilter}
-                  onChange={(e) => {
-                    setGroupFilter(e.target.value);
-                    setCategoryFilter('all');
-                  }}
-                  className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[170px] truncate"
-                >
-                  <option value="all">All Groups</option>
-                  {itemGroups.map((g) => (
-                    <option key={g._id} value={g._id}>
-                      {g.groupName}
+                  {ITEM_TYPE_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Item Category Filter */}
-              <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
-                <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Category:</span>
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[180px] truncate"
-                >
-                  <option value="all">All Categories</option>
-                  {availableCategoryFilters.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.categoryName}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Filter Type Conditional Controls: 1. Grade -> 2. Construction -> 3. MOC -> 4. Temp */}
+              {visibleFilterKeys.includes('filterGrade') && (
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Grade:</span>
+                  <select
+                    aria-label="Grade"
+                    value={listingFilters.filterGrade}
+                    onChange={(e) =>
+                      setListingFilters((prev) => ({ ...prev, filterGrade: e.target.value }))
+                    }
+                    className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[170px] truncate"
+                  >
+                    <option value="all">All Grades</option>
+                    {filterOptions.grades.map((g) => (
+                      <option key={g._id} value={g._id}>
+                        {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {visibleFilterKeys.includes('constructionType') && (
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Construction:</span>
+                  <select
+                    aria-label="Construction"
+                    value={listingFilters.constructionType}
+                    onChange={(e) =>
+                      setListingFilters((prev) => ({ ...prev, constructionType: e.target.value }))
+                    }
+                    className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">All Constructions</option>
+                    {filterOptions.constructionTypes.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {visibleFilterKeys.includes('moc') && (
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">MOC:</span>
+                  <select
+                    aria-label="MOC"
+                    value={listingFilters.moc}
+                    onChange={(e) =>
+                      setListingFilters((prev) => ({ ...prev, moc: e.target.value }))
+                    }
+                    className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[150px] truncate"
+                  >
+                    <option value="all">All MOCs</option>
+                    {filterOptions.mocOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {visibleFilterKeys.includes('temperatureRange') && (
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">Temp:</span>
+                  <select
+                    aria-label="Temp"
+                    value={listingFilters.temperatureRange}
+                    onChange={(e) =>
+                      setListingFilters((prev) => ({ ...prev, temperatureRange: e.target.value }))
+                    }
+                    className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[160px] truncate"
+                  >
+                    <option value="all">All Temps</option>
+                    {filterOptions.temperatureOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Raw Material Conditional Control: UOM only */}
+              {visibleFilterKeys.includes('inventoryUom') && (
+                <div className="flex items-center bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 shadow-2xs">
+                  <span className="text-[11.5px] text-slate-500 font-medium mr-1.5">UOM:</span>
+                  <select
+                    aria-label="UOM"
+                    value={listingFilters.inventoryUom}
+                    onChange={(e) =>
+                      setListingFilters((prev) => ({ ...prev, inventoryUom: e.target.value }))
+                    }
+                    className="text-xs text-slate-800 bg-transparent font-medium focus:outline-none cursor-pointer max-w-[170px] truncate"
+                  >
+                    <option value="all">All UOMs</option>
+                    {filterOptions.uoms.map((u) => (
+                      <option key={u._id} value={u._id}>
+                        {u.uomCode}{u.uomName ? ` — ${u.uomName}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Total Record Counter Indicator */}
@@ -711,7 +758,7 @@ const ItemList = () => {
           emptyTitle="No Item records found"
           emptyDescription={
             hasActiveFilters
-              ? 'Try adjusting your search query or status/group/type filters.'
+              ? 'Try adjusting your search query or status/type/specification filters.'
               : 'Click "Add Item" above to create your first item master record.'
           }
           pagination={{

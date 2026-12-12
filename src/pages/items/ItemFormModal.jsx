@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   useCreateItemMutation,
+  useCheckDuplicateItemMutation,
   useUpdateItemMutation,
   useGetNextItemCodeQuery,
   useGetItemSpecificationsQuery,
@@ -25,6 +26,7 @@ import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import { calculateOuterFilterCfm } from '../../utils/filterCfmHelper';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
+import DuplicateItemConfirmModal from '../../components/items/DuplicateItemConfirmModal';
 import {
   Image as ImageIcon,
   UploadCloud,
@@ -63,6 +65,9 @@ import {
   FIXED_CATEGORY_CODES,
   ITEM_GROUP_CARDS,
   TEMPERATURE_RANGE_OPTIONS,
+  findMatchingTemperatureOption,
+  getBondingOptionsForTemperature,
+  getGasketMocOptionsForTemperature,
   STANDARD_GASKET_MOC_OPTIONS,
   STANDARD_MOC_OPTIONS,
   isVariantCompatible,
@@ -179,8 +184,10 @@ const ItemFormModal = ({
   const [faceVelocityLookupAttempted, setFaceVelocityLookupAttempted] = useState(false);
   const [faceVelocityAmbiguityError, setFaceVelocityAmbiguityError] = useState('');
   const lookupRequestIdRef = useRef(0);
+  const [createdItemCode, setCreatedItemCode] = useState('');
 
   const displayItemCode = useMemo(() => {
+    if (createdItemCode) return createdItemCode;
     if (isEditMode) return formData.itemCode || '—';
     if (formData.productType === 'FILTER') {
       if (!filterType) return '';
@@ -195,7 +202,7 @@ const ItemFormModal = ({
         : (nextCodeRes?.nextItemCode || 'NFF-0001');
     }
     return nextCodeRes?.nextItemCode || 'AUTO GENERATED';
-  }, [isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode]);
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode]);
 
   useEffect(() => {
     if (!isEditMode) {
@@ -300,6 +307,7 @@ const ItemFormModal = ({
 
   // RTK Query Mutations
   const [createItemMutation] = useCreateItemMutation();
+  const [checkDuplicateItemMutation] = useCheckDuplicateItemMutation();
   const [updateItemMutation] = useUpdateItemMutation();
   const [uploadItemImageMutation] = useUploadItemImageMutation();
   const [removeItemImageMutation] = useRemoveItemImageMutation();
@@ -307,6 +315,13 @@ const ItemFormModal = ({
   const [updateItemSpecMutation] = useUpdateItemSpecificationMutation();
 
   const [submitting, setSubmitting] = useState(false);
+  const submitInFlightRef = useRef(false);
+  const [duplicateCheckState, setDuplicateCheckState] = useState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
@@ -423,18 +438,11 @@ const ItemFormModal = ({
       const itemTemp = item.temperatureRange || item.temperatureRating;
       let matchedR = null;
       if (itemTemp) {
-        matchedR = TEMPERATURE_RANGE_OPTIONS.find(r =>
-          String(itemTemp).includes(r.rangeLabel) ||
-          String(itemTemp).includes(r.id) ||
-          (!isNaN(Number(itemTemp)) && Number(itemTemp) >= r.minTemp && Number(itemTemp) <= r.maxTemp)
-        );
+        matchedR = findMatchingTemperatureOption(itemTemp);
         if (matchedR) setSelectedTempRangeId(matchedR.id);
       }
 
-      let initialGasket = item.gasketMoc || (matchedR ? matchedR.gasketMoc : 'EPDM');
-      if (initialGasket !== 'Glass Fiber Pad') {
-        initialGasket = 'EPDM';
-      }
+      const initialGasket = String(item.gasketMoc || '').trim() || (matchedR ? matchedR.gasketMoc : 'EPDM');
 
       setFormData({
         itemCode: item.itemCode || '',
@@ -554,9 +562,28 @@ const ItemFormModal = ({
       setCurrentStep(1);
     }
 
+    setDuplicateCheckState({
+      open: false,
+      duplicates: [],
+      incomingSummary: null,
+      pendingContext: null,
+    });
     setErrorMessage('');
     setSuccessMessage('');
-  }, [item, isOpen, initialProductType, initialItemName, getMicronForGrade]);
+    setCreatedItemCode('');
+  // Intentionally omit getMicronForGrade from dependencies so background filterGrades refetches never reset form edits
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item, isOpen, initialProductType, initialItemName]);
+
+  // Populate micron once filterGrades load if editing an item whose micron was derived from its grade
+  useEffect(() => {
+    if (!isOpen || !formData.filterGrade || selectedMicron) return;
+    const derived = getMicronForGrade(formData.filterGrade);
+    if (derived) {
+      setSelectedMicron(derived);
+      setIsGradeMicronLocked(true);
+    }
+  }, [isOpen, formData.filterGrade, selectedMicron, getMicronForGrade]);
 
   // Sync selected Item Group on modal open or when itemGroups load
   useEffect(() => {
@@ -1135,12 +1162,23 @@ const handleTempRangeSelect = (rangeId) => {
         ? prev.moc
         : (range.defaultMoc || 'SS304');
 
+      const allowedAdhesives = range.adhesiveOptions || [range.adhesiveName];
+      const nextBonding = (prev.temperatureRange === range.rangeLabel && allowedAdhesives.includes(prev.bonding))
+        ? prev.bonding
+        : range.adhesiveName;
+
+      const allowedGaskets = getGasketMocOptionsForTemperature(range.id);
+      const nextGasketMoc =
+        (prev.temperatureRange === range.rangeLabel && allowedGaskets.includes(prev.gasketMoc))
+          ? prev.gasketMoc
+          : range.gasketMoc;
+
       return {
         ...prev,
         temperatureRange: range.rangeLabel,
         temperatureRating: range.rangeLabel,
-        bonding: range.adhesiveName,
-        gasketMoc: range.gasketMoc,
+        bonding: nextBonding,
+        gasketMoc: nextGasketMoc,
         moc: nextMoc,
         customGasketMoc: '',
         customMoc: '',
@@ -1200,17 +1238,33 @@ const handleChange = (e) => {
 
     if (name === 'temperatureRange') {
       next.temperatureRating = value;
-      if (!isMocManuallySelected) {
-        if (value.includes('200–250') || value.includes('250–350') || value.includes('200-250') || value.includes('250-350')) {
-          next.moc = 'SS304';
-        } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200')) {
-          next.moc = 'Aluminium';
+      const matchedOpt = findMatchingTemperatureOption(value);
+      setSelectedTempRangeId(matchedOpt ? matchedOpt.id : '');
+      if (matchedOpt) {
+        if (!isMocManuallySelected) {
+          next.moc = matchedOpt.defaultMoc;
         }
-      }
-      if (value.includes('250–350') || value.includes('250-350') || value.includes('350')) {
-        next.gasketMoc = 'Glass Fiber Pad';
-      } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200') || value.includes('200–250')) {
-        next.gasketMoc = 'EPDM';
+        const allowedGaskets = getGasketMocOptionsForTemperature(matchedOpt.id);
+        next.gasketMoc = (prev.temperatureRange === value && allowedGaskets.includes(prev.gasketMoc))
+          ? prev.gasketMoc
+          : matchedOpt.gasketMoc;
+        const allowed = matchedOpt.adhesiveOptions || [matchedOpt.adhesiveName];
+        if (!next.bonding || !allowed.includes(next.bonding)) {
+          next.bonding = matchedOpt.adhesiveName;
+        }
+      } else {
+        if (!isMocManuallySelected) {
+          if (value.includes('200–250') || value.includes('250–350') || value.includes('350–450') || value.includes('200-250') || value.includes('250-350') || value.includes('350-450')) {
+            next.moc = 'SS304';
+          } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200')) {
+            next.moc = 'Aluminium';
+          }
+        }
+        if (value.includes('350–450') || value.includes('350-450') || value.includes('450') || value.includes('250–350') || value.includes('250-350') || value.includes('350')) {
+          next.gasketMoc = 'Glass Fiber Pad';
+        } else if (value.includes('20–70') || value.includes('70–150') || value.includes('150–200') || value.includes('200–250')) {
+          next.gasketMoc = 'EPDM';
+        }
       }
     }
 
@@ -1489,18 +1543,153 @@ const validate = () => {
   return null;
 };
 
+const buildEffectiveSpecsSnapshot = (effectiveTempRange, effectiveGasketMoc) => {
+  const effectiveSpecs = { ...specsData };
+  if (formData.productType === 'FILTER') {
+    categorySpecs.forEach((spec) => {
+      const specId = spec._id;
+      const code = (spec.specificationCode || '').toUpperCase().trim();
+      const name = (spec.specificationName || '').toUpperCase().trim();
+
+      let autoVal = null;
+      if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') autoVal = formData.filterLength;
+      else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') autoVal = formData.filterWidth;
+      else if (code === 'DEPTH' || name === 'DEPTH') autoVal = formData.filterDepth;
+      else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) autoVal = calculatedCfm;
+      else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
+        const fg = filterGrades.find(f => String(f._id) === String(formData.filterGrade));
+        autoVal = fg ? fg.filterGrade : '';
+      }
+      else if (code.includes('TEMP') || name.includes('TEMPERATURE') || name.includes('OPERATING TEMP')) {
+        autoVal = effectiveTempRange || formData.temperatureRating || '';
+      }
+      else if (code.includes('GASKET') || name.includes('GASKET')) {
+        autoVal = effectiveGasketMoc;
+      }
+      else if (code.includes('BOND') || name.includes('BONDING') || name.includes('ADHESIVE')) {
+        autoVal = formData.bonding || '';
+      }
+      else if (code.includes('BOX_CONST') || code.includes('OVERALL_BOX') || name.includes('BOX CONSTRUCTION') || name.includes('OVERALL BOX')) {
+        autoVal = calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '';
+      }
+      else if (code === 'MOC' || code === 'SPEC_MOC' || code.includes('MOC') || name === 'MOC' || name.includes('MATERIAL OF CONSTRUCTION') || name.includes('CASING MATERIAL')) {
+        autoVal = formData.moc || '';
+      }
+
+      if (autoVal !== null && autoVal !== undefined && autoVal !== '') {
+        effectiveSpecs[specId] = {
+          ...(effectiveSpecs[specId] || {}),
+          value: String(autoVal),
+          isApply: true,
+          isFix: true,
+        };
+      }
+    });
+  }
+
+  const specificationsArray = Object.entries(effectiveSpecs)
+    .filter(([, specVal]) => specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '')
+    .map(([specificationId, specVal]) => ({
+      specificationId,
+      value: specVal.value,
+      isApply: !!specVal.isApply,
+      isFix: !!specVal.isFix,
+    }));
+
+  return { effectiveSpecs, specificationsArray };
+};
+
+const executeItemPersistence = async ({ submitPayload, effectiveSpecs, specificationsArray, confirmDuplicate = false }) => {
+  let savedItem;
+  let specsAlreadySynced = false;
+
+  if (isEditMode) {
+    const res = await updateItemMutation({ id: item._id, ...submitPayload }).unwrap();
+    savedItem = res.item || res;
+  } else {
+    const createPayload = {
+      ...submitPayload,
+      ...(specificationsArray.length > 0 ? { specifications: specificationsArray } : {}),
+      ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
+    };
+    const res = await createItemMutation(createPayload).unwrap();
+    savedItem = res.item || res;
+    specsAlreadySynced = Boolean(res?.specsSynced);
+  }
+
+  // Save category specifications to backend when not already persisted atomically by createItem
+  const targetItemId = savedItem?._id || savedItem?.id;
+  if (targetItemId && (isEditMode || !specsAlreadySynced)) {
+    for (const [specId, specVal] of Object.entries(effectiveSpecs)) {
+      if (specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '') {
+        try {
+          if (specVal.isExisting && isEditMode) {
+            await updateItemSpecMutation({
+              itemId: targetItemId,
+              specId,
+              specData: {
+                value: specVal.value,
+                isApply: !!specVal.isApply,
+                isFix: !!specVal.isFix,
+              },
+            }).unwrap();
+          } else {
+            await assignItemSpecMutation({
+              itemId: targetItemId,
+              specData: {
+                specificationId: specId,
+                value: specVal.value,
+                isApply: !!specVal.isApply,
+                isFix: !!specVal.isFix,
+              },
+            }).unwrap();
+          }
+        } catch (specErr) {
+          console.error(`Error saving spec ${specId}:`, specErr);
+        }
+      }
+    }
+  }
+
+  setDuplicateCheckState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
+  if (!isEditMode && savedItem?.itemCode) {
+    setCreatedItemCode(savedItem.itemCode);
+    setFormData((prev) => ({ ...prev, itemCode: savedItem.itemCode }));
+  }
+  setSuccessMessage(
+    isEditMode
+      ? 'Item updated successfully!'
+      : (savedItem?.itemCode
+          ? `Item created successfully! Assigned Item Code: ${savedItem.itemCode}`
+          : 'Item created successfully!')
+  );
+  setTimeout(() => {
+    if (typeof onSuccess === 'function') onSuccess(savedItem);
+    onClose();
+  }, 1000);
+};
+
 const handleSubmit = async (e) => {
   if (e) e.preventDefault();
+  if (submitInFlightRef.current || submitting) return;
+
   const valError = validate();
   if (valError) {
     setErrorMessage(valError);
     return;
   }
 
+  submitInFlightRef.current = true;
   setSubmitting(true);
   setErrorMessage('');
   setSuccessMessage('');
 
+  let pendingContext = null;
   try {
     const selectedCategoryObj = itemCategories.find((c) => String(c._id) === String(formData.itemCategory));
     const derivedGroupId = selectedCategoryObj?.itemGroup?._id || selectedCategoryObj?.itemGroup || null;
@@ -1578,105 +1767,82 @@ const handleSubmit = async (e) => {
       imagePublicId: formData.imagePublicId || '',
     };
 
-    let savedItem;
-    if (isEditMode) {
-      const res = await updateItemMutation({ id: item._id, ...submitPayload }).unwrap();
-      savedItem = res.item || res;
-    } else {
-      const res = await createItemMutation(submitPayload).unwrap();
-      savedItem = res.item || res;
-    }
+    const { effectiveSpecs, specificationsArray } = buildEffectiveSpecsSnapshot(effectiveTempRange, effectiveGasketMoc);
+    pendingContext = { submitPayload, effectiveSpecs, specificationsArray };
 
-    // Synchronize specifications
-    const effectiveSpecs = { ...specsData };
-    if (formData.productType === 'FILTER') {
-      categorySpecs.forEach((spec) => {
-        const specId = spec._id;
-        const code = (spec.specificationCode || '').toUpperCase().trim();
-        const name = (spec.specificationName || '').toUpperCase().trim();
+    // Duplicate Detection on Create flow (FILTER & RAW_ITEM only)
+    if (!isEditMode && (formData.productType === 'FILTER' || formData.productType === 'RAW_ITEM')) {
+      const selectedUomObj = uoms.find((u) => String(u._id) === String(formData.inventoryUom));
+      const dupRes = await checkDuplicateItemMutation({
+        ...submitPayload,
+        itemCategoryName: selectedCategoryObj?.categoryName || '',
+        inventoryUomName: selectedUomObj?.uomCode || '',
+        specifications: specificationsArray,
+      }).unwrap();
 
-        let autoVal = null;
-        if (code === 'SPEC-LENGTH-01' || name === 'LENGTH') autoVal = formData.filterLength;
-        else if (code === 'SPEC-WIDTH-01' || name === 'WIDTH') autoVal = formData.filterWidth;
-        else if (code === 'DEPTH' || name === 'DEPTH') autoVal = formData.filterDepth;
-        else if (code === 'CFM' || name === 'CFM' || name.includes('AIRFLOW')) autoVal = calculatedCfm;
-        else if (code === 'FILTER GRADE' || name.includes('FILTER GRADE') || name === 'GRADE') {
-          const fg = filterGrades.find(f => String(f._id) === String(formData.filterGrade));
-          autoVal = fg ? fg.filterGrade : '';
-        }
-        else if (code.includes('TEMP') || name.includes('TEMPERATURE') || name.includes('OPERATING TEMP')) {
-          autoVal = effectiveTempRange || formData.temperatureRating || '';
-        }
-        else if (code.includes('GASKET') || name.includes('GASKET')) {
-          autoVal = effectiveGasketMoc;
-        }
-        else if (code.includes('BOND') || name.includes('BONDING') || name.includes('ADHESIVE')) {
-          autoVal = formData.bonding || '';
-        }
-        else if (code.includes('BOX_CONST') || code.includes('OVERALL_BOX') || name.includes('BOX CONSTRUCTION') || name.includes('OVERALL BOX')) {
-          autoVal = calculatedOverallDimensions.summary !== '—' ? calculatedOverallDimensions.summary : '';
-        }
-        else if (code === 'MOC' || code === 'SPEC_MOC' || code.includes('MOC') || name === 'MOC' || name.includes('MATERIAL OF CONSTRUCTION') || name.includes('CASING MATERIAL')) {
-          autoVal = formData.moc || '';
-        }
-
-        if (autoVal !== null && autoVal !== undefined && autoVal !== '') {
-          effectiveSpecs[specId] = {
-            ...(effectiveSpecs[specId] || {}),
-            value: String(autoVal),
-            isApply: true,
-            isFix: true,
-          };
-        }
-      });
-    }
-
-    // Save category specifications to backend
-    const targetItemId = savedItem._id || savedItem.id;
-    if (targetItemId) {
-      for (const [specId, specVal] of Object.entries(effectiveSpecs)) {
-        if (specVal && specVal.value !== undefined && specVal.value !== null && String(specVal.value).trim() !== '') {
-          try {
-            if (specVal.isExisting && isEditMode) {
-              await updateItemSpecMutation({
-                itemId: targetItemId,
-                specId,
-                specData: {
-                  value: specVal.value,
-                  isApply: !!specVal.isApply,
-                  isFix: !!specVal.isFix,
-                },
-              }).unwrap();
-            } else {
-              await assignItemSpecMutation({
-                itemId: targetItemId,
-                specData: {
-                  specificationId: specId,
-                  value: specVal.value,
-                  isApply: !!specVal.isApply,
-                  isFix: !!specVal.isFix,
-                },
-              }).unwrap();
-            }
-          } catch (specErr) {
-            console.error(`Error saving spec ${specId}:`, specErr);
-          }
-        }
+      if (dupRes?.hasDuplicates && Array.isArray(dupRes.duplicates) && dupRes.duplicates.length > 0) {
+        setDuplicateCheckState({
+          open: true,
+          duplicates: dupRes.duplicates,
+          incomingSummary: dupRes.incomingSummary || null,
+          pendingContext,
+        });
+        return;
       }
     }
 
-    setSuccessMessage(isEditMode ? 'Item updated successfully!' : 'Item created successfully!');
-    setTimeout(() => {
-      if (typeof onSuccess === 'function') onSuccess(savedItem);
-      onClose();
-    }, 700);
-
+    await executeItemPersistence(pendingContext);
   } catch (err) {
+    const concurrentDuplicates = err?.data?.duplicates || err?.response?.data?.duplicates;
+    const errCode = err?.data?.code || err?.response?.data?.code;
+    if (!isEditMode && pendingContext && errCode === 'DUPLICATE_ITEM_CONFIGURATION' && Array.isArray(concurrentDuplicates) && concurrentDuplicates.length > 0) {
+      setDuplicateCheckState({
+        open: true,
+        duplicates: concurrentDuplicates,
+        incomingSummary: err?.data?.incomingSummary || err?.response?.data?.incomingSummary || null,
+        pendingContext,
+      });
+      return;
+    }
+
     const apiMsg = err.data?.message || err.response?.data?.message || err.message || 'Failed to save item.';
     setErrorMessage(apiMsg);
   } finally {
     setSubmitting(false);
+    submitInFlightRef.current = false;
   }
+};
+
+const handleConfirmDuplicateCreate = async () => {
+  if (submitInFlightRef.current || submitting || !duplicateCheckState.pendingContext) return;
+  submitInFlightRef.current = true;
+  setSubmitting(true);
+  setErrorMessage('');
+  setSuccessMessage('');
+
+  try {
+    await executeItemPersistence({
+      ...duplicateCheckState.pendingContext,
+      confirmDuplicate: true,
+    });
+  } catch (err) {
+    const apiMsg = err.data?.message || err.response?.data?.message || err.message || 'Failed to save item.';
+    setErrorMessage(apiMsg);
+    setDuplicateCheckState((prev) => ({ ...prev, open: false }));
+  } finally {
+    setSubmitting(false);
+    submitInFlightRef.current = false;
+  }
+};
+
+const handleCancelDuplicateCreate = () => {
+  if (submitting) return;
+  setDuplicateCheckState({
+    open: false,
+    duplicates: [],
+    incomingSummary: null,
+    pendingContext: null,
+  });
 };
 
 const renderSpecInput = (spec, isRequired = false) => {
@@ -2286,9 +2452,9 @@ return (
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {TEMPERATURE_RANGE_OPTIONS.map((rng) => {
-                  const isSelected = selectedTempRangeId === rng.id || (
-                    formData.temperatureRange && formData.temperatureRange.includes(rng.rangeLabel)
-                  );
+                  const matchedCurrent = findMatchingTemperatureOption(formData.temperatureRange);
+                  const isSelected = selectedTempRangeId === rng.id || matchedCurrent?.id === rng.id;
+                  const adhesiveList = rng.adhesiveOptions || [rng.adhesiveName];
                   return (
                     <button
                       key={rng.id}
@@ -2299,15 +2465,15 @@ return (
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                         }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-xs text-slate-900">{rng.rangeLabel}</span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
-                          }`}>
-                          {rng.adhesiveName}
+                      <div className="flex items-center justify-between gap-1.5 mb-1">
+                        <span className="font-bold text-xs text-slate-900 whitespace-nowrap">{rng.rangeLabel}</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate max-w-[140px] ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                          }`} title={adhesiveList.join(' / ')}>
+                          {adhesiveList.length > 1 ? `${rng.adhesiveName} +${adhesiveList.length - 1}` : rng.adhesiveName}
                         </span>
                       </div>
                       <span className="text-[10.5px] text-slate-500">
-                        Adhesive: <strong>{rng.adhesiveName}</strong>
+                        Adhesive: <strong>{adhesiveList.join(' / ')}</strong>
                       </span>
                     </button>
                   );
@@ -2329,15 +2495,41 @@ return (
                   />
                 </FormField>
 
-                <FormField label="Bonding Adhesive" required helperText="Media-to-casing bonding adhesive.">
-                  <Input
-                    name="bonding"
-                    value={formData.bonding}
-                    onChange={handleChange}
-                    placeholder="e.g. PU"
-                    disabled={submitting}
-                  />
-                </FormField>
+                {(() => {
+                  const bondingOptions = getBondingOptionsForTemperature(
+                    selectedTempRangeId || formData.temperatureRange || formData.temperatureRating
+                  );
+                  return (
+                    <FormField
+                      label="Bonding Adhesive"
+                      required
+                      helperText={
+                        bondingOptions.length > 1
+                          ? `Select bonding adhesive (${bondingOptions.join(' or ')}).`
+                          : 'Media-to-casing bonding adhesive.'
+                      }
+                    >
+                      <Select
+                        name="bonding"
+                        value={formData.bonding}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      >
+                        <option value="">-- Select Bonding Adhesive --</option>
+                        {bondingOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                        {formData.bonding && !bondingOptions.includes(formData.bonding) && (
+                          <option value={formData.bonding}>
+                            {formData.bonding} (Historical)
+                          </option>
+                        )}
+                      </Select>
+                    </FormField>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2602,33 +2794,42 @@ return (
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <FormField
-                  label="Gasket MOC"
-                  required
-                  helperText={
-                    formData.temperatureRange?.includes('250–350')
-                      ? "Automatically set to Glass Fiber Pad for 250–350 °C."
-                      : "Automatically set to EPDM for temperatures up to 250 °C."
-                  }
-                >
-                  <Select
-                    name="gasketMoc"
-                    value={formData.gasketMoc}
-                    onChange={handleChange}
-                    disabled={submitting}
-                  >
-                    {STANDARD_GASKET_MOC_OPTIONS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                    {formData.gasketMoc && !STANDARD_GASKET_MOC_OPTIONS.includes(formData.gasketMoc) && (
-                      <option value={formData.gasketMoc}>
-                        {formData.gasketMoc} (Historical)
-                      </option>
-                    )}
-                  </Select>
-                </FormField>
+                {(() => {
+                  const gasketOptions = getGasketMocOptionsForTemperature(
+                    selectedTempRangeId || formData.temperatureRange || formData.temperatureRating
+                  );
+                  return (
+                    <FormField
+                      label="Gasket MOC"
+                      required
+                      helperText={
+                        (formData.temperatureRange?.includes('350–450') || formData.temperatureRange?.includes('350-450'))
+                          ? "Automatically set to Glass Fiber Pad for 350–450 °C."
+                          : formData.temperatureRange?.includes('250–350')
+                            ? "Automatically set to Glass Fiber Pad for 250–350 °C."
+                            : "Automatically set to EPDM for temperatures up to 250 °C."
+                      }
+                    >
+                      <Select
+                        name="gasketMoc"
+                        value={formData.gasketMoc}
+                        onChange={handleChange}
+                        disabled={submitting}
+                      >
+                        {gasketOptions.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                        {formData.gasketMoc && !gasketOptions.includes(formData.gasketMoc) && (
+                          <option value={formData.gasketMoc}>
+                            {formData.gasketMoc} (Historical)
+                          </option>
+                        )}
+                      </Select>
+                    </FormField>
+                  );
+                })()}
               </div>
             </div>
 
@@ -3085,7 +3286,7 @@ return (
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                 <span className="text-[10px] text-slate-500 uppercase block font-semibold">Operating Temperature</span>
                 <strong className="text-xs text-slate-800 font-mono">
-                  {formData.temperatureRange || (formData.temperatureRating ? `${formData.temperatureRating} °C` : '—')}
+                  {formData.temperatureRange || (formData.temperatureRating ? (String(formData.temperatureRating).includes('°') ? formData.temperatureRating : `${formData.temperatureRating} °C`) : '—')}
                 </strong>
               </div>
 
@@ -3362,6 +3563,16 @@ return (
     </Modal>
   )
 }
+
+      {/* Duplicate Configuration Confirmation Modal */}
+      <DuplicateItemConfirmModal
+        isOpen={duplicateCheckState.open}
+        duplicates={duplicateCheckState.duplicates}
+        incomingSummary={duplicateCheckState.incomingSummary}
+        submitting={submitting}
+        onConfirm={handleConfirmDuplicateCreate}
+        onCancel={handleCancelDuplicateCreate}
+      />
     </Modal >
   );
 };

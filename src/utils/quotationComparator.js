@@ -4,6 +4,8 @@
  * with robust normalization, stable line-item pairing, and category grouping.
  */
 
+import { resolveQuotationCurrency, resolveSalesOrderCurrency } from './quotationCurrency.js';
+
 export const CATEGORIES = {
   CUSTOMER_ORDER: 'Customer / Order Details',
   LINE_ITEMS: 'Line Items',
@@ -216,6 +218,13 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
     return { hasChanges: false, changes: [] };
   }
 
+  const qCurrency = resolveQuotationCurrency(quotation);
+  const qSymbol = qCurrency.symbol;
+  const soSymbol = resolveSalesOrderCurrency(
+    { orderType: payload.orderType, currency: payload.currency },
+    quotation
+  ).symbol;
+
   // =========================================================================
   // SECTION A: Customer and Order Information
   // =========================================================================
@@ -257,14 +266,16 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
     }
   }
 
-  if (payload.currency !== undefined && quotation.currency !== undefined) {
-    if (!areStringsEqual(quotation.currency, payload.currency, true)) {
+  if (payload.currency !== undefined && (quotation.currency !== undefined || quotation.quotationType !== undefined)) {
+    const expectedCurrency = qCurrency.code;
+    const proposedCurrency = String(payload.currency || 'INR').trim().toUpperCase();
+    if (!areStringsEqual(expectedCurrency, proposedCurrency, true)) {
       changes.push({
         field: 'currency',
         label: 'Currency',
         category: CATEGORIES.CUSTOMER_ORDER,
-        quotationValue: quotation.currency || 'INR',
-        salesOrderValue: payload.currency || 'INR'
+        quotationValue: expectedCurrency,
+        salesOrderValue: proposedCurrency
       });
     }
   }
@@ -331,7 +342,7 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
           itemIndex: qIdx,
           itemDescription: qIt.description || `Item #${qIdx + 1}`,
           category: CATEGORIES.LINE_ITEMS,
-          quotationValue: `${qIt.description || `Item #${qIdx + 1}`} (Qty: ${qIt.quantity}, Rate: ₹${Number(qIt.unitPrice || 0).toLocaleString('en-IN')})`,
+          quotationValue: `${qIt.description || `Item #${qIdx + 1}`} (Qty: ${qIt.quantity}, Rate: ${qSymbol}${Number(qIt.unitPrice || 0).toLocaleString('en-IN')})`,
           salesOrderValue: '(Removed from Sales Order)'
         });
       }
@@ -346,7 +357,7 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         itemDescription: pIt.description || `New Item #${pIdx + 1}`,
         category: CATEGORIES.LINE_ITEMS,
         quotationValue: '(Not in Quotation)',
-        salesOrderValue: `${pIt.description || `New Item #${pIdx + 1}`} (Qty: ${pIt.quantity || 1}, Rate: ₹${Number(pIt.unitPrice || 0).toLocaleString('en-IN')})`
+        salesOrderValue: `${pIt.description || `New Item #${pIdx + 1}`} (Qty: ${pIt.quantity || 1}, Rate: ${soSymbol}${Number(pIt.unitPrice || 0).toLocaleString('en-IN')})`
       });
     });
 
@@ -424,8 +435,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
             itemIndex: pIdx,
             itemDescription: itemDesc,
             category: CATEGORIES.LINE_ITEMS,
-            quotationValue: `₹${Number(qIt.unitPrice || 0).toLocaleString('en-IN')}`,
-            salesOrderValue: `₹${Number(pIt.unitPrice || 0).toLocaleString('en-IN')}`
+            quotationValue: `${qSymbol}${Number(qIt.unitPrice || 0).toLocaleString('en-IN')}`,
+            salesOrderValue: `${soSymbol}${Number(pIt.unitPrice || 0).toLocaleString('en-IN')}`
           });
         }
       }
@@ -454,8 +465,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
             itemIndex: pIdx,
             itemDescription: itemDesc,
             category: CATEGORIES.LINE_ITEMS,
-            quotationValue: `₹${Number(qIt.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-            salesOrderValue: `₹${Number(pIt.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+            quotationValue: `${qSymbol}${Number(qIt.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+            salesOrderValue: `${soSymbol}${Number(pIt.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
           });
         }
       }
@@ -826,8 +837,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'pfAmount',
         label: 'P&F Charges',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.pfAmount || 0).toLocaleString('en-IN')}`,
-        salesOrderValue: `₹${Number(payload.pfAmount || 0).toLocaleString('en-IN')}`
+        quotationValue: `${qSymbol}${Number(quotation.pfAmount || 0).toLocaleString('en-IN')}`,
+        salesOrderValue: `${soSymbol}${Number(payload.pfAmount || 0).toLocaleString('en-IN')}`
       });
     }
   }
@@ -838,8 +849,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'freightAmount',
         label: 'Freight Charges',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.freightAmount || 0).toLocaleString('en-IN')}`,
-        salesOrderValue: `₹${Number(payload.freightAmount || 0).toLocaleString('en-IN')}`
+        quotationValue: `${qSymbol}${Number(quotation.freightAmount || 0).toLocaleString('en-IN')}`,
+        salesOrderValue: `${soSymbol}${Number(payload.freightAmount || 0).toLocaleString('en-IN')}`
       });
     }
   }
@@ -850,8 +861,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'discountAmount',
         label: 'Discount Amount',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.discountAmount || 0).toLocaleString('en-IN')}`,
-        salesOrderValue: `₹${Number(payload.discountAmount || 0).toLocaleString('en-IN')}`
+        quotationValue: `${qSymbol}${Number(quotation.discountAmount || 0).toLocaleString('en-IN')}`,
+        salesOrderValue: `${soSymbol}${Number(payload.discountAmount || 0).toLocaleString('en-IN')}`
       });
     }
   }
@@ -887,8 +898,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'taxableAmount',
         label: 'Taxable Amount',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-        salesOrderValue: `₹${Number(payload.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        quotationValue: `${qSymbol}${Number(quotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        salesOrderValue: `${soSymbol}${Number(payload.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       });
     }
   }
@@ -899,8 +910,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'taxAmount',
         label: 'Tax Amount',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-        salesOrderValue: `₹${Number(payload.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        quotationValue: `${qSymbol}${Number(quotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        salesOrderValue: `${soSymbol}${Number(payload.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       });
     }
   }
@@ -923,8 +934,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'grandTotal',
         label: 'Grand Total',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-        salesOrderValue: `₹${Number(payload.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        quotationValue: `${qSymbol}${Number(quotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        salesOrderValue: `${soSymbol}${Number(payload.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       });
     }
   }
@@ -935,8 +946,8 @@ export const compareQuotationWithSalesOrder = (quotation, quotationItems = [], p
         field: 'subtotal',
         label: 'Subtotal',
         category: CATEGORIES.COMMERCIAL_TAX,
-        quotationValue: `₹${Number(quotation.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
-        salesOrderValue: `₹${Number(payload.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+        quotationValue: `${qSymbol}${Number(quotation.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        salesOrderValue: `${soSymbol}${Number(payload.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
       });
     }
   }
