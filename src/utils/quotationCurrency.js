@@ -68,6 +68,19 @@ export const formatQuotationAmount = (
   })}`;
 };
 
+export const formatCurrencyAmount = (
+  amount,
+  currencyCodeOrSymbol = 'INR',
+  { minimumFractionDigits = 2, maximumFractionDigits = 2 } = {}
+) => {
+  const raw = String(currencyCodeOrSymbol || 'INR').trim().toUpperCase();
+  const symbol = raw === 'USD' || raw === '$' ? '$' : '₹';
+  return `${symbol}${Number(amount || 0).toLocaleString('en-IN', {
+    minimumFractionDigits,
+    maximumFractionDigits,
+  })}`;
+};
+
 /**
  * Extracts normalized transport mode display code from a quotation or snapshot.
  */

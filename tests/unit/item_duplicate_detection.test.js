@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,6 +184,7 @@ async function loadItemFormHarness({
     exports: formModule.exports,
     setTimeout: (fn) => { fn(); return 1; },
     clearTimeout,
+    FormData: globalThis.FormData,
     console,
     require: (id) => {
       if (id === "react") return { ...hooks.React, default: hooks.React };
@@ -191,9 +193,12 @@ async function loadItemFormHarness({
           useCreateItemMutation: () => [
             (payload) => ({
               unwrap: async () => {
-                createCalls.push(payload);
-                if (createItemImpl) return createItemImpl(payload);
-                return { success: true, specsSynced: true, item: { _id: "new-item-1", ...payload } };
+                const normalized = (payload && typeof payload.get === "function" && typeof payload.get("payload") === "string")
+                  ? JSON.parse(payload.get("payload"))
+                  : payload;
+                createCalls.push(normalized);
+                if (createItemImpl) return createItemImpl(normalized);
+                return { success: true, specsSynced: true, item: { _id: "new-item-1", ...normalized } };
               },
             }),
           ],
@@ -225,6 +230,18 @@ async function loadItemFormHarness({
           ],
           useUploadItemImageMutation: () => [async () => ({})],
           useRemoveItemImageMutation: () => [async () => ({})],
+          useUploadItemPCatMutation: () => [
+            () => ({
+              unwrap: async () => ({
+                success: true,
+                pCatUrl: "https://res.cloudinary.com/demo/raw/upload/netfil-erp/p-cat/raw-spec.pdf",
+                pCatPublicId: "netfil-erp/p-cat/raw-spec",
+                pCatFileName: "raw-spec.pdf",
+                pCatMimeType: "application/pdf",
+                pCatFileSize: 2048,
+              }),
+            }),
+          ],
         };
       }
       if (id === "../../features/masterData/masterDataApi") {
@@ -274,6 +291,12 @@ async function loadItemFormHarness({
         return () => hooks.React.createElement("div", { "data-drawing-selector": "true" });
       }
       if (id === "../../components/items/DuplicateItemConfirmModal") return dupModule.exports.default;
+      const subComp = tryResolveItemFormSubcomponent(id, {
+        React: hooks.React,
+        icons: lucideProxy,
+        uiStubs,
+      });
+      if (subComp) return subComp;
       if (id === "lucide-react") return lucideProxy;
       throw new Error(`Unexpected ItemFormModal import: ${id}`);
     },
@@ -350,6 +373,8 @@ describe("Item Catalog Duplicate Confirmation Flow - Frontend", () => {
     catSelStep2.props.onChange({ target: { name: "itemCategory", value: "cat-raw" } });
     const uomSelStep2 = collectNodes(tree, (n) => n.type === "select" && n.props.name === "inventoryUom")[0];
     uomSelStep2.props.onChange({ target: { name: "inventoryUom", value: "uom-kg" } });
+    const pCatInput1 = collectNodes(tree, (n) => n.type === "input" && n.props.name === "pCatFile")[0];
+    await pCatInput1.props.onChange({ target: { files: [{ name: "raw-spec.pdf", type: "application/pdf", size: 2048 }] } });
     tree = harness.render();
 
     // Advance to Step 3 -> Step 4
@@ -429,6 +454,9 @@ describe("Item Catalog Duplicate Confirmation Flow - Frontend", () => {
     tree = concurrentHarness.render();
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "itemCategory")[0].props.onChange({ target: { name: "itemCategory", value: "cat-raw" } });
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "inventoryUom")[0].props.onChange({ target: { name: "inventoryUom", value: "uom-kg" } });
+    await collectNodes(tree, (n) => n.type === "input" && n.props.name === "pCatFile")[0].props.onChange({
+      target: { files: [{ name: "raw-spec.pdf", type: "application/pdf", size: 2048 }] },
+    });
     tree = concurrentHarness.render();
     collectNodes(tree, (n) => n.type === "button" && collectText(n).includes("Next"))[0].props.onClick();
     tree = concurrentHarness.render();
@@ -597,6 +625,9 @@ describe("Item Catalog Duplicate Confirmation Flow - Frontend", () => {
     tree = versionHarness.render();
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "itemCategory")[0].props.onChange({ target: { name: "itemCategory", value: "cat-raw" } });
     collectNodes(tree, (n) => n.type === "select" && n.props.name === "inventoryUom")[0].props.onChange({ target: { name: "inventoryUom", value: "uom-kg" } });
+    await collectNodes(tree, (n) => n.type === "input" && n.props.name === "pCatFile")[0].props.onChange({
+      target: { files: [{ name: "raw-spec.pdf", type: "application/pdf", size: 2048 }] },
+    });
     tree = versionHarness.render();
     collectNodes(tree, (n) => n.type === "button" && collectText(n).includes("Next"))[0].props.onClick();
     tree = versionHarness.render();

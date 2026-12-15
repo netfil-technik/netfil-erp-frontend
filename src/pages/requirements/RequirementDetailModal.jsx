@@ -297,17 +297,22 @@ const RequirementDetailModal = ({
                 </div>
               )}
 
-              {requirement.linkedQuotation.salesOrder && (
-                <div style={{ gridColumn: 'span 2', marginTop: '6px', padding: '8px 12px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              {(Array.isArray(requirement.linkedSalesOrders) && requirement.linkedSalesOrders.length > 0
+                ? requirement.linkedSalesOrders
+                : requirement.linkedQuotation?.salesOrder
+                ? [requirement.linkedQuotation.salesOrder]
+                : []
+              ).map((so) => (
+                <div key={so._id || so.salesOrderNo} style={{ gridColumn: 'span 2', marginTop: '6px', padding: '8px 12px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <div>
                     <span style={{ fontSize: '11px', color: '#166534', fontWeight: 600, display: 'block' }}>RELATED SALES ORDER</span>
                     <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700, color: '#15803d' }}>
-                      {requirement.linkedQuotation.salesOrder.salesOrderNo}
+                      {so.salesOrderNo}
                     </span>
                   </div>
-                  <StatusBadge status={requirement.linkedQuotation.salesOrder.status === 'confirmed' ? 'active' : 'info'} label={requirement.linkedQuotation.salesOrder.status?.toUpperCase()} />
+                  <StatusBadge status={so.status === 'confirmed' ? 'active' : 'info'} label={so.status?.toUpperCase()} />
                 </div>
-              )}
+              ))}
             </div>
           </div>
         )}

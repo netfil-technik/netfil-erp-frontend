@@ -14,9 +14,21 @@ export const employeeTrackingApi = apiSlice.injectEndpoints({
       }),
       providesTags: [{ type: 'EmployeeTracking', id: 'SUMMARY' }],
     }),
+    getEmployeeSalesOrders: builder.query({
+      query: ({ employeeId, ...params }) => ({
+        url: `/employee-tracking/${employeeId}/sales-orders`,
+        method: 'get',
+        params,
+      }),
+      providesTags: (result, error, { employeeId }) => [
+        { type: 'EmployeeTracking', id: `SALES_ORDERS_${employeeId}` },
+      ],
+    }),
   }),
 });
 
 export const {
   useGetEmployeeTrackingSummaryQuery,
+  useGetEmployeeSalesOrdersQuery,
+  useLazyGetEmployeeSalesOrdersQuery,
 } = employeeTrackingApi;

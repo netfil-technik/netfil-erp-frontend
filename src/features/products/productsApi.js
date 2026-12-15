@@ -60,10 +60,10 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
     }),
     updateItem: builder.mutation({
-      query: ({ id, ...itemData }) => ({
+      query: ({ id, formData, data, ...itemData }) => ({
         url: `/items/${id}`,
         method: 'put',
-        data: itemData,
+        data: formData || data || itemData,
       }),
       invalidatesTags: (result, error, { id }) => [
         { type: 'Products', id },
@@ -115,6 +115,23 @@ export const productsApi = apiSlice.injectEndpoints({
         { type: 'Products', id: 'LIST' },
       ],
     }),
+    uploadItemPCat: builder.mutation({
+      query: ({ id, formData }) => ({
+        url: id ? `/items/${id}/pcat` : '/items/upload-pcat',
+        method: id ? 'patch' : 'post',
+        data: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }),
+      invalidatesTags: (result, error, { id }) =>
+        id
+          ? [
+              { type: 'Products', id },
+              { type: 'Products', id: 'LIST' },
+            ]
+          : [],
+    }),
     getItemSpecifications: builder.query({
       query: (itemId) => ({
         url: `/items/${itemId}/specifications`,
@@ -136,6 +153,31 @@ export const productsApi = apiSlice.injectEndpoints({
         method: 'get',
       }),
       providesTags: [{ type: 'RawMaterials', id: 'FORM_DATA' }],
+    }),
+    getMocs: builder.query({
+      query: (params = {}) => ({
+        url: '/mocs',
+        method: 'get',
+        params,
+      }),
+      providesTags: (result) =>
+        result?.mocs
+          ? [
+              ...result.mocs.map(({ _id }) => ({ type: 'Mocs', id: _id })),
+              { type: 'Mocs', id: 'LIST' },
+            ]
+          : [{ type: 'Mocs', id: 'LIST' }],
+    }),
+    createMoc: builder.mutation({
+      query: (mocData) => ({
+        url: '/mocs',
+        method: 'post',
+        data: mocData,
+      }),
+      invalidatesTags: [
+        { type: 'Mocs', id: 'LIST' },
+        { type: 'RawMaterials', id: 'FORM_DATA' },
+      ],
     }),
     getRawMaterialCategorySpecifications: builder.query({
       query: (categoryId) => ({
@@ -167,6 +209,16 @@ export const productsApi = apiSlice.injectEndpoints({
     uploadRawMaterialImage: builder.mutation({
       query: ({ formData }) => ({
         url: '/raw-materials/upload-image',
+        method: 'post',
+        data: formData,
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }),
+    }),
+    uploadRawMaterialPCat: builder.mutation({
+      query: ({ formData }) => ({
+        url: '/raw-materials/upload-pcat',
         method: 'post',
         data: formData,
         headers: {
@@ -292,10 +344,14 @@ export const {
   useGetItemSpecificationsQuery,
   useGetRawMaterialsQuery,
   useGetRawMaterialFormDataQuery,
+  useGetMocsQuery,
+  useCreateMocMutation,
   useGetRawMaterialCategorySpecificationsQuery,
   useCheckDuplicateRawMaterialMutation,
   useCreateRawMaterialMutation,
   useUploadRawMaterialImageMutation,
+  useUploadRawMaterialPCatMutation,
+  useUploadItemPCatMutation,
   useSubmitRawMaterialPriceMutation,
   useGetRawMaterialPriceSubmissionsQuery,
   useGetRawMaterialPriceHistoryQuery,

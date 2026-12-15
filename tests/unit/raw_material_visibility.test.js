@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 if (typeof globalThis.localStorage === "undefined") {
   const mem = new Map();
@@ -291,6 +292,12 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
         if (id === "../../components/drawing/DrawingSelector") return () => null;
         if (id === "../../components/items/DuplicateItemConfirmModal") return () => null;
         if (id === "./components/itemFormConstants") return constMod.exports;
+        const subComp = tryResolveItemFormSubcomponent(id, {
+          React: hooks.React,
+          icons,
+          uiStubs,
+        });
+        if (subComp) return subComp;
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected ItemFormModal import: ${id}`);
       },

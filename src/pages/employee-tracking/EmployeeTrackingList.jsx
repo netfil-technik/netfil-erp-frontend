@@ -1,15 +1,20 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
 import Button from '../../components/ui/Button';
+import { useAuth } from '../../context/AuthContext';
 import { useGetEmployeeTrackingSummaryQuery } from '../../features/employeeTracking/employeeTrackingApi';
+import { formatCurrencyAmount } from '../../utils/quotationCurrency';
+import EmployeeSalesOrdersModal from './EmployeeSalesOrdersModal';
 import {
   Activity,
   Users,
   FileText,
   Trophy,
   CheckCircle2,
+  IndianRupee,
+  Info,
   Search,
   RotateCcw,
   RefreshCw,
@@ -31,7 +36,11 @@ const formatLastActivity = (value) => {
 
 const EmployeeTrackingList = () => {
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const canViewRequirements = hasPermission('REQUIREMENT_VIEW');
+
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -39,9 +48,21 @@ const EmployeeTrackingList = () => {
   const [sortBy, setSortBy] = useState('lastActivity');
   const [sortOrder, setSortOrder] = useState('desc');
   const [page, setPage] = useState(1);
+  const [selectedSalesOrderEmployee, setSelectedSalesOrderEmployee] = useState(null);
+  const [cachedEmployeeOptions, setCachedEmployeeOptions] = useState([]);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === debouncedSearch) return undefined;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, debouncedSearch]);
 
   const queryParams = useMemo(() => ({
-    ...(search.trim() ? { search: search.trim() } : {}),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(employeeId ? { employeeId } : {}),
     ...(fromDate ? { fromDate } : {}),
     ...(toDate ? { toDate } : {}),
@@ -50,7 +71,8 @@ const EmployeeTrackingList = () => {
     sortOrder,
     page,
     limit: 20,
-  }), [search, employeeId, fromDate, toDate, status, sortBy, sortOrder, page]);
+    ...(cachedEmployeeOptions.length > 0 ? { includeOptions: 'false' } : {}),
+  }), [debouncedSearch, employeeId, fromDate, toDate, status, sortBy, sortOrder, page, cachedEmployeeOptions.length]);
 
   const {
     data,
@@ -60,22 +82,36 @@ const EmployeeTrackingList = () => {
     refetch,
   } = useGetEmployeeTrackingSummaryQuery(queryParams);
 
+  useEffect(() => {
+    if (Array.isArray(data?.employeeOptions) && data.employeeOptions.length > 0) {
+      setCachedEmployeeOptions(data.employeeOptions);
+    }
+  }, [data?.employeeOptions]);
+
   const employeeOptions = useMemo(() => {
-    const raw = data?.employeeOptions || [];
-    return Array.isArray(raw) ? raw : [];
-  }, [data]);
+    if (Array.isArray(data?.employeeOptions) && data.employeeOptions.length > 0) {
+      return data.employeeOptions;
+    }
+    return cachedEmployeeOptions;
+  }, [data?.employeeOptions, cachedEmployeeOptions]);
 
   const summary = data?.summary || {
     totalEmployees: 0,
     totalEnquiries: 0,
     totalWonEnquiries: 0,
     totalCompletedEnquiries: 0,
+    totalSalesOrderCount: 0,
+    totalSalesOrderCurrencyTotals: [],
   };
   const employees = data?.employees || [];
   const pagination = data?.pagination || { page: 1, limit: 20, total: 0, totalPages: 1 };
+  const dateBasisDescription =
+    data?.meta?.dateBasisDescription ||
+    'From Date and To Date filter Enquiry creation dates (IST). Sales Order totals sum unique valid Sales Orders linked to those matched enquiries.';
 
   const handleResetFilters = () => {
     setSearch('');
+    setDebouncedSearch('');
     setEmployeeId('');
     setFromDate('');
     setToDate('');
@@ -85,7 +121,8 @@ const EmployeeTrackingList = () => {
     setPage(1);
   };
 
-  const handleViewDetails = (row) => {
+  const handleViewEnquiries = (row) => {
+    if (!canViewRequirements) return;
     const params = new URLSearchParams();
     if (row?.employeeId) {
       params.set('employeeId', String(row.employeeId));
@@ -110,9 +147,15 @@ const EmployeeTrackingList = () => {
 
   const columns = [
     {
+      key: 'employeeName',
+      header: 'Employee Name',
+      minWidth: '175px',
+      render: (val) => <span className="font-semibold text-slate-900">{val || 'Not Available'}</span>,
+    },
+    {
       key: 'employeeCode',
       header: 'Employee Code',
-      minWidth: '130px',
+      minWidth: '125px',
       render: (val) => (
         <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
           {val || 'Not Available'}
@@ -120,23 +163,17 @@ const EmployeeTrackingList = () => {
       ),
     },
     {
-      key: 'employeeName',
-      header: 'Employee Name',
-      minWidth: '180px',
-      render: (val) => <span className="font-semibold text-slate-900">{val || 'Not Available'}</span>,
-    },
-    {
       key: 'totalEnquiries',
-      header: 'Total Enquiries Created',
+      header: 'Total Enquiries',
       align: 'right',
-      minWidth: '160px',
+      minWidth: '125px',
       render: (val) => <span className="font-semibold text-indigo-700">{val ?? 0}</span>,
     },
     {
       key: 'wonEnquiries',
       header: 'Won Enquiries',
       align: 'right',
-      minWidth: '130px',
+      minWidth: '120px',
       render: (val) => (
         <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200">
           {val ?? 0}
@@ -147,7 +184,7 @@ const EmployeeTrackingList = () => {
       key: 'completedEnquiries',
       header: 'Completed Enquiries',
       align: 'right',
-      minWidth: '155px',
+      minWidth: '145px',
       render: (val) => (
         <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200">
           {val ?? 0}
@@ -155,9 +192,38 @@ const EmployeeTrackingList = () => {
       ),
     },
     {
+      key: 'salesOrderCurrencyTotals',
+      header: 'Sales Order Amount',
+      align: 'right',
+      minWidth: '175px',
+      render: (totals, row) => {
+        const list = Array.isArray(totals) ? totals : [];
+        if (list.length === 0 || (row?.salesOrderCount || 0) === 0) {
+          return <span className="font-mono text-slate-400">₹0.00</span>;
+        }
+        return (
+          <button
+            type="button"
+            onClick={() => setSelectedSalesOrderEmployee(row)}
+            title="View linked Sales Orders"
+            className="inline-flex flex-col items-end gap-0.5 text-right bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+          >
+            {list.map((ct) => (
+              <span key={ct.currency} className="font-mono font-bold text-emerald-800 text-xs whitespace-nowrap">
+                {formatCurrencyAmount(ct.amount, ct.currency)}
+                <span className="ml-1 text-[10px] font-normal text-emerald-700">
+                  ({ct.orderCount})
+                </span>
+              </span>
+            ))}
+          </button>
+        );
+      },
+    },
+    {
       key: 'lastActivity',
       header: 'Last Activity',
-      minWidth: '170px',
+      minWidth: '160px',
       render: (val) => (
         <span className={val ? 'text-slate-700' : 'text-slate-400 italic'}>
           {formatLastActivity(val)}
@@ -166,21 +232,25 @@ const EmployeeTrackingList = () => {
     },
     {
       key: 'actions',
-      header: 'Action',
-      minWidth: '130px',
+      header: 'Actions',
+      minWidth: '145px',
       render: (_, row) => (
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() => handleViewDetails(row)}
+          disabled={!canViewRequirements}
+          title={canViewRequirements ? 'View enquiries created by this employee' : 'Requires REQUIREMENT_VIEW permission'}
+          onClick={() => handleViewEnquiries(row)}
         >
           <Eye size={14} />
-          <span>View Details</span>
+          <span>View Enquiries</span>
         </Button>
       ),
     },
   ];
+
+  const totalSalesOrderCurrencyList = summary.totalSalesOrderCurrencyTotals || [];
 
   const summaryCards = [
     {
@@ -207,6 +277,12 @@ const EmployeeTrackingList = () => {
       icon: CheckCircle2,
       accent: 'text-emerald-700 bg-emerald-50 border-emerald-200',
     },
+    {
+      label: 'Total Sales Order Amount',
+      currencyTotals: totalSalesOrderCurrencyList,
+      icon: IndianRupee,
+      accent: 'text-teal-700 bg-teal-50 border-teal-200',
+    },
   ];
 
   return (
@@ -223,7 +299,7 @@ const EmployeeTrackingList = () => {
       />
 
       {/* Dashboard Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {summaryCards.map((card) => {
           const CardIcon = card.icon;
           return (
@@ -231,13 +307,27 @@ const EmployeeTrackingList = () => {
               key={card.label}
               className="bg-white border border-slate-200 rounded-lg p-4 shadow-2xs flex items-center justify-between gap-3"
             >
-              <div>
+              <div className="min-w-0">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {card.label}
                 </div>
-                <div className="text-2xl font-bold text-slate-900 mt-1">
-                  {Number(card.value).toLocaleString('en-IN')}
-                </div>
+                {Array.isArray(card.currencyTotals) ? (
+                  <div className="mt-1 space-y-0.5">
+                    {card.currencyTotals.length > 0 ? (
+                      card.currencyTotals.map((ct) => (
+                        <div key={ct.currency} className="text-base font-mono font-bold text-slate-900 leading-tight">
+                          {formatCurrencyAmount(ct.amount, ct.currency)}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xl font-mono font-bold text-slate-900">₹0.00</div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-2xl font-bold text-slate-900 mt-1">
+                    {Number(card.value).toLocaleString('en-IN')}
+                  </div>
+                )}
               </div>
               <div className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${card.accent}`}>
                 <CardIcon size={19} />
@@ -268,7 +358,6 @@ const EmployeeTrackingList = () => {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search EMP code or name..."
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -369,6 +458,7 @@ const EmployeeTrackingList = () => {
               className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md"
             >
               <option value="lastActivity">Last Activity Date</option>
+              <option value="salesOrderAmount">Sales Order Amount</option>
               <option value="totalEnquiries">Total Enquiries</option>
               <option value="wonEnquiries">Won Enquiries</option>
               <option value="completedEnquiries">Completed Enquiries</option>
@@ -395,6 +485,11 @@ const EmployeeTrackingList = () => {
           </Button>
         </div>
 
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-3 py-1.5">
+          <Info size={13} className="text-blue-600 shrink-0" />
+          <span>{dateBasisDescription}</span>
+        </div>
+
         {/* Main Table */}
         <DataTable
           columns={columns}
@@ -415,6 +510,15 @@ const EmployeeTrackingList = () => {
           }}
         />
       </div>
+
+      <EmployeeSalesOrdersModal
+        isOpen={Boolean(selectedSalesOrderEmployee)}
+        employee={selectedSalesOrderEmployee}
+        fromDate={fromDate}
+        toDate={toDate}
+        status={status}
+        onClose={() => setSelectedSalesOrderEmployee(null)}
+      />
     </div>
   );
 };

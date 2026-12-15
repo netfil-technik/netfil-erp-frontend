@@ -46,7 +46,7 @@ import {
 } from 'lucide-react';
 
 const ItemList = () => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user = null, isAdmin = false } = useAuth();
 
   const canCreate = hasPermission('ITEM_CREATE');
   const canEdit = hasPermission('ITEM_EDIT');
@@ -817,6 +817,8 @@ const ItemList = () => {
       <ItemFormModal
         item={editingItem}
         initialProductType={selectedProductType}
+        currentUser={user}
+        isAdminUser={isAdmin}
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSuccess={fetchItemData}

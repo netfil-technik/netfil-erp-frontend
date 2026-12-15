@@ -19,7 +19,7 @@ import {
   formatRawMaterialAmount,
   resolveCatalogPriceDisplay,
 } from '../../utils/rawMaterialPriceHelper';
-import { Package, Plus, RefreshCw, Search, X, IndianRupee, History } from 'lucide-react';
+import { Package, Plus, RefreshCw, Search, X, IndianRupee, History, FileText } from 'lucide-react';
 
 const RawMaterialList = () => {
   const { hasPermission } = useAuth();
@@ -174,12 +174,56 @@ const RawMaterialList = () => {
       ),
     },
     {
+      key: 'itemPerPurchaseUnit',
+      header: 'Items / Pur. Unit',
+      width: '125px',
+      align: 'right',
+      render: (val) => (
+        <span className="font-mono text-xs font-semibold text-slate-800">
+          {val !== undefined && val !== null && Number(val) > 0 ? val : 1}
+        </span>
+      ),
+    },
+    {
       key: 'hsnCode',
       header: 'HSN Code',
       width: '110px',
       render: (val) => (
         <span className="font-mono text-xs text-slate-600">{val || '—'}</span>
       ),
+    },
+    {
+      key: 'moc',
+      header: 'MOC',
+      minWidth: '120px',
+      render: (val, row) => {
+        const displayMoc = row?.mocMaster?.mocName || val;
+        return (
+          <span className="text-xs font-medium text-slate-700">
+            {displayMoc || '—'}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'pCatUrl',
+      header: 'P-Cat (PDF)',
+      minWidth: '130px',
+      render: (val, row) =>
+        val ? (
+          <a
+            href={val}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline bg-blue-50 px-2 py-0.5 rounded border border-blue-200"
+            title={row?.pCatFileName || 'View P-Cat PDF'}
+          >
+            <FileText size={12} />
+            <span className="truncate max-w-[110px]">{row?.pCatFileName || 'View PDF'}</span>
+          </a>
+        ) : (
+          <span className="text-xs text-slate-400 italic">—</span>
+        ),
     },
     {
       key: 'purchasePrice',
@@ -392,6 +436,7 @@ const RawMaterialList = () => {
         onSuccess={handleCreated}
         initialProductType="RAW_ITEM"
         rawMaterialOnly={true}
+        canManageMoc={canCreateRawMaterial}
       />
 
       {/* Submit / Revise Purchase Price Modal */}

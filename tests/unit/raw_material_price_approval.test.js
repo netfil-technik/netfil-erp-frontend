@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 import {
   RAW_MATERIAL_CURRENCY_OPTIONS,
@@ -208,6 +209,18 @@ describe("Raw Material Price Approval & Item Catalog Integration - Frontend", ()
         };
       }
       if (id === "../../features/stores/storesApi") return { useGetBinsQuery: () => ({ data: null, isLoading: false }) };
+      const subComp = tryResolveItemFormSubcomponent(id, {
+        React: hooks.React,
+        icons,
+        uiStubs: {
+          Button: ({ children, ...p }) => hooks.React.createElement("button", p, children),
+          FormField: ({ label, children }) => hooks.React.createElement("div", null, hooks.React.createElement("label", null, label), children),
+          Input: (p) => hooks.React.createElement("input", p),
+          Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
+        },
+        priceHelper: helperMod.exports,
+      });
+      if (subComp) return subComp;
       throw new Error(`Unexpected module: ${id}`);
     };
 

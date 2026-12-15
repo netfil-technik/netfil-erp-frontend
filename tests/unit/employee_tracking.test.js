@@ -307,39 +307,89 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     };
 
     const listMod = { exports: {} };
+    let openedSalesOrderModalProps = null;
+    const formatCurrencyAmountStub = (amount, currency = "INR") => {
+      const sym = String(currency).toUpperCase() === "USD" || currency === "$" ? "$" : "₹";
+      return `${sym}${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const capturedSummaryParams = [];
+    let pendingTimeouts = [];
+    let nextTimerId = 1;
+
     vm.runInNewContext(cList.code, {
       module: listMod,
       exports: listMod.exports,
       URLSearchParams,
+      setTimeout: (fn, ms) => {
+        const id = nextTimerId++;
+        pendingTimeouts.push({ id, fn, ms, cleared: false });
+        return id;
+      },
+      clearTimeout: (id) => {
+        pendingTimeouts = pendingTimeouts.map((t) => (t.id === id ? { ...t, cleared: true } : t));
+      },
       require: (id) => {
         if (id === "react") return { ...hooks.React, default: hooks.React };
         if (id === "react-router-dom") return { useNavigate: () => (url) => navigatedUrls.push(url) };
+        if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
+        if (id === "../../utils/quotationCurrency") return { formatCurrencyAmount: formatCurrencyAmountStub };
+        if (id === "./EmployeeSalesOrdersModal") {
+          return (props) => {
+            if (props.isOpen) openedSalesOrderModalProps = props;
+            return props.isOpen
+              ? hooks.React.createElement("div", { "data-so-modal": props.employee?.employeeId }, props.employee?.employeeName)
+              : null;
+          };
+        }
         if (id === "../../components/ui/PageHeader") return uiStubs.PageHeader;
         if (id === "../../components/ui/DataTable") return uiStubs.DataTable;
         if (id === "../../components/ui/Button") return uiStubs.Button;
         if (id === "../../features/employeeTracking/employeeTrackingApi") {
           return {
-            useGetEmployeeTrackingSummaryQuery: () => ({
-              isLoading: false,
-              isFetching: false,
-              refetch: () => {},
-              data: {
-                summary: { totalEmployees: 2, totalEnquiries: 5, totalWonEnquiries: 2, totalCompletedEnquiries: 1 },
-                employeeOptions: [{ _id: "e1", employeeCode: "EMP001", fullName: "Alice Sharma" }],
-                employees: [
-                  {
-                    employeeId: "e1",
-                    employeeCode: "EMP001",
-                    employeeName: "Alice Sharma",
-                    totalEnquiries: 4,
-                    wonEnquiries: 2,
-                    completedEnquiries: 1,
-                    lastActivity: "2026-12-10T11:00:00Z",
+            useGetEmployeeTrackingSummaryQuery: (params) => {
+              capturedSummaryParams.push(params);
+              return {
+                isLoading: false,
+                isFetching: false,
+                refetch: () => {},
+                data: {
+                  summary: {
+                    totalEmployees: 2,
+                    totalEnquiries: 5,
+                    totalWonEnquiries: 2,
+                    totalCompletedEnquiries: 1,
+                    totalSalesOrderCount: 3,
+                    totalSalesOrderCurrencyTotals: [
+                      { currency: "INR", symbol: "₹", amount: 175000, orderCount: 2 },
+                      { currency: "USD", symbol: "$", amount: 2500, orderCount: 1 },
+                    ],
                   },
-                ],
-                pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
-              },
-            }),
+                  employeeOptions: [{ _id: "e1", employeeCode: "EMP001", fullName: "Alice Sharma" }],
+                  employees: [
+                    {
+                      employeeId: "e1",
+                      employeeCode: "EMP001",
+                      employeeName: "Alice Sharma",
+                      totalEnquiries: 4,
+                      wonEnquiries: 2,
+                      completedEnquiries: 1,
+                      salesOrderCount: 2,
+                      salesOrderCurrencyTotals: [
+                        { currency: "INR", symbol: "₹", amount: 125000, orderCount: 1 },
+                        { currency: "USD", symbol: "$", amount: 2500, orderCount: 1 },
+                      ],
+                      lastActivity: "2026-12-10T11:00:00Z",
+                    },
+                  ],
+                  pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+                  meta: {
+                    dateBasis: "ENQUIRY_CREATED_DATE",
+                    dateBasisDescription: "From Date and To Date filter Enquiry creation dates (IST).",
+                  },
+                },
+              };
+            },
           };
         }
         if (id === "lucide-react") return icons;
@@ -356,15 +406,27 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     assert.ok(listText.includes("Total Enquiries Created"));
     assert.ok(listText.includes("Total Won Enquiries"));
     assert.ok(listText.includes("Total Completed Enquiries"));
+    assert.ok(listText.includes("Total Sales Order Amount"));
+    assert.ok(listText.includes("₹1,25,000.00"));
+    assert.ok(listText.includes("$2,500.00"));
     assert.equal(listText.includes("Total Requirements Created"), false);
     assert.equal(listText.includes("Total Activities"), false);
 
     assert.deepEqual(
       [...capturedColumns.map((c) => c.header)],
-      ["Employee Code", "Employee Name", "Total Enquiries Created", "Won Enquiries", "Completed Enquiries", "Last Activity", "Action"]
+      [
+        "Employee Name",
+        "Employee Code",
+        "Total Enquiries",
+        "Won Enquiries",
+        "Completed Enquiries",
+        "Sales Order Amount",
+        "Last Activity",
+        "Actions",
+      ]
     );
 
-    // Select status="won" and date filters, then click View Details -> navigates to /requirements with filters
+    // Select status="won" and date filters, click Sales Order Amount -> opens EmployeeSalesOrdersModal
     const statusSelect = collectNodes(tree, (n) => n.type === "select" && n.props.name === "trackingStatus")[0];
     assert.ok(statusSelect);
     statusSelect.props.onChange({ target: { value: "won" } });
@@ -373,15 +435,148 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
 
     hooks.reset();
     tree = EmployeeTrackingList({});
-    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("View Details"))[0].props.onClick();
+    const soAmountBtn = collectNodes(tree, (n) => n.type === "button" && n.props?.title === "View linked Sales Orders")[0];
+    assert.ok(soAmountBtn);
+    soAmountBtn.props.onClick();
+    hooks.reset();
+    tree = EmployeeTrackingList({});
+    assert.ok(collectNodes(tree, (n) => n.props?.["data-so-modal"] === "e1")[0]);
+    assert.equal(openedSalesOrderModalProps.fromDate, "2026-12-01");
+    assert.equal(openedSalesOrderModalProps.status, "won");
+
+    // Click View Enquiries -> navigates to /requirements with filters
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("View Enquiries"))[0].props.onClick();
     assert.equal(navigatedUrls.length, 1);
     assert.equal(
       navigatedUrls[0],
       "/requirements?employeeId=e1&employeeCode=EMP001&employeeName=Alice+Sharma&status=won&fromDate=2026-12-01"
     );
+
+    // Debounced search (300ms): rapid keystrokes cancel intermediate timers and only send search after timer fires
+    const searchInput = collectNodes(tree, (n) => n.type === "input" && n.props?.name === "trackingSearch")[0];
+    assert.ok(searchInput);
+    searchInput.props.onChange({ target: { value: "Al" } });
+    hooks.reset();
+    tree = EmployeeTrackingList({});
+    searchInput.props.onChange({ target: { value: "Alice" } });
+    hooks.reset();
+    tree = EmployeeTrackingList({});
+    assert.equal(capturedSummaryParams[capturedSummaryParams.length - 1].search, undefined);
+    assert.equal(pendingTimeouts[0].cleared, true);
+    assert.equal(pendingTimeouts[1].ms, 300);
+    pendingTimeouts[1].fn();
+    hooks.reset();
+    tree = EmployeeTrackingList({});
+    assert.equal(capturedSummaryParams[capturedSummaryParams.length - 1].search, "Alice");
+    assert.equal(capturedSummaryParams[capturedSummaryParams.length - 1].includeOptions, "false");
   });
 
-  test("RequirementList consumes Employee Tracking URL params, shows Employee & Created Date columns, and opens RequirementDetailModal", async () => {
+  test("EmployeeSalesOrdersModal enforces read-only SalesOrderDetailModal & SALES_ORDER_VIEW gating", async () => {
+    const soModalSrc = fs.readFileSync(
+      path.join(FRONTEND_ROOT, "src/pages/employee-tracking/EmployeeSalesOrdersModal.jsx"),
+      "utf8"
+    );
+    const cModal = await transform(soModalSrc, {
+      loader: "jsx",
+      format: "cjs",
+      jsx: "transform",
+      jsxFactory: "React.createElement",
+      jsxFragment: "React.Fragment",
+    });
+
+    const renderWithPerm = (allowSalesOrderView) => {
+      const hooks = createHooks();
+      const icons = new Proxy({}, { get: (_t, p) => (props) => hooks.React.createElement("svg", { "data-icon": p, ...props }) });
+      let detailProps = null;
+      const modalMod = { exports: {} };
+
+      vm.runInNewContext(cModal.code, {
+        module: modalMod,
+        exports: modalMod.exports,
+        require: (id) => {
+          if (id === "react") return { ...hooks.React, default: hooks.React };
+          if (id === "../../components/ui/Modal") return ({ isOpen, title, children }) => (isOpen ? hooks.React.createElement("div", {}, title, children) : null);
+          if (id === "../../components/ui/Button") return ({ children, onClick, ...p }) => hooks.React.createElement("button", { onClick, ...p }, children);
+          if (id === "../../components/ui/StatusBadge") return ({ label, status }) => hooks.React.createElement("span", {}, label || status);
+          if (id === "../../components/ui/Alert") return ({ message }) => hooks.React.createElement("div", {}, message);
+          if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: (code) => code === "SALES_ORDER_VIEW" ? allowSalesOrderView : true }) };
+          if (id === "../../utils/quotationCurrency") {
+            return {
+              formatCurrencyAmount: (amount, currency = "INR") => {
+                const sym = String(currency).toUpperCase() === "USD" || currency === "$" ? "$" : "₹";
+                return `${sym}${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              },
+            };
+          }
+          if (id === "../../features/employeeTracking/employeeTrackingApi") {
+            return {
+              useGetEmployeeSalesOrdersQuery: () => ({
+                isLoading: false,
+                isFetching: false,
+                error: null,
+                refetch: () => {},
+                data: {
+                  count: 1,
+                  currencyTotals: [{ currency: "INR", symbol: "₹", amount: 125000, orderCount: 1 }],
+                  salesOrders: [
+                    {
+                      _id: "so-1",
+                      salesOrderNo: "SO-001",
+                      salesOrderDate: "2026-12-10T00:00:00Z",
+                      customerName: "CleanRoom Pharma",
+                      status: "confirmed",
+                      grandTotal: 125000,
+                      currency: "INR",
+                      requirementNo: "REQ-000102",
+                    },
+                  ],
+                  meta: { dateBasis: "ENQUIRY_CREATED_DATE", dateBasisDescription: "Enquiry creation date window." },
+                },
+              }),
+            };
+          }
+          if (id === "../sales-orders/SalesOrderDetailModal") {
+            return (props) => {
+              if (props.isOpen) detailProps = props;
+              return props.isOpen ? hooks.React.createElement("div", { "data-readonly-so": String(Boolean(props.readOnly)) }, props.salesOrderId) : null;
+            };
+          }
+          if (id === "lucide-react") return icons;
+          throw new Error(`Unexpected EmployeeSalesOrdersModal import: ${id}`);
+        },
+      });
+
+      const Comp = modalMod.exports.default;
+      const props = {
+        isOpen: true,
+        employee: { employeeId: "e1", employeeName: "Alice Sharma", employeeCode: "EMP001" },
+        onClose: () => {},
+      };
+      hooks.reset();
+      const initialTree = Comp(props);
+      return { hooks, Comp, props, initialTree, getDetailProps: () => detailProps };
+    };
+
+    // Without SALES_ORDER_VIEW: notice visible and SO detail click unavailable
+    const noPerm = renderWithPerm(false);
+    const noPermText = textContent(noPerm.initialTree);
+    assert.ok(noPermText.includes("SO-001"));
+    assert.ok(noPermText.includes("SALES_ORDER_VIEW"));
+    assert.equal(collectNodes(noPerm.initialTree, (n) => n.type === "button" && textContent(n).includes("SO-001")).length, 0);
+
+    // With SALES_ORDER_VIEW: clicking SO opens SalesOrderDetailModal in readOnly={true} mode
+    const withPerm = renderWithPerm(true);
+    const openBtn = collectNodes(withPerm.initialTree, (n) => n.type === "button" && textContent(n).includes("SO-001"))[0];
+    assert.ok(openBtn);
+    openBtn.props.onClick();
+    withPerm.hooks.reset();
+    const afterTree = withPerm.Comp(withPerm.props);
+    assert.equal(withPerm.getDetailProps().salesOrderId, "so-1");
+    assert.equal(withPerm.getDetailProps().readOnly, true);
+    assert.ok(collectNodes(afterTree, (n) => n.props?.["data-readonly-so"] === "true")[0]);
+  });
+
+  test("RequirementList consumes Employee Tracking URL params, shows Sales Order number & status without monetary amounts, and opens RequirementDetailModal / read-only SalesOrderDetailModal", async () => {
     const reqListSrc = fs.readFileSync(path.join(FRONTEND_ROOT, "src/pages/requirements/RequirementList.jsx"), "utf8");
     const cReqList = await transform(reqListSrc, {
       loader: "jsx",
@@ -420,10 +615,13 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     };
 
     const reqListMod = { exports: {} };
+    let eagerClientsFetched = false;
     vm.runInNewContext(cReqList.code, {
       module: reqListMod,
       exports: reqListMod.exports,
       URLSearchParams,
+      setTimeout,
+      clearTimeout,
       require: (id) => {
         if (id === "react") return { ...hooks.React, default: hooks.React };
         if (id === "react-router-dom") {
@@ -454,6 +652,9 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
                       employeeCode: "EMP001",
                       employeeName: "Alice Sharma",
                       client: { _id: "c1", companyName: "CleanRoom Pharma" },
+                      linkedQuotation: { _id: "q1", quotationNo: "QT-001", status: "converted", salesOrder: { _id: "so1", salesOrderNo: "SO-001" } },
+                      linkedSalesOrders: [{ _id: "so1", salesOrderNo: "SO-001", grandTotal: 125000, currency: "INR", status: "confirmed" }],
+                      salesOrderCurrencyTotals: [{ currency: "INR", symbol: "₹", amount: 125000, orderCount: 1 }],
                     },
                     {
                       _id: "r2",
@@ -474,7 +675,18 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
             },
           };
         }
-        if (id === "../../features/masterData/masterDataApi") return { useGetClientsQuery: () => ({ data: { clients: [] }, isLoading: false }) };
+        if (id === "../../features/masterData/masterDataApi") {
+          return {
+            useGetClientsQuery: () => {
+              eagerClientsFetched = true;
+              return { data: { clients: [] }, isLoading: false };
+            },
+            useLazyGetClientsQuery: () => [
+              () => ({ unwrap: async () => ({ clients: [{ _id: "c1", companyName: "CleanRoom Pharma", clientCode: "CP-01" }] }) }),
+              { isFetching: false },
+            ],
+          };
+        }
         if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
         if (id === "../../components/ui/PageHeader") return uiStubs.PageHeader;
         if (id === "../../components/ui/DataTable") return uiStubs.DataTable;
@@ -487,6 +699,12 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
         if (id === "../quotations/QuotationFormModal") return () => null;
         if (id === "../quotations/QuotationDetailModal") return () => null;
         if (id === "../quotations/QuotationAmendmentModal") return () => null;
+        if (id === "../sales-orders/SalesOrderDetailModal") {
+          return ({ isOpen, salesOrderId, readOnly }) =>
+            isOpen
+              ? hooks.React.createElement("div", { "data-req-so-detail": salesOrderId, "data-readonly": String(Boolean(readOnly)) }, salesOrderId)
+              : null;
+        }
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected RequirementList import: ${id}`);
       },
@@ -496,19 +714,34 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     hooks.reset();
     let tree = RequirementList({});
 
+    assert.equal(eagerClientsFetched, false);
     assert.deepEqual(
       JSON.parse(JSON.stringify(capturedQueryArgs)),
-      { employeeId: "e1", fromDate: "2026-12-01", status: "won" }
+      { page: 1, limit: 25, employeeId: "e1", fromDate: "2026-12-01", status: "won" }
     );
     assert.ok(capturedColumns.some((c) => c.key === "employee" && c.header === "Employee"));
     assert.ok(capturedColumns.some((c) => c.key === "createdAt" && c.header === "Created Date"));
+    assert.ok(capturedColumns.some((c) => c.key === "linkedSalesOrders" && c.header === "Sales Order"));
+    assert.equal(capturedColumns.some((c) => c.header === "Sales Order & Amount"), false);
 
     const pageText = textContent(tree);
     assert.ok(pageText.includes("Employee Tracking Filter:"));
     assert.ok(pageText.includes("EMP001 — Alice Sharma"));
     assert.ok(pageText.includes("REQ-000102"));
+    assert.ok(pageText.includes("SO-001"));
+    assert.ok(pageText.includes("CONFIRMED"));
+    assert.equal(pageText.includes("₹"), false);
+    assert.equal(pageText.includes("125000"), false);
+    assert.equal(pageText.includes("1,25,000"), false);
     // Mutually exclusive: r2 has isCompleted: true so status="won" must exclude it
     assert.equal(pageText.includes("REQ-000103"), false);
+
+    // Click SO number opens SalesOrderDetailModal in readOnly mode
+    collectNodes(tree, (n) => n.type === "button" && n.props?.title === "View Sales Order Details (Read-only)")[0].props.onClick();
+    hooks.reset();
+    tree = RequirementList({});
+    const soModal = collectNodes(tree, (n) => n.props?.["data-req-so-detail"] === "so1" && n.props?.["data-readonly"] === "true")[0];
+    assert.ok(soModal);
 
     // Click View opens existing RequirementDetailModal
     collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("View"))[0].props.onClick();
@@ -516,5 +749,73 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
     tree = RequirementList({});
     const detailModal = collectNodes(tree, (n) => n.props?.["data-req-detail-modal"] === "REQ-000102")[0];
     assert.ok(detailModal);
+  });
+
+  test("RequirementDetailModal retains Related Sales Order number & status without displaying monetary amount", async () => {
+    const detailSrc = fs.readFileSync(
+      path.join(FRONTEND_ROOT, "src/pages/requirements/RequirementDetailModal.jsx"),
+      "utf8"
+    );
+    const cDetail = await transform(detailSrc, {
+      loader: "jsx",
+      format: "cjs",
+      jsx: "transform",
+      jsxFactory: "React.createElement",
+      jsxFragment: "React.Fragment",
+    });
+
+    const hooks = createHooks();
+    const icons = new Proxy({}, { get: (_t, p) => (props) => hooks.React.createElement("svg", { "data-icon": p, ...props }) });
+    const detailMod = { exports: {} };
+
+    vm.runInNewContext(cDetail.code, {
+      module: detailMod,
+      exports: detailMod.exports,
+      require: (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../components/ui/Modal") return ({ isOpen, title, children }) => (isOpen ? hooks.React.createElement("div", {}, title, children) : null);
+        if (id === "../../components/ui/Button") return ({ children, onClick, ...p }) => hooks.React.createElement("button", { onClick, ...p }, children);
+        if (id === "../../components/ui/StatusBadge") return ({ label, status }) => hooks.React.createElement("span", {}, label || status);
+        if (id === "./components/requirementFormConstants") return { resolveItemTechnicalSpecs: () => [] };
+        if (id === "lucide-react") return icons;
+        throw new Error(`Unexpected RequirementDetailModal import: ${id}`);
+      },
+    });
+
+    const RequirementDetailModal = detailMod.exports.default;
+    hooks.reset();
+    const tree = RequirementDetailModal({
+      isOpen: true,
+      onClose: () => {},
+      requirement: {
+        _id: "r1",
+        requirementNo: "REQ-000102",
+        requirementDate: "2026-12-10T00:00:00Z",
+        status: "won",
+        type: "product",
+        client: { companyName: "CleanRoom Pharma", clientCode: "CP-01" },
+        linkedQuotation: {
+          _id: "q1",
+          quotationNo: "QT-001",
+          revisionLabel: "Rev 00",
+          status: "converted",
+          quotationDate: "2026-12-10T00:00:00Z",
+          currency: "INR",
+          salesOrder: { _id: "so1", salesOrderNo: "SO-001", status: "confirmed", grandTotal: 125000, currency: "INR" },
+        },
+        linkedSalesOrders: [
+          { _id: "so1", salesOrderNo: "SO-001", status: "confirmed", grandTotal: 125000, currency: "INR" },
+        ],
+        items: [],
+      },
+    });
+
+    const modalText = textContent(tree);
+    assert.ok(modalText.includes("RELATED SALES ORDER"));
+    assert.ok(modalText.includes("SO-001"));
+    assert.ok(modalText.includes("CONFIRMED"));
+    assert.equal(modalText.includes("₹"), false);
+    assert.equal(modalText.includes("125000"), false);
+    assert.equal(modalText.includes("1,25,000"), false);
   });
 });

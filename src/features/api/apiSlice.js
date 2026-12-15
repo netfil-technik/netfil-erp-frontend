@@ -19,6 +19,7 @@ export const apiSlice = createApi({
     'Products',
     'RawMaterials',
     'RawMaterialPriceSubmissions',
+    'Mocs',
     'ItemGroups',
     'ItemCategories',
     'Specifications',
