@@ -10,6 +10,15 @@ export const getPurchaseOrderById = async (id) => {
   return response.data;
 };
 
+export const downloadPurchaseOrderPdf = async (id) => {
+  const response = await api.get(`/purchase-orders/${id}/pdf`, {
+    responseType: 'blob',
+  });
+  const blob = new Blob([response.data], { type: 'application/pdf' });
+  const url = window.URL.createObjectURL(blob);
+  window.open(url, '_blank');
+};
+
 export const createPurchaseOrder = async (data) => {
   const response = await api.post('/purchase-orders', data);
   return response.data;

@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   useGetSupplierByIdQuery,
   useCreateSupplierMutation,
   useUpdateSupplierMutation
 } from '../../features/suppliers/suppliersApi';
+import { useLazyGetItemsQuery } from '../../features/products/productsApi';
 import PageHeader from '../../components/ui/PageHeader';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
-import { FormField, Input, Select, Textarea } from '../../components/ui/FormField';
+import { FormField, Input, Select, Textarea, AsyncMultiSelect } from '../../components/ui/FormField';
 import {
   ArrowLeft,
   Save,
@@ -17,8 +18,33 @@ import {
   CreditCard,
   Building,
   FileText,
-  Truck
+  Truck,
+  Package
 } from 'lucide-react';
+
+const toRawMaterialOption = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  const idVal = String(item._id || item.value || '');
+  if (!idVal) return null;
+  const code = item.itemCode || '';
+  const name = item.itemName || '';
+  const isInactive = item.status === 'inactive';
+  const uom = item.inventoryUom?.uomCode || '';
+  const category = item.itemCategory?.categoryName || '';
+  const metaParts = [];
+  if (code) metaParts.push(code);
+  if (category) metaParts.push(category);
+  if (uom) metaParts.push(`UOM: ${uom}`);
+
+  return {
+    value: idVal,
+    label: code && name ? `${code} — ${name}` : (name || code || idVal),
+    chipLabel: code && name ? `${code} — ${name}` : (name || code || idVal),
+    secondaryLabel: metaParts.join(' • '),
+    isInactive,
+    productType: item.productType || 'RAW_ITEM',
+  };
+};
 
 const SupplierForm = () => {
   const navigate = useNavigate();
@@ -28,6 +54,7 @@ const SupplierForm = () => {
   const { data: supplierData, isLoading: initialLoading } = useGetSupplierByIdQuery(id, { skip: !id });
   const [createSupplierMutation] = useCreateSupplierMutation();
   const [updateSupplierMutation] = useUpdateSupplierMutation();
+  const [triggerGetItems] = useLazyGetItemsQuery();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -55,6 +82,7 @@ const SupplierForm = () => {
   const [ifsc, setIfsc] = useState('');
   const [status, setStatus] = useState('active');
   const [remarks, setRemarks] = useState('');
+  const [selectedRawMaterials, setSelectedRawMaterials] = useState([]);
 
   useEffect(() => {
     if (supplierData?.supplier) {
@@ -80,8 +108,39 @@ const SupplierForm = () => {
       setIfsc(s.ifsc || '');
       setStatus(s.status || 'active');
       setRemarks(s.remarks || '');
+      const mapped = Array.isArray(s.rawMaterials)
+        ? s.rawMaterials.map(toRawMaterialOption).filter(Boolean)
+        : [];
+      setSelectedRawMaterials(mapped);
     }
   }, [supplierData]);
+
+  const loadRawMaterialOptions = useCallback(async (inputValue) => {
+    const trimmed = String(inputValue || '').trim();
+    const res = await triggerGetItems({
+      productType: 'RAW_ITEM',
+      status: 'active',
+      limit: 25,
+      ...(trimmed ? { search: trimmed } : {}),
+    }).unwrap();
+    const items = res?.items || [];
+    return items
+      .filter((item) => item.productType === 'RAW_ITEM' && item.status !== 'inactive')
+      .map(toRawMaterialOption)
+      .filter(Boolean);
+  }, [triggerGetItems]);
+
+  const handleRawMaterialsChange = (nextOptions) => {
+    const seen = new Set();
+    const deduped = [];
+    for (const opt of nextOptions || []) {
+      if (opt?.value && !seen.has(opt.value)) {
+        seen.add(opt.value);
+        deduped.push(opt);
+      }
+    }
+    setSelectedRawMaterials(deduped);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -119,7 +178,8 @@ const SupplierForm = () => {
       accountNumber: accountNumber.trim(),
       ifsc: ifsc.trim().toUpperCase(),
       status,
-      remarks: remarks.trim()
+      remarks: remarks.trim(),
+      rawMaterials: selectedRawMaterials.map((opt) => opt.value),
     };
 
     setLoading(true);
@@ -399,6 +459,38 @@ const SupplierForm = () => {
               />
             </FormField>
           </div>
+        </div>
+
+        {/* SECTION 4: ASSOCIATED RAW MATERIALS */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+              <Package size={16} className="text-blue-600" />
+              Associated Raw Materials
+            </h3>
+            <span className="text-[11px] font-semibold text-slate-500">
+              {selectedRawMaterials.length} selected
+            </span>
+          </div>
+
+          <FormField
+            label="Associated Raw Materials"
+            helperText="Search active Raw Material items by Item Code or Item Name. Leave empty if not applicable."
+          >
+            <AsyncMultiSelect
+              name="rawMaterials"
+              value={selectedRawMaterials}
+              onChange={handleRawMaterialsChange}
+              loadOptions={loadRawMaterialOptions}
+              placeholder="Search raw material by item code or name..."
+            />
+          </FormField>
+
+          {selectedRawMaterials.some((opt) => opt.isInactive) && (
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              Materials highlighted in amber are currently inactive in Item Master. You can keep existing mappings or click × to remove them.
+            </p>
+          )}
         </div>
 
         {/* SUBMIT BUTTONS */}

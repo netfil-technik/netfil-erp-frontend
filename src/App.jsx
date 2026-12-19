@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './routes/ProtectedRoute';
 import MainLayout from './layouts/MainLayout';
@@ -12,6 +12,7 @@ import Login from './pages/Login';
 // Lazy load all major application modules for code splitting and performance
 const Dashboard = lazy(() => import('./pages/dashboard/Dashboard'));
 const EmployeeList = lazy(() => import('./pages/employees/EmployeeList'));
+const EmployeeTrackingList = lazy(() => import('./pages/employee-tracking/EmployeeTrackingList'));
 const DepartmentList = lazy(() => import('./pages/departments/DepartmentList'));
 const UserList = lazy(() => import('./pages/users/UserList'));
 const RoleList = lazy(() => import('./pages/roles/RoleList'));
@@ -24,6 +25,10 @@ const FilterGradeList = lazy(() => import('./pages/filterGrades/FilterGradeList'
 const FaceVelocityMasterList = lazy(() => import('./pages/face-velocity-master/FaceVelocityMasterList'));
 const DrawingMasterList = lazy(() => import('./pages/drawing-master/DrawingMasterList'));
 const TermsMasterList = lazy(() => import('./pages/terms/TermsMasterList'));
+const AhuList = lazy(() => import('./pages/ahu/AhuList'));
+const AhuDetail = lazy(() => import('./pages/ahu/AhuDetail'));
+const AhuComponentList = lazy(() => import('./pages/ahu-components/AhuComponentList'));
+const FilterMasterList = lazy(() => import('./pages/filters/FilterMasterList'));
 const ClientList = lazy(() => import('./pages/clients/ClientList'));
 const RequirementList = lazy(() => import('./pages/requirements/RequirementList'));
 const EnquiryMis = lazy(() => import('./pages/requirements/EnquiryMis'));
@@ -48,10 +53,22 @@ const SupplierList = lazy(() => import('./pages/suppliers/SupplierList'));
 const SupplierForm = lazy(() => import('./pages/suppliers/SupplierForm'));
 const SupplierDetail = lazy(() => import('./pages/suppliers/SupplierDetail'));
 const StoreList = lazy(() => import('./pages/store/StoreList'));
+const RawMaterialList = lazy(() => import('./pages/inventory/RawMaterialList'));
+const RawMaterialPriceApprovals = lazy(() => import('./pages/inventory/RawMaterialPriceApprovals'));
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
 const AdminApprovals = lazy(() => import('./pages/admin/AdminApprovals'));
+
+const ItemListRoute = () => {
+  const navigate = useNavigate();
+  return (
+    <ItemList
+      onOpenAhuCatalog={() => navigate('/ahus')}
+      onOpenFilterCatalog={() => navigate('/filters')}
+    />
+  );
+};
 
 function App() {
   return (
@@ -82,6 +99,18 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Employee Module Error">
                           <EmployeeList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Employee Tracking Module Route */}
+                  <Route element={<ProtectedRoute requiredPermission="employee_tracking.view" />}>
+                    <Route
+                      path="/employee-tracking"
+                      element={
+                        <ErrorBoundary level="module" title="Employee Tracking Error">
+                          <EmployeeTrackingList />
                         </ErrorBoundary>
                       }
                     />
@@ -467,6 +496,30 @@ function App() {
                     />
                   </Route>
 
+                  {/* Protected Add Raw Material Route (Store & Inventory) */}
+                  <Route element={<ProtectedRoute requiredPermission="RAW_MATERIAL_CREATE" />}>
+                    <Route
+                      path="/raw-materials"
+                      element={
+                        <ErrorBoundary level="module" title="Add Raw Material Error">
+                          <RawMaterialList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Raw Material Price Review & Approval Route */}
+                  <Route element={<ProtectedRoute requiredPermission="RAW_MATERIAL_PRICE_APPROVE" />}>
+                    <Route
+                      path="/raw-material-price-approvals"
+                      element={
+                        <ErrorBoundary level="module" title="Raw Material Price Approvals Error">
+                          <RawMaterialPriceApprovals />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
                   {/* Protected Inventory Stock & Movement Routes */}
                   <Route element={<ProtectedRoute requiredPermission={["INVENTORY_STOCK_VIEW", "STORE_VIEW"]} />}>
                     <Route
@@ -586,7 +639,47 @@ function App() {
                       path="/items"
                       element={
                         <ErrorBoundary level="module" title="Item Master Error">
-                          <ItemList />
+                          <ItemListRoute />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/filters"
+                      element={
+                        <ErrorBoundary level="module" title="Filter Master Error">
+                          <FilterMasterList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Master Routes */}
+                  <Route element={<ProtectedRoute requiredPermission="AHU_VIEW" />}>
+                    <Route
+                      path="/ahus"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Master Error">
+                          <AhuList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/ahus/:id"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Detail Error">
+                          <AhuDetail />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Component Master Route */}
+                  <Route element={<ProtectedRoute requiredPermission={['AHU_COMPONENT_VIEW', 'AHU_VIEW']} />}>
+                    <Route
+                      path="/ahu-components"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Component Master Error">
+                          <AhuComponentList />
                         </ErrorBoundary>
                       }
                     />
@@ -599,6 +692,38 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Terms Master Error">
                           <TermsMasterList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Master Routes */}
+                  <Route element={<ProtectedRoute requiredPermission="AHU_VIEW" />}>
+                    <Route
+                      path="/ahus"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Master Error">
+                          <AhuList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/ahus/:id"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Detail Error">
+                          <AhuDetail />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected AHU Component Master Route */}
+                  <Route element={<ProtectedRoute requiredPermission={['AHU_COMPONENT_VIEW', 'AHU_VIEW']} />}>
+                    <Route
+                      path="/ahu-components"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Component Master Error">
+                          <AhuComponentList />
                         </ErrorBoundary>
                       }
                     />

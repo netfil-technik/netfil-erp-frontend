@@ -1,6 +1,7 @@
 import React from 'react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
+import { formatItemCodeWithCategory } from '../../utils/itemListingFilters';
 import { AlertTriangle, Layers, Maximize2, Package } from 'lucide-react';
 
 const formatDimensionsBadge = (summary = {}) => {
@@ -153,7 +154,7 @@ const DuplicateItemConfirmModal = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded text-[11px]">
-                        {match.itemCode || '—'}
+                        {formatItemCodeWithCategory(match.itemCode, match.itemCategory?.categoryCode) || '—'}
                       </span>
                       <span className="font-bold text-slate-900 text-xs">
                         {match.itemName || 'Unnamed Item'}

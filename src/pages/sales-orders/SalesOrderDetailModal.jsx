@@ -44,11 +44,11 @@ import SalesOrderWorkOrderCreateModal from './SalesOrderWorkOrderCreateModal';
 import WorkOrderDetailModal from '../work-orders/WorkOrderDetailModal';
 import { resolveSalesOrderCurrency } from '../../utils/quotationCurrency';
 
-const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatusUpdated, initialTab = 'details' }) => {
+const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatusUpdated, initialTab = 'details', readOnly = false }) => {
   const { hasPermission } = useAuth();
-  const canConfirm = hasPermission('SALES_ORDER_CONFIRM');
-  const canEdit = hasPermission('SALES_ORDER_EDIT');
-  const canCreateWO = hasPermission('WORK_ORDER_CREATE');
+  const canConfirm = !readOnly && hasPermission('SALES_ORDER_CONFIRM');
+  const canEdit = !readOnly && hasPermission('SALES_ORDER_EDIT');
+  const canCreateWO = !readOnly && hasPermission('WORK_ORDER_CREATE');
 
   const [activeTab, setActiveTab] = useState(initialTab || 'details'); // 'details' | 'attachments' | 'traceability' | 'work-orders'
 

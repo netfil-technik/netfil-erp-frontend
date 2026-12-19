@@ -33,10 +33,23 @@ import {
   Info,
   Lock
 } from 'lucide-react';
+import { useGetAhusQuery, useGetAhuMetaQuery } from '../../features/ahu/ahuApi';
+import AhuEnquirySection, { AhuEnquiryFilterBar } from './components/AhuEnquirySection';
+import {
+  AHU_TYPE_OPTIONS,
+  AHU_CONSTRUCTION_TYPE_OPTIONS,
+  AHU_INSULATION_TYPE_OPTIONS,
+  getOptionLabel,
+  extractApiErrorMessage,
+} from '../ahu/ahuConstants';
 import {
   STANDARD_MOC_OPTIONS,
   STANDARD_GASKET_MOC_OPTIONS,
-  resolveItemTechnicalSpecs
+  resolveItemTechnicalSpecs,
+  INITIAL_AHU_FILTERS,
+  convertAirflow,
+  isAhuItemCategory,
+  isAhuCatalogItem,
 } from './components/requirementFormConstants';
 
 export { STANDARD_MOC_OPTIONS, STANDARD_GASKET_MOC_OPTIONS, resolveItemTechnicalSpecs };
@@ -154,6 +167,14 @@ const createNewItemObj = (idIndex = 0, defaultFlangeId = '') => ({
   isItemDropdownOpen: false,
   saveToCatalog: false,
   newItemName: '',
+  ahuId: '',
+  ahuName: '',
+  ahuSnapshot: null,
+  ahuFilters: { ...INITIAL_AHU_FILTERS },
+  airflowInputUnit: 'CMH',
+  airflowInputValue: '',
+  requiredCfm: '',
+  requiredCmh: '',
   catalogDetails: {
     itemCode: 'AUTO',
     itemName: '',
@@ -191,7 +212,8 @@ const createNewItemObj = (idIndex = 0, defaultFlangeId = '') => ({
 
 const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
   const isEditMode = !!requirement;
-  const { hasPermission } = useAuth();
+  const { user, isAdmin, hasPermission } = useAuth();
+  const loggedInEmployee = user?.employee && typeof user.employee === 'object' ? user.employee : null;
   const canCreateItem = typeof hasPermission === 'function' ? hasPermission('ITEM_CREATE') : false;
 
   const [createRequirementMutation] = useCreateRequirementMutation();
@@ -323,6 +345,83 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
   const [isItemCatalogModalOpen, setIsItemCatalogModalOpen] = useState(false);
   const [catalogCreationIndex, setCatalogCreationIndex] = useState(null);
   const [catalogCreationName, setCatalogCreationName] = useState('');
+  const [activeAhuFilterIndex, setActiveAhuFilterIndex] = useState(0);
+
+  const isCategoryAhu = (categoryId) => {
+    if (!categoryId) return false;
+    const cat = itemCategories.find((c) => String(c._id) === String(categoryId));
+    return isAhuItemCategory(cat);
+  };
+
+  const checkIsAhuMode = (it) => {
+    if (!it) return false;
+    if (isCategoryAhu(it.itemCategory) || Boolean(it.ahuId)) return true;
+    const catItem = items.find((x) => String(x._id) === String(it.item));
+    return isAhuCatalogItem(catItem);
+  };
+
+  const hasAnyAhuItem =
+    isOpen &&
+    formData.type === 'product' &&
+    formData.items.some((it) => checkIsAhuMode(it));
+
+  const activeAhuFilterObj = useMemo(() => {
+    const target = formData.items[activeAhuFilterIndex] || formData.items.find((it) => checkIsAhuMode(it));
+    return target?.ahuFilters || INITIAL_AHU_FILTERS;
+  }, [formData.items, activeAhuFilterIndex, itemCategories, items]);
+
+  const ahuQueryParams = useMemo(() => {
+    const params = {
+      limit: 100,
+      status: 'active',
+    };
+    if (activeAhuFilterObj.ahuType) params.ahuType = activeAhuFilterObj.ahuType;
+    if (activeAhuFilterObj.constructionType) params.constructionType = activeAhuFilterObj.constructionType;
+    if (activeAhuFilterObj.insulationType) params.insulationType = activeAhuFilterObj.insulationType;
+    if (activeAhuFilterObj.uom) params.uom = activeAhuFilterObj.uom;
+    return params;
+  }, [activeAhuFilterObj]);
+
+  const { data: ahuMetaData } = useGetAhuMetaQuery(undefined, { skip: !isOpen || !hasAnyAhuItem });
+  const {
+    data: ahusData,
+    isFetching: loadingAhus,
+    isError: isAhusError,
+    error: ahusError,
+  } = useGetAhusQuery(ahuQueryParams, { skip: !isOpen || !hasAnyAhuItem });
+
+  const ahus = useMemo(() => {
+    const list = ahusData?.ahus || [];
+    return list.filter((a) => a.isActive !== false);
+  }, [ahusData]);
+
+  const ahuTypeOptions = ahuMetaData?.meta?.ahuTypes || AHU_TYPE_OPTIONS;
+  const ahuConstructionOptions = ahuMetaData?.meta?.constructionTypes || AHU_CONSTRUCTION_TYPE_OPTIONS;
+  const ahuInsulationOptions = ahuMetaData?.meta?.insulationTypes || AHU_INSULATION_TYPE_OPTIONS;
+
+  useEffect(() => {
+    if (!isOpen || ahus.length === 0) return;
+    setFormData((prev) => {
+      let changed = false;
+      const nextItems = prev.items.map((it) => {
+        if (it.ahuId || !it.item) return it;
+        const catalogDoc = items.find((x) => String(x._id) === String(it.item));
+        if (!isAhuCatalogItem(catalogDoc)) return it;
+        const matchingAhu = ahus.find(
+          (a) => String(a.catalogItem?._id || a.catalogItem || '') === String(it.item)
+        );
+        if (!matchingAhu) return it;
+        changed = true;
+        return {
+          ...it,
+          ahuId: matchingAhu._id,
+          ahuName: matchingAhu.name || it.ahuName || catalogDoc.itemName || '',
+          ahuSnapshot: matchingAhu,
+        };
+      });
+      return changed ? { ...prev, items: nextItems } : prev;
+    });
+  }, [isOpen, ahus, items]);
 
   // Populate form data when editing or creating
   useEffect(() => {
@@ -415,8 +514,19 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             noOfFolds: noOfFolds,
           };
 
+          const resolvedAhuId = String(rawDims.ahuId || '').trim();
+          const airflowInputUnit = String(rawDims.airflowInputUnit || 'CMH').toUpperCase() === 'CFM' ? 'CFM' : 'CMH';
+          const airflowInputValue =
+            rawDims.airflowInputValue !== undefined && rawDims.airflowInputValue !== null
+              ? String(rawDims.airflowInputValue)
+              : '';
+          const calcFlow = convertAirflow(airflowInputValue, airflowInputUnit);
+          const fallbackAhuName = rawDims.ahuName || itemObj?.itemName || '';
+
           const flangeId = reqItem.flangeDesign?._id || reqItem.flangeDesign || reqItem.flangeDesignSnapshot?.flangeDesignId || '';
-          const searchStr = itemObj ? `${itemObj.itemCode ? itemObj.itemCode + ' - ' : ''}${itemObj.itemName}` : '';
+          const searchStr = itemObj
+            ? `${itemObj.itemCode ? itemObj.itemCode + ' - ' : ''}${itemObj.itemName}`
+            : fallbackAhuName;
 
           return {
             id: `item_${Date.now()}_${idx}`,
@@ -436,6 +546,27 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             isExpanded: true,
             itemSearch: searchStr,
             isItemDropdownOpen: false,
+            saveToCatalog: false,
+            newItemName: '',
+            ahuId: resolvedAhuId,
+            ahuName: fallbackAhuName,
+            ahuSnapshot: resolvedAhuId
+              ? {
+                  _id: resolvedAhuId,
+                  name: fallbackAhuName,
+                  ahuType: rawDims.ahuType || '',
+                  constructionType: rawDims.ahuConstructionType || '',
+                  insulationType: rawDims.ahuInsulationType || '',
+                  cfm: rawDims.ahuCfm ?? null,
+                  cmh: rawDims.ahuCmh ?? null,
+                  staticPressure: rawDims.ahuStaticPressure ?? null,
+                }
+              : null,
+            ahuFilters: { ...INITIAL_AHU_FILTERS },
+            airflowInputUnit,
+            airflowInputValue,
+            requiredCfm: rawDims.requiredCfm || calcFlow.cfm || '',
+            requiredCmh: rawDims.requiredCmh || calcFlow.cmh || '',
           };
         });
       } else {
@@ -508,8 +639,19 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           gasketMoc: gasketMoc,
         };
 
+        const resolvedAhuId = String(rawDims.ahuId || '').trim();
+        const airflowInputUnit = String(rawDims.airflowInputUnit || 'CMH').toUpperCase() === 'CFM' ? 'CFM' : 'CMH';
+        const airflowInputValue =
+          rawDims.airflowInputValue !== undefined && rawDims.airflowInputValue !== null
+            ? String(rawDims.airflowInputValue)
+            : '';
+        const calcFlow = convertAirflow(airflowInputValue, airflowInputUnit);
+        const fallbackAhuName = rawDims.ahuName || itemObj?.itemName || '';
+
         const flangeId = requirement.flangeDesign?._id || requirement.flangeDesign || requirement.flangeDesignSnapshot?.flangeDesignId || '';
-        const searchStr = itemObj ? `${itemObj.itemCode ? itemObj.itemCode + ' - ' : ''}${itemObj.itemName}` : '';
+        const searchStr = itemObj
+          ? `${itemObj.itemCode ? itemObj.itemCode + ' - ' : ''}${itemObj.itemName}`
+          : fallbackAhuName;
 
         formItems = [{
           id: `item_${Date.now()}_0`,
@@ -527,6 +669,27 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
           isExpanded: true,
           itemSearch: searchStr,
           isItemDropdownOpen: false,
+          saveToCatalog: false,
+          newItemName: '',
+          ahuId: resolvedAhuId,
+          ahuName: fallbackAhuName,
+          ahuSnapshot: resolvedAhuId
+            ? {
+                _id: resolvedAhuId,
+                name: fallbackAhuName,
+                ahuType: rawDims.ahuType || '',
+                constructionType: rawDims.ahuConstructionType || '',
+                insulationType: rawDims.ahuInsulationType || '',
+                cfm: rawDims.ahuCfm ?? null,
+                cmh: rawDims.ahuCmh ?? null,
+                staticPressure: rawDims.ahuStaticPressure ?? null,
+              }
+            : null,
+          ahuFilters: { ...INITIAL_AHU_FILTERS },
+          airflowInputUnit,
+          airflowInputValue,
+          requiredCfm: rawDims.requiredCfm || calcFlow.cfm || '',
+          requiredCmh: rawDims.requiredCmh || calcFlow.cmh || '',
         }];
       }
 
@@ -561,14 +724,14 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         remarks: '',
         followUpDate: getFourDaysFromDate(today),
         status: 'draft',
-        salesPerson: '',
+        salesPerson: loggedInEmployee?._id || '',
       });
       setClientSearch('');
     }
 
     setErrorMessage('');
     setSuccessMessage('');
-  }, [requirement, isOpen, flangeDesigns]);
+  }, [requirement, isOpen, flangeDesigns, loggedInEmployee?._id]);
 
   if (!isOpen) return null;
 
@@ -784,9 +947,223 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
     });
   };
 
+  const handleSelectAhuForIndex = (index, ahuRecord) => {
+    if (!ahuRecord) return;
+    const catalogId = ahuRecord.catalogItem?._id || ahuRecord.catalogItem || '';
+    const matchedCatalogItem = catalogId
+      ? items.find((i) => String(i._id) === String(catalogId))
+      : null;
+    const ahuCat = itemCategories.find((c) => isAhuItemCategory(c));
+    const catalogItemCatId = matchedCatalogItem
+      ? (typeof matchedCatalogItem.itemCategory === 'object' ? matchedCatalogItem.itemCategory?._id : matchedCatalogItem.itemCategory)
+      : '';
+
+    setFormData((prev) => {
+      const updated = [...prev.items];
+      const curItem = updated[index];
+      const nextCategory = curItem.itemCategory || catalogItemCatId || ahuCat?._id || '';
+      const canLinkCatalogItem = Boolean(
+        matchedCatalogItem &&
+          (!nextCategory || !catalogItemCatId || String(catalogItemCatId) === String(nextCategory))
+      );
+      const ahuUomId =
+        ahuRecord.uom?._id ||
+        ahuRecord.uom ||
+        matchedCatalogItem?.salesUom?._id ||
+        matchedCatalogItem?.inventoryUom?._id ||
+        '';
+      const isDifferentAhu = String(curItem.ahuId || '') !== String(ahuRecord._id || '');
+      const displayLabel = ahuRecord.catalogItem?.itemCode
+        ? `${ahuRecord.catalogItem.itemCode} - ${ahuRecord.name}`
+        : ahuRecord.name || '';
+
+      updated[index] = {
+        ...curItem,
+        itemCategory: nextCategory,
+        item: canLinkCatalogItem ? matchedCatalogItem._id : '',
+        ahuId: ahuRecord._id,
+        ahuName: ahuRecord.name || '',
+        ahuSnapshot: ahuRecord,
+        uom: ahuUomId || curItem.uom,
+        constructionType: 'BOX',
+        flangeDesign: '',
+        holeCount: null,
+        flangeHoleConfig: '',
+        airflowInputUnit: curItem.airflowInputUnit || 'CMH',
+        airflowInputValue: isDifferentAhu ? '' : curItem.airflowInputValue,
+        requiredCfm: isDifferentAhu ? '' : curItem.requiredCfm,
+        requiredCmh: isDifferentAhu ? '' : curItem.requiredCmh,
+        itemSearch: displayLabel,
+        isItemDropdownOpen: false,
+        saveToCatalog: false,
+        newItemName: '',
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
+  const handleCategoryChangeForIndex = (index, nextCategoryId) => {
+    const nextIsAhu = isCategoryAhu(nextCategoryId);
+    if (nextIsAhu) {
+      setActiveAhuFilterIndex(index);
+    }
+
+    setFormData((prev) => {
+      const updated = [...prev.items];
+      const curItem = updated[index];
+      const wasAhu = checkIsAhuMode(curItem);
+      const selectedCatDoc = curItem.item ? items.find((i) => String(i._id) === String(curItem.item)) : null;
+      const selectedItemCatId = selectedCatDoc
+        ? (typeof selectedCatDoc.itemCategory === 'object' ? selectedCatDoc.itemCategory?._id : selectedCatDoc.itemCategory)
+        : '';
+
+      if (wasAhu || nextIsAhu) {
+        updated[index] = {
+          ...curItem,
+          itemCategory: nextCategoryId,
+          item: '',
+          ahuId: '',
+          ahuName: '',
+          ahuSnapshot: null,
+          ahuFilters: { ...INITIAL_AHU_FILTERS },
+          airflowInputUnit: 'CMH',
+          airflowInputValue: '',
+          requiredCfm: '',
+          requiredCmh: '',
+          itemSearch: '',
+          isItemDropdownOpen: false,
+          saveToCatalog: false,
+          newItemName: '',
+          constructionType: nextIsAhu ? 'BOX' : 'FLANGE',
+          flangeDesign: nextIsAhu ? '' : defaultFlangeId,
+          ...(wasAhu && !nextIsAhu ? { uom: '' } : {}),
+        };
+        return { ...prev, items: updated };
+      }
+
+      const shouldClearCatalog = Boolean(selectedItemCatId && nextCategoryId && String(selectedItemCatId) !== String(nextCategoryId));
+      updated[index] = {
+        ...curItem,
+        itemCategory: nextCategoryId,
+        ...(shouldClearCatalog
+          ? {
+              item: '',
+              itemSearch: '',
+              saveToCatalog: false,
+              newItemName: '',
+            }
+          : {}),
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
+  const handleAhuFilterChangeForIndex = (index, field, value) => {
+    setActiveAhuFilterIndex(index);
+    setFormData((prev) => {
+      const updated = [...prev.items];
+      const curItem = updated[index];
+      updated[index] = {
+        ...curItem,
+        ahuFilters: {
+          ...(curItem.ahuFilters || INITIAL_AHU_FILTERS),
+          [field]: value || '',
+        },
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
+  const handleResetAhuFiltersForIndex = (index) => {
+    setActiveAhuFilterIndex(index);
+    setFormData((prev) => {
+      const updated = [...prev.items];
+      updated[index] = {
+        ...updated[index],
+        ahuFilters: { ...INITIAL_AHU_FILTERS },
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
+  const handleAhuAirflowChangeForIndex = (index, { unit, value, converted }) => {
+    setFormData((prev) => {
+      const updated = [...prev.items];
+      updated[index] = {
+        ...updated[index],
+        airflowInputUnit: unit || 'CMH',
+        airflowInputValue: value ?? '',
+        requiredCfm: converted?.cfm || '',
+        requiredCmh: converted?.cmh || '',
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
+  const handleAhuDetailLoadedForIndex = (index, ahuDetail) => {
+    if (!ahuDetail?._id) return;
+    setFormData((prev) => {
+      const curItem = prev.items[index];
+      if (!curItem || String(curItem.ahuId || '') !== String(ahuDetail._id)) {
+        return prev;
+      }
+      const snap = curItem.ahuSnapshot || {};
+      const nextUomId = !curItem.uom ? (ahuDetail.uom?._id || ahuDetail.uom || '') : curItem.uom;
+      const unchanged =
+        snap._id === ahuDetail._id &&
+        snap.name === ahuDetail.name &&
+        snap.ahuType === ahuDetail.ahuType &&
+        snap.constructionType === ahuDetail.constructionType &&
+        snap.insulationType === ahuDetail.insulationType &&
+        snap.cfm === ahuDetail.cfm &&
+        snap.cmh === ahuDetail.cmh &&
+        snap.staticPressure === ahuDetail.staticPressure &&
+        curItem.uom === nextUomId;
+      if (unchanged) return prev;
+
+      const updated = [...prev.items];
+      updated[index] = {
+        ...curItem,
+        ahuName: ahuDetail.name || curItem.ahuName,
+        uom: nextUomId,
+        ahuSnapshot: ahuDetail,
+      };
+      return { ...prev, items: updated };
+    });
+  };
+
   const handleSelectItemForIndex = (index, selectedItemObj) => {
     const itemCatId = typeof selectedItemObj.itemCategory === 'object' ? selectedItemObj.itemCategory?._id : selectedItemObj.itemCategory;
     const itemUomId = typeof selectedItemObj.salesUom === 'object' ? selectedItemObj.salesUom?._id : (selectedItemObj.salesUom || selectedItemObj.inventoryUom);
+
+    if (isAhuCatalogItem(selectedItemObj)) {
+      const matchedAhu = ahus.find(
+        (a) => String(a.catalogItem?._id || a.catalogItem || '') === String(selectedItemObj._id)
+      );
+      if (matchedAhu) {
+        handleSelectAhuForIndex(index, matchedAhu);
+        return;
+      }
+      setFormData((prev) => {
+        const updated = [...prev.items];
+        updated[index] = {
+          ...updated[index],
+          item: selectedItemObj._id,
+          itemCategory: itemCatId || updated[index].itemCategory,
+          uom: itemUomId || updated[index].uom,
+          constructionType: 'BOX',
+          flangeDesign: '',
+          holeCount: null,
+          flangeHoleConfig: '',
+          itemSearch: `${selectedItemObj.itemCode ? selectedItemObj.itemCode + ' - ' : ''}${selectedItemObj.itemName}`,
+          isItemDropdownOpen: false,
+          saveToCatalog: false,
+          newItemName: '',
+        };
+        return { ...prev, items: updated };
+      });
+      return;
+    }
 
     setFormData((prev) => {
       const updated = [...prev.items];
@@ -922,7 +1299,12 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
       updated[index] = {
         ...updated[index],
         item: '',
-        description: '',
+        ahuId: '',
+        ahuName: '',
+        ahuSnapshot: null,
+        airflowInputValue: '',
+        requiredCfm: '',
+        requiredCmh: '',
         itemSearch: '',
         saveToCatalog: false,
         newItemName: '',
@@ -1000,6 +1382,17 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         }
         if (!Number.isInteger(Number(itemObj.quantity))) {
           return `${numLabel}: Quantity cannot be a fractional/decimal number.`;
+        }
+
+        if (checkIsAhuMode(itemObj)) {
+          if (!itemObj.ahuId) {
+            return `${numLabel}: Please select an AHU record.`;
+          }
+          const airflowCheck = convertAirflow(itemObj.airflowInputValue, itemObj.airflowInputUnit);
+          if (!airflowCheck.isValid) {
+            return `${numLabel}: ${airflowCheck.error}`;
+          }
+          continue;
         }
 
         if (itemObj.saveToCatalog && !itemObj.item) {
@@ -1087,6 +1480,58 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
     setSuccessMessage('');
 
     const formattedItems = formData.type === 'product' ? formData.items.map((itemObj) => {
+      if (checkIsAhuMode(itemObj)) {
+        const ahuMeta =
+          itemObj.ahuSnapshot ||
+          ahus.find((a) => String(a._id) === String(itemObj.ahuId)) ||
+          null;
+        const calcFlow = convertAirflow(itemObj.airflowInputValue, itemObj.airflowInputUnit);
+        const catalogDoc = itemObj.item
+          ? items.find((i) => String(i._id) === String(itemObj.item))
+          : null;
+        const catalogItemCatId = catalogDoc
+          ? (typeof catalogDoc.itemCategory === 'object' ? catalogDoc.itemCategory?._id : catalogDoc.itemCategory)
+          : '';
+        const validItemId =
+          catalogDoc &&
+          (!itemObj.itemCategory || !catalogItemCatId || String(catalogItemCatId) === String(itemObj.itemCategory))
+            ? catalogDoc._id
+            : null;
+
+        return {
+          itemCategory: itemObj.itemCategory || null,
+          item: validItemId,
+          saveToCatalog: false,
+          newItemName: '',
+          catalogDetails: undefined,
+          quantity: itemObj.quantity ? Number(itemObj.quantity) : null,
+          uom: itemObj.uom || null,
+          constructionType: 'BOX',
+          flangeDesign: null,
+          holeCount: null,
+          flangeHoleConfig: null,
+          dimensions: {
+            ahuId: itemObj.ahuId,
+            ahuName: ahuMeta?.name || itemObj.ahuName || '',
+            ahuType: ahuMeta?.ahuType || itemObj.dimensions?.ahuType || '',
+            ahuConstructionType: ahuMeta?.constructionType || itemObj.dimensions?.ahuConstructionType || '',
+            ahuInsulationType: ahuMeta?.insulationType || itemObj.dimensions?.ahuInsulationType || '',
+            ahuCfm: ahuMeta?.cfm ?? itemObj.dimensions?.ahuCfm ?? null,
+            ahuCmh: ahuMeta?.cmh ?? itemObj.dimensions?.ahuCmh ?? null,
+            ahuStaticPressure: ahuMeta?.staticPressure ?? itemObj.dimensions?.ahuStaticPressure ?? null,
+            airflowInputUnit: calcFlow.inputUnit,
+            airflowInputValue:
+              itemObj.airflowInputValue !== undefined && itemObj.airflowInputValue !== null
+                ? String(itemObj.airflowInputValue)
+                : '',
+            requiredCfm: calcFlow.cfm || '',
+            requiredCmh: calcFlow.cmh || '',
+          },
+          specifications: (itemObj.specifications || []).filter((s) => s.key?.trim() || s.value?.trim()),
+          remarks: itemObj.remarks || '',
+        };
+      }
+
       const isFlange = itemObj.constructionType === 'FLANGE';
       const origL = Number(itemObj.dimensions.itemLength) || Number(itemObj.dimensions.bodyHeight) || 0;
       const origW = Number(itemObj.dimensions.itemBreadth) || Number(itemObj.dimensions.bodyWidth) || 0;
@@ -1388,17 +1833,33 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
               </Select>
             </FormField>
 
-            <FormField label="Sales Person (Assigned Employee)">
+            <FormField
+              label="Employee Code (Sales Person)"
+              helperText={
+                !isEditMode
+                  ? (loggedInEmployee
+                    ? `Auto-selected from logged-in user: ${loggedInEmployee.employeeCode} — ${loggedInEmployee.fullName}`
+                    : 'No Employee record linked to current user; creator User ID will still be recorded.')
+                  : (requirement?.employeeCode
+                    ? `Created by Employee: ${requirement.employeeCode}${requirement.employeeName ? ` — ${requirement.employeeName}` : ''}`
+                    : 'Creator Employee: Not Available')
+              }
+            >
               <Select
                 name="salesPerson"
                 value={formData.salesPerson}
                 onChange={handleFormChange}
-                disabled={submitting || loadingMasters}
+                disabled={submitting || loadingMasters || (!isEditMode && Boolean(loggedInEmployee) && !isAdmin)}
               >
                 <option value="">-- Unassigned --</option>
+                {loggedInEmployee && !employees.some((emp) => String(emp._id) === String(loggedInEmployee._id)) && (
+                  <option value={loggedInEmployee._id}>
+                    {loggedInEmployee.employeeCode} — {loggedInEmployee.fullName}
+                  </option>
+                )}
                 {employees.map((emp) => (
                   <option key={emp._id} value={emp._id}>
-                    {emp.employeeCode || emp.fullName}
+                    {emp.employeeCode ? `${emp.employeeCode} — ${emp.fullName}` : emp.fullName}
                   </option>
                 ))}
               </Select>
@@ -1435,24 +1896,69 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
               {formData.items.map((itemObj, itemIndex) => {
                 const selectedCatalogItem = items.find((i) => i._id === itemObj.item) || null;
                 const selectedFlangeDesignObj = flangeDesigns.find((f) => f._id === itemObj.flangeDesign) || null;
+                const isAhuCategorySelected = isCategoryAhu(itemObj.itemCategory);
+                const isAhuMode =
+                  isAhuCategorySelected ||
+                  Boolean(itemObj.ahuId) ||
+                  isAhuCatalogItem(selectedCatalogItem);
 
-                const filteredItems = items.filter((i) => {
-                  if (itemObj.itemCategory) {
-                    const catId = typeof i.itemCategory === 'object' ? i.itemCategory?._id : i.itemCategory;
-                    if (catId && catId !== itemObj.itemCategory) return false;
-                  }
-                  if (!itemObj.itemSearch.trim()) return true;
-                  const term = itemObj.itemSearch.toLowerCase();
-                  const code = (i.itemCode || '').toLowerCase();
-                  const name = (i.itemName || '').toLowerCase();
-                  return code.includes(term) || name.includes(term);
-                });
+                const selectedAhuRecord = itemObj.ahuId
+                  ? (ahus.find((a) => String(a._id) === String(itemObj.ahuId)) || itemObj.ahuSnapshot || null)
+                  : null;
+                const selectedAhuLabel = selectedAhuRecord?.name || itemObj.ahuName || '';
+                const expectedAhuSearchLabel = selectedAhuRecord
+                  ? (selectedAhuRecord.catalogItem?.itemCode
+                      ? `${selectedAhuRecord.catalogItem.itemCode} - ${selectedAhuRecord.name}`
+                      : (selectedAhuRecord.name || ''))
+                  : '';
 
-                let summaryTitle = selectedCatalogItem
-                  ? selectedCatalogItem.itemName
-                  : itemObj.dimensions.bodyWidth && itemObj.dimensions.bodyHeight
-                    ? `${itemObj.constructionType} Filter (${itemObj.dimensions.bodyWidth}×${itemObj.dimensions.bodyHeight}×${itemObj.dimensions.depth || '0'}mm)`
-                    : `Item #${itemIndex + 1}`;
+                const filteredAhus = isAhuMode
+                  ? ahus.filter((a) => {
+                      const f = itemObj.ahuFilters || {};
+                      if (f.ahuType && a.ahuType !== f.ahuType) return false;
+                      if (f.constructionType && a.constructionType !== f.constructionType) return false;
+                      if (f.insulationType && a.insulationType !== f.insulationType) return false;
+                      if (f.uom && String(a.uom?._id || a.uom || '') !== String(f.uom)) return false;
+
+                      const term = (itemObj.itemSearch || '').trim().toLowerCase();
+                      if (!term) return true;
+                      if (expectedAhuSearchLabel && term === expectedAhuSearchLabel.toLowerCase()) {
+                        return true;
+                      }
+                      const name = (a.name || '').toLowerCase();
+                      const code = (a.catalogItem?.itemCode || '').toLowerCase();
+                      const catName = (a.catalogItem?.itemName || '').toLowerCase();
+                      const typeLabel = getOptionLabel(ahuTypeOptions, a.ahuType).toLowerCase();
+                      return (
+                        name.includes(term) ||
+                        code.includes(term) ||
+                        catName.includes(term) ||
+                        typeLabel.includes(term)
+                      );
+                    })
+                  : [];
+
+                const filteredItems = isAhuMode
+                  ? []
+                  : items.filter((i) => {
+                      if (itemObj.itemCategory) {
+                        const catId = typeof i.itemCategory === 'object' ? i.itemCategory?._id : i.itemCategory;
+                        if (catId && catId !== itemObj.itemCategory) return false;
+                      }
+                      if (!itemObj.itemSearch.trim()) return true;
+                      const term = itemObj.itemSearch.toLowerCase();
+                      const code = (i.itemCode || '').toLowerCase();
+                      const name = (i.itemName || '').toLowerCase();
+                      return code.includes(term) || name.includes(term);
+                    });
+
+                let summaryTitle = isAhuMode && selectedAhuLabel
+                  ? selectedAhuLabel
+                  : selectedCatalogItem
+                    ? selectedCatalogItem.itemName
+                    : itemObj.dimensions.bodyWidth && itemObj.dimensions.bodyHeight
+                      ? `${itemObj.constructionType} Filter (${itemObj.dimensions.bodyWidth}×${itemObj.dimensions.bodyHeight}×${itemObj.dimensions.depth || '0'}mm)`
+                      : `Item #${itemIndex + 1}`;
 
                 return (
                   <div
@@ -1522,15 +2028,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                           <FormField label="Filter by Item Category">
                             <Select
                               value={itemObj.itemCategory}
-                              onChange={(e) => {
-                                handleItemFieldChange(itemIndex, 'itemCategory', e.target.value);
-                                if (selectedCatalogItem) {
-                                  const catId = typeof selectedCatalogItem.itemCategory === 'object' ? selectedCatalogItem.itemCategory?._id : selectedCatalogItem.itemCategory;
-                                  if (catId && catId !== e.target.value) {
-                                    handleClearItemForIndex(itemIndex);
-                                  }
-                                }
-                              }}
+                              onChange={(e) => handleCategoryChangeForIndex(itemIndex, e.target.value)}
                               disabled={submitting || loadingMasters}
                             >
                               <option value="">-- All Categories --</option>
@@ -1542,13 +2040,30 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                             </Select>
                           </FormField>
 
+                          {isAhuMode && (
+                            <div style={{ gridColumn: 'span 2' }}>
+                              <AhuEnquiryFilterBar
+                                filters={itemObj.ahuFilters || INITIAL_AHU_FILTERS}
+                                onFilterChange={(field, val) => handleAhuFilterChangeForIndex(itemIndex, field, val)}
+                                onResetFilters={() => handleResetAhuFiltersForIndex(itemIndex)}
+                                ahuTypeOptions={ahuTypeOptions}
+                                constructionTypeOptions={ahuConstructionOptions}
+                                insulationTypeOptions={ahuInsulationOptions}
+                                uoms={uoms}
+                                totalMatched={filteredAhus.length}
+                                loading={loadingAhus}
+                                disabled={submitting || loadingMasters}
+                              />
+                            </div>
+                          )}
+
                           {/* Searchable Item Selector */}
                           <div style={{ gridColumn: 'span 2' }}>
                             <FormField
                               label={
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                                   <span>Required Item / Air Filter</span>
-                                  {canCreateItem && !itemObj.item && (
+                                  {canCreateItem && !itemObj.item && !isAhuMode && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1572,19 +2087,23 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                       title="Open Add New Item dialog pre-filled with current search term"
                                     >
                                       <Plus size={11} />
-                                      <span>+ Add New Item to Catalog</span>
+                                      <span>Add New Item to Catalog</span>
                                     </button>
                                   )}
                                 </div>
                               }
-                              helperText="Select standard catalog item from Item Master (Optional if custom filter requirement)"
+                              helperText={
+                                isAhuMode
+                                  ? 'Select an active AHU record matching your filters'
+                                  : 'Select standard catalog item from Item Master (Optional if custom filter requirement)'
+                              }
                             >
                               <div style={{ position: 'relative' }}>
                                 <div className="relative flex-1 min-w-[220px]" style={{ width: '100%' }}>
                                   <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                                   <Input
                                     className="pl-8"
-                                    placeholder="Search catalog item by code or name..."
+                                    placeholder={isAhuMode ? 'Search AHU by name or code...' : 'Search catalog item by code or name...'}
                                     value={itemObj.itemSearch}
                                     onChange={(e) => {
                                       const val = e.target.value;
@@ -1595,11 +2114,17 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                           itemSearch: val,
                                           isItemDropdownOpen: true,
                                           item: val ? updated[itemIndex].item : '',
+                                          ahuId: val ? updated[itemIndex].ahuId : '',
+                                          ahuName: val ? updated[itemIndex].ahuName : '',
+                                          ahuSnapshot: val ? updated[itemIndex].ahuSnapshot : null,
                                         };
                                         return { ...prev, items: updated };
                                       });
                                     }}
                                     onFocus={() => {
+                                      if (isAhuMode) {
+                                        setActiveAhuFilterIndex(itemIndex);
+                                      }
                                       setFormData((prev) => {
                                         const updated = [...prev.items];
                                         updated[itemIndex] = { ...updated[itemIndex], isItemDropdownOpen: true };
@@ -1607,9 +2132,9 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                       });
                                     }}
                                     disabled={submitting || loadingMasters}
-                                    style={{ paddingRight: itemObj.item ? '32px' : '10px' }}
+                                    style={{ paddingRight: itemObj.item || itemObj.ahuId ? '32px' : '10px' }}
                                   />
-                                  {itemObj.item && (
+                                  {(itemObj.item || itemObj.ahuId) && (
                                     <button
                                       type="button"
                                       onClick={() => handleClearItemForIndex(itemIndex)}
@@ -1636,7 +2161,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                       top: '100%',
                                       left: 0,
                                       right: 0,
-                                      maxHeight: '200px',
+                                      maxHeight: '220px',
                                       overflowY: 'auto',
                                       backgroundColor: '#fff',
                                       border: '1px solid var(--neutral-300)',
@@ -1646,7 +2171,49 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                       marginTop: '2px',
                                     }}
                                   >
-                                    {filteredItems.length > 0 ? (
+                                    {isAhuMode ? (
+                                      loadingAhus ? (
+                                        <div style={{ padding: '10px 12px', fontSize: '12px', color: 'var(--neutral-500)' }}>
+                                          Loading active AHU records...
+                                        </div>
+                                      ) : isAhusError ? (
+                                        <div style={{ padding: '10px 12px', fontSize: '12px', color: '#dc2626' }}>
+                                          {extractApiErrorMessage(ahusError, 'Failed to load AHU records.')}
+                                        </div>
+                                      ) : filteredAhus.length > 0 ? (
+                                        filteredAhus.map((ahu) => (
+                                          <div
+                                            key={ahu._id}
+                                            onClick={() => handleSelectAhuForIndex(itemIndex, ahu)}
+                                            style={{
+                                              padding: '8px 12px',
+                                              cursor: 'pointer',
+                                              borderBottom: '1px solid var(--neutral-100)',
+                                              backgroundColor: String(itemObj.ahuId) === String(ahu._id) ? 'var(--primary-50)' : '#fff',
+                                            }}
+                                            className="search-option-item"
+                                          >
+                                            <div style={{ fontWeight: 600, color: 'var(--neutral-900)' }}>
+                                              {ahu.name}
+                                            </div>
+                                            <div style={{ fontSize: '11.5px', color: 'var(--neutral-500)' }}>
+                                              {getOptionLabel(ahuTypeOptions, ahu.ahuType)} •{' '}
+                                              {getOptionLabel(ahuConstructionOptions, ahu.constructionType)} •{' '}
+                                              {getOptionLabel(ahuInsulationOptions, ahu.insulationType)}
+                                              {ahu.cfm !== null && ahu.cfm !== undefined ? ` • ${ahu.cfm} CFM` : ''}
+                                              {ahu.cmh !== null && ahu.cmh !== undefined ? ` / ${ahu.cmh} CMH` : ''}
+                                              {ahu.catalogItem?.itemCode ? ` • ${ahu.catalogItem.itemCode}` : ''}
+                                            </div>
+                                          </div>
+                                        ))
+                                      ) : (
+                                        <div style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                                          <span style={{ fontSize: '12px', color: 'var(--neutral-500)' }}>
+                                            No active AHU records match the current filters{itemObj.itemSearch?.trim() ? ` and "${itemObj.itemSearch.trim()}"` : ''}.
+                                          </span>
+                                        </div>
+                                      )
+                                    ) : filteredItems.length > 0 ? (
                                       filteredItems.map((itm) => (
                                         <div
                                           key={itm._id}
@@ -1713,7 +2280,24 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                 )}
                               </div>
 
-                              {selectedCatalogItem && (
+                              {isAhuMode && itemObj.ahuId && (
+                                <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--primary-800)', backgroundColor: 'var(--primary-50)', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--primary-200)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                  <div>
+                                    AHU Selected: <strong>{selectedAhuLabel || 'AHU Record'}</strong>
+                                    {selectedAhuRecord?.ahuType && (
+                                      <span style={{ fontSize: '11px', color: 'var(--neutral-600)', marginLeft: '8px' }}>
+                                        ({getOptionLabel(ahuTypeOptions, selectedAhuRecord.ahuType)}
+                                        {selectedAhuRecord.constructionType ? ` • ${getOptionLabel(ahuConstructionOptions, selectedAhuRecord.constructionType)}` : ''})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button type="button" onClick={() => handleClearItemForIndex(itemIndex)} className="text-red-600 hover:text-red-800 text-xs font-semibold px-2 py-1 bg-white border border-red-200 rounded shadow-xs shrink-0 cursor-pointer">
+                                    Change AHU
+                                  </button>
+                                </div>
+                              )}
+
+                              {!isAhuMode && selectedCatalogItem && (
                                 <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--primary-800)', backgroundColor: 'var(--primary-50)', padding: '8px 10px', borderRadius: '4px', border: '1px solid var(--primary-200)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                   <div>
                                     Catalog Item Selected: <strong>{selectedCatalogItem.itemName}</strong> ({selectedCatalogItem.itemCode})
@@ -1733,7 +2317,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                                 </div>
                               )}
 
-                              {!selectedCatalogItem && (
+                              {!isAhuMode && !selectedCatalogItem && (
                                 <div style={{ marginTop: '8px', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: itemObj.saveToCatalog ? '1.5px solid #3b82f6' : '1px solid #cbd5e1', transition: 'all 0.2s ease-in-out' }}>
                                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: canCreateItem ? 'pointer' : 'not-allowed', fontSize: '13px', fontWeight: 600, color: itemObj.saveToCatalog ? '#1d4ed8' : 'var(--neutral-800)' }}>
                                     <input
@@ -2114,8 +2698,22 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                             </Select>
                           </FormField>
 
+                          {/* AHU DYNAMIC CONFIGURATION VS FILTER CONSTRUCTION/DIMENSIONS */}
+                          {isAhuMode && (
+                            <div style={{ gridColumn: 'span 2' }}>
+                              <AhuEnquirySection
+                                ahuId={itemObj.ahuId}
+                                airflowInputUnit={itemObj.airflowInputUnit}
+                                airflowInputValue={itemObj.airflowInputValue}
+                                onAirflowChange={(flowData) => handleAhuAirflowChangeForIndex(itemIndex, flowData)}
+                                onAhuDetailLoaded={(detailDoc) => handleAhuDetailLoadedForIndex(itemIndex, detailDoc)}
+                                disabled={submitting}
+                              />
+                            </div>
+                          )}
+
                           {/* CONSTRUCTION TYPE SEGMENTED SWITCHER CARDS */}
-                          {(() => {
+                          {!isAhuMode && (() => {
                             const isFlange = (itemObj.constructionType || 'FLANGE').toUpperCase() === 'FLANGE';
                             const hasCatalogItem = Boolean(itemObj.item);
 
@@ -2377,7 +2975,7 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
                         {/* Item Remarks */}
                         <FormField label="Item Remarks / Special Requirements">
                           <Input
-                            placeholder="Enter specific notes for this filter item..."
+                            placeholder={isAhuMode ? 'Enter specific notes for this AHU requirement...' : 'Enter specific notes for this filter item...'}
                             value={itemObj.remarks}
                             onChange={(e) => handleItemFieldChange(itemIndex, 'remarks', e.target.value)}
                             disabled={submitting}

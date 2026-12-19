@@ -16,6 +16,7 @@ import Modal from '../../components/ui/Modal';
 import { Textarea } from '../../components/ui/FormField';
 import PurchaseOrderAmendmentModal from './PurchaseOrderAmendmentModal';
 import PurchaseOrderAmendmentDetailModal from './PurchaseOrderAmendmentDetailModal';
+import { formatOrderMoney } from '../../utils/purchaseOrderPricing';
 import {
   ArrowLeft,
   Edit,
@@ -33,9 +34,11 @@ import {
   UserCheck,
   Truck,
   Eye,
-  Paperclip
+  Paperclip,
+  Download
 } from 'lucide-react';
 import PurchaseOrderPCatModal from './PurchaseOrderPCatModal';
+import { downloadPurchaseOrderPdf } from '../../services/purchaseOrderService';
 
 const PO_TYPE_LABELS = {
   GENERAL_PO: 'General PO',
@@ -170,6 +173,17 @@ const PurchaseOrderDetail = () => {
             >
               <ArrowLeft size={14} className="mr-1.5" />
               Back to Orders
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => downloadPurchaseOrderPdf(po._id)}
+              className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+              title="Download Purchase Order PDF"
+            >
+              <Download size={14} className="mr-1.5 text-emerald-600" />
+              Download PDF
             </Button>
 
             <Button
@@ -315,6 +329,16 @@ const PurchaseOrderDetail = () => {
           <div className="text-xs text-slate-500 font-mono">
             Code: <span className="text-slate-800">{po.supplierCodeSnapshot || po.supplier?.supplierCode || po.supplier?.partyCode || 'N/A'}</span>
           </div>
+          {(po.supplierContactPersonSnapshot || po.supplierPhoneSnapshot || po.supplier?.contactPerson || po.supplier?.phone) && (
+            <div className="text-[11px] text-slate-600">
+              {[po.supplierContactPersonSnapshot || po.supplier?.contactPerson, po.supplierPhoneSnapshot || po.supplier?.phone || po.supplier?.mobile].filter(Boolean).join(' · ')}
+            </div>
+          )}
+          {(po.supplierAddressSnapshot || po.supplier?.address) && (
+            <div className="text-[11px] text-slate-500 line-clamp-2">
+              {po.supplierAddressSnapshot || po.supplier?.address}
+            </div>
+          )}
         </div>
 
         {/* Department & References */}
@@ -361,19 +385,25 @@ const PurchaseOrderDetail = () => {
       {/* TERMS & REMARKS CARD */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-3">
         <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2 flex items-center gap-2">
-          <FileText size={16} className="text-blue-600" /> Payment & Delivery Terms
+          <FileText size={16} className="text-blue-600" /> Commercial Terms & Delivery Details
         </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div>
-            <span className="font-semibold text-slate-500 block mb-1">Payment Terms:</span>
+            <span className="font-semibold text-slate-500 block mb-1">Delivery Term:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
-              {po.paymentTerms || 'Standard terms'}
+              {po.deliveryTerms || po.deliveryTermSnapshot?.termName || po.deliveryTerm?.termName || '—'}
             </div>
           </div>
           <div>
-            <span className="font-semibold text-slate-500 block mb-1">Delivery Terms (Incoterms):</span>
+            <span className="font-semibold text-slate-500 block mb-1">Payment Term:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
-              {po.deliveryTerms || 'Standard terms'}
+              {po.paymentTerms || po.paymentTermSnapshot?.termName || po.paymentTerm?.termName || '—'}
+            </div>
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500 block mb-1">Delivery Requirement:</span>
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
+              {po.deliveryRequirements || po.deliveryRequirementSnapshot?.termName || po.deliveryRequirement?.termName || '—'}
             </div>
           </div>
           <div>
@@ -382,7 +412,7 @@ const PurchaseOrderDetail = () => {
               {po.deliveryLocation || 'Default warehouse'}
             </div>
           </div>
-          <div className="md:col-span-3">
+          <div className="md:col-span-2 lg:col-span-4">
             <span className="font-semibold text-slate-500 block mb-1">Order Remarks & Special Instructions:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
               {po.remarks || 'No general remarks.'}
@@ -402,47 +432,73 @@ const PurchaseOrderDetail = () => {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
                 <th className="px-3 py-2.5 w-10 text-center">#</th>
-                <th className="px-3 py-2.5 w-28">Item Code</th>
+                <th className="px-3 py-2.5 w-32">Item Code / HSN</th>
                 <th className="px-3 py-2.5 min-w-[180px]">Item Description</th>
-                <th className="px-3 py-2.5 w-24 text-right">Qty</th>
+                <th className="px-3 py-2.5 w-20 text-right">Qty</th>
                 <th className="px-3 py-2.5 w-20">UOM</th>
-                <th className="px-3 py-2.5 w-24 text-right">Unit Rate</th>
-                <th className="px-3 py-2.5 w-20 text-right">Discount</th>
+                <th className="px-3 py-2.5 w-28 text-right">Unit Price</th>
+                <th className="px-3 py-2.5 w-20 text-right">Disc %</th>
+                <th className="px-3 py-2.5 w-24 text-right">Disc Amt</th>
+                <th className="px-3 py-2.5 w-28 text-right">Net Amt</th>
                 <th className="px-3 py-2.5 w-20 text-right">Tax %</th>
                 <th className="px-3 py-2.5 w-24 text-right">Tax Amt</th>
-                <th className="px-3 py-2.5 w-28 text-right">Line Amt</th>
+                <th className="px-3 py-2.5 w-28 text-right">Line Total</th>
                 <th className="px-3 py-2.5 w-28">Req. Date</th>
                 <th className="px-3 py-2.5 min-w-[120px]">Specs</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(po.items || []).map((item, idx) => (
+              {(po.items || []).map((item, idx) => {
+                const qty = Number(item.quantity) || 0;
+                const rate = Number(item.unitRate) || 0;
+                const gross = item.grossAmount !== undefined && item.grossAmount !== null ? Number(item.grossAmount) : qty * rate;
+                const discAmt = item.discountAmount !== undefined && item.discountAmount !== null ? Number(item.discountAmount) : (Number(item.discount) || 0);
+                const discPct = item.discountPercentage !== undefined && item.discountPercentage !== null
+                  ? Number(item.discountPercentage)
+                  : (gross > 0 && discAmt > 0 ? Math.round(((discAmt / gross) * 100 + Number.EPSILON) * 100) / 100 : 0);
+                const netAmt = item.netAmount !== undefined && item.netAmount !== null ? Number(item.netAmount) : Math.max(0, gross - discAmt);
+                const orderCurrency = po.currency || 'INR';
+
+                return (
                 <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
                   <td className="px-3 py-2.5 text-center text-slate-400 font-medium">{idx + 1}</td>
-                  <td className="px-3 py-2.5 font-mono font-semibold text-slate-800">{item.itemCodeSnapshot || item.item?.itemCode || '—'}</td>
+                  <td className="px-3 py-2.5 font-mono font-semibold text-slate-800">
+                    <div>{item.itemCodeSnapshot || item.item?.itemCode || '—'}</div>
+                    {(item.hsnCodeSnapshot || item.item?.hsnCode) && (
+                      <div className="text-[10.5px] font-normal text-slate-500">
+                        HSN: {item.hsnCodeSnapshot || item.item?.hsnCode}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5">
                     <div className="font-semibold text-slate-900">{item.itemNameSnapshot || item.item?.itemName || '—'}</div>
                   </td>
                   <td className="px-3 py-2.5 text-right font-bold text-slate-900">
-                    {(Number(item.quantity) || 0).toLocaleString('en-IN')}
+                    {qty.toLocaleString('en-IN')}
                   </td>
                   <td className="px-3 py-2.5 font-semibold text-slate-700">
                     {item.uomCodeSnapshot || item.uom?.uomCode || '—'}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono">
-                    ₹ {(Number(item.unitRate) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {formatOrderMoney(rate, orderCurrency)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                    {discPct}%
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono text-amber-700">
-                    ₹ {(Number(item.discount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {formatOrderMoney(discAmt, orderCurrency)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-900">
+                    {formatOrderMoney(netAmt, orderCurrency)}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono">
                     {Number(item.taxRate) || 0}%
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono text-sky-700">
-                    ₹ {(Number(item.tax) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {formatOrderMoney(Number(item.tax) || 0, orderCurrency)}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">
-                    ₹ {(Number(item.lineAmount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {formatOrderMoney(Number(item.lineAmount) || 0, orderCurrency)}
                   </td>
                   <td className="px-3 py-2.5 text-slate-600">
                     {item.requiredDate ? new Date(item.requiredDate).toLocaleDateString('en-GB') : '—'}
@@ -451,7 +507,8 @@ const PurchaseOrderDetail = () => {
                     {item.specification || '—'}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -464,28 +521,39 @@ const PurchaseOrderDetail = () => {
             <IndianRupee size={16} className="text-blue-600" /> Authoritative Financial Totals
           </h4>
           <div className="flex justify-between text-slate-600">
-            <span>Total Subtotal:</span>
-            <span>₹ {(Number(po.subtotal) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span>Subtotal (Gross):</span>
+            <span className="font-mono">{formatOrderMoney(Number(po.subtotal) || 0, po.currency)}</span>
           </div>
           <div className="flex justify-between text-red-600">
             <span>Total Discount:</span>
-            <span>- ₹ {(Number(po.totalDiscount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="font-mono">- {formatOrderMoney(Number(po.totalDiscount) || 0, po.currency)}</span>
+          </div>
+          <div className="flex justify-between font-semibold text-slate-800 border-t border-slate-100 pt-1">
+            <span>Taxable Amount:</span>
+            <span className="font-mono">
+              {formatOrderMoney(
+                po.taxableAmount !== undefined && po.taxableAmount !== null
+                  ? Number(po.taxableAmount)
+                  : Math.max(0, (Number(po.subtotal) || 0) - (Number(po.totalDiscount) || 0)),
+                po.currency
+              )}
+            </span>
           </div>
           <div className="flex justify-between text-slate-600">
-            <span>Total Tax:</span>
-            <span>+ ₹ {(Number(po.totalTax) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span>Applicable GST / Taxes:</span>
+            <span className="font-mono">+ {formatOrderMoney(Number(po.totalTax) || 0, po.currency)}</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Freight Charges:</span>
-            <span>+ ₹ {(Number(po.freight) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="font-mono">+ {formatOrderMoney(Number(po.freight) || 0, po.currency)}</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Other Charges:</span>
-            <span>+ ₹ {(Number(po.otherCharges) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="font-mono">+ {formatOrderMoney(Number(po.otherCharges) || 0, po.currency)}</span>
           </div>
           <div className="border-t border-slate-200 pt-2 flex justify-between items-center text-sm font-bold text-slate-900">
             <span>Grand Total:</span>
-            <span className="text-blue-700 text-base">₹ {(Number(po.grandTotal) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="text-blue-700 font-mono text-base">{formatOrderMoney(Number(po.grandTotal) || 0, po.currency)}</span>
           </div>
         </div>
       </div>

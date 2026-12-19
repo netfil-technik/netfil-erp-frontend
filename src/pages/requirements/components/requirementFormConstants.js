@@ -103,3 +103,106 @@ export const resolveItemTechnicalSpecs = (itemObj = null, fallbackDims = {}) => 
     noOfFolds: resolvedNoOfFolds,
   };
 };
+
+export const CMH_TO_CFM_FACTOR = 0.5885777787;
+
+export const INITIAL_AHU_FILTERS = Object.freeze({
+  ahuType: '',
+  constructionType: '',
+  insulationType: '',
+  uom: '',
+});
+
+export const formatAirflowNumber = (num) => {
+  if (num === null || num === undefined || num === '' || !Number.isFinite(Number(num))) {
+    return '';
+  }
+  const rounded = Number(Number(num).toFixed(2));
+  return Number.isNaN(rounded) ? '' : String(rounded === 0 ? 0 : rounded);
+};
+
+export const convertAirflow = (rawValue, fromUnit = 'CMH') => {
+  const normalizedUnit = String(fromUnit || 'CMH').trim().toUpperCase() === 'CFM' ? 'CFM' : 'CMH';
+  const convertedUnit = normalizedUnit === 'CFM' ? 'CMH' : 'CFM';
+
+  if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') {
+    return {
+      isValid: true,
+      isEmpty: true,
+      inputUnit: normalizedUnit,
+      inputValue: null,
+      cfm: '',
+      cmh: '',
+      convertedUnit,
+      convertedValue: '',
+      error: '',
+    };
+  }
+
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      isValid: false,
+      isEmpty: false,
+      inputUnit: normalizedUnit,
+      inputValue: null,
+      cfm: '',
+      cmh: '',
+      convertedUnit,
+      convertedValue: '',
+      error: 'Airflow value must be a valid non-negative number.',
+    };
+  }
+
+  if (normalizedUnit === 'CMH') {
+    const formattedCmh = formatAirflowNumber(num);
+    const formattedCfm = formatAirflowNumber(num * CMH_TO_CFM_FACTOR);
+    return {
+      isValid: true,
+      isEmpty: false,
+      inputUnit: 'CMH',
+      inputValue: num,
+      cmh: formattedCmh,
+      cfm: formattedCfm,
+      convertedUnit: 'CFM',
+      convertedValue: formattedCfm,
+      error: '',
+    };
+  }
+
+  const formattedCfm = formatAirflowNumber(num);
+  const formattedCmh = formatAirflowNumber(num / CMH_TO_CFM_FACTOR);
+  return {
+    isValid: true,
+    isEmpty: false,
+    inputUnit: 'CFM',
+    inputValue: num,
+    cfm: formattedCfm,
+    cmh: formattedCmh,
+    convertedUnit: 'CMH',
+    convertedValue: formattedCmh,
+    error: '',
+  };
+};
+
+export const isAhuItemCategory = (categoryDoc) => {
+  if (!categoryDoc || typeof categoryDoc !== 'object') return false;
+  const code = String(categoryDoc.categoryCode || '').trim().toUpperCase();
+  const name = String(categoryDoc.categoryName || '').trim().toUpperCase();
+  if (code === 'AHU' || name === 'AHU') return true;
+  const groupTypes = categoryDoc.itemGroup?.applicableProductTypes;
+  if (Array.isArray(groupTypes) && groupTypes.length === 1 && String(groupTypes[0]).toUpperCase() === 'AHU') {
+    return true;
+  }
+  return false;
+};
+
+export const isAhuCatalogItem = (itemDoc) => {
+  if (!itemDoc || typeof itemDoc !== 'object') return false;
+  return String(itemDoc.productType || '').trim().toUpperCase() === 'AHU';
+};
+
+export const isStrictAhuDetailMatching = (ahuDetail, selectedAhuId) => {
+  if (!ahuDetail || !selectedAhuId) return false;
+  return String(ahuDetail._id || '') === String(selectedAhuId);
+};

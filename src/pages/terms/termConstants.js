@@ -1,10 +1,11 @@
-import { Truck, CreditCard, Clock, Box, Ship } from 'lucide-react';
+import { Truck, CreditCard, Clock, Box, Ship, ClipboardCheck } from 'lucide-react';
 
 export const TAB_DELIVERY = 'DELIVERY';
 export const TAB_PAYMENT = 'PAYMENT';
 export const TAB_LEAD_TIME = 'LEAD_TIME';
 export const TAB_MODEL = 'MODEL';
 export const TAB_MODE_OF_TRANSPORT = 'MODE_OF_TRANSPORT';
+export const TAB_DELIVERY_REQUIREMENT = 'DELIVERY_REQUIREMENT';
 export const TAB_ALL = 'ALL';
 
 export const normalizeTermType = (type) => {
@@ -22,6 +23,13 @@ export const normalizeTermType = (type) => {
     key === 'MODE_OF_TRANSPORT_TERM'
   ) {
     return TAB_MODE_OF_TRANSPORT;
+  }
+  if (
+    key === 'DELIVERY_REQUIREMENT' ||
+    key === 'DELIVERY_REQUIREMENTS' ||
+    key === 'DELIVERYREQUIREMENT'
+  ) {
+    return TAB_DELIVERY_REQUIREMENT;
   }
   return key;
 };
@@ -77,6 +85,16 @@ export const TERM_TYPE_META = {
     iconTextClass: 'text-cyan-600',
     example: 'Road Transport (ROAD), Air Transport (AIR), Sea Transport (SEA)',
   },
+  [TAB_DELIVERY_REQUIREMENT]: {
+    value: TAB_DELIVERY_REQUIREMENT,
+    label: 'Delivery Requirement',
+    pluralLabel: 'Delivery Requirements',
+    icon: ClipboardCheck,
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    pillIconClass: 'bg-teal-100 text-teal-700',
+    iconTextClass: 'text-teal-600',
+    example: 'Door delivery to Plant 1 with test certificate & palletized packing',
+  },
 };
 
 export const TERM_TYPE_LIST = [
@@ -84,6 +102,7 @@ export const TERM_TYPE_LIST = [
   TERM_TYPE_META[TAB_PAYMENT],
   TERM_TYPE_META[TAB_LEAD_TIME],
   TERM_TYPE_META[TAB_MODE_OF_TRANSPORT],
+  TERM_TYPE_META[TAB_DELIVERY_REQUIREMENT],
 ];
 
 export const getTermTypeMeta = (type) => {
@@ -115,12 +134,70 @@ export const groupActiveTermsByType = (termsData) => {
           ? termsData
           : [];
 
-  const active = allTerms.filter((t) => t.isActive !== false);
+  const active = allTerms.filter((t) => t.isActive !== false && t.status !== 'inactive');
   return {
     deliveryTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_DELIVERY),
     paymentTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_PAYMENT),
     leadTimeTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_LEAD_TIME),
     modelTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_MODEL),
     transportModeTermsList: active.filter((t) => normalizeTermType(t.termType) === TAB_MODE_OF_TRANSPORT),
+    deliveryRequirementTermsList: active.filter(
+      (t) => normalizeTermType(t.termType) === TAB_DELIVERY_REQUIREMENT
+    ),
   };
+};
+
+/**
+ * Builds dropdown options from active Term Master entries while preserving an
+ * already-saved historical term if it was later deactivated.
+ */
+export const buildMasterTermSelectOptions = (
+  activeTerms = [],
+  savedTermId = '',
+  savedSnapshot = null,
+  savedText = ''
+) => {
+  const seen = new Set();
+  const options = [];
+
+  for (const t of Array.isArray(activeTerms) ? activeTerms : []) {
+    if (!t || !t._id) continue;
+    const idStr = String(t._id);
+    if (seen.has(idStr)) continue;
+    seen.add(idStr);
+    options.push({
+      _id: idStr,
+      termName: t.termName || '',
+      description: t.description || '',
+      label: formatMasterTermValue(t),
+      isInactiveHistorical: false,
+    });
+  }
+
+  const cleanSavedId =
+    savedTermId && typeof savedTermId === 'object'
+      ? String(savedTermId._id || savedTermId.id || '')
+      : String(savedTermId || '').trim();
+
+  if (cleanSavedId && !seen.has(cleanSavedId)) {
+    const histName =
+      savedSnapshot?.termName ||
+      (typeof savedTermId === 'object' ? savedTermId.termName : '') ||
+      savedText ||
+      'Saved Historical Term';
+    const histDesc =
+      savedSnapshot?.description ||
+      (typeof savedTermId === 'object' ? savedTermId.description : '') ||
+      '';
+    const baseLabel = histDesc ? `${histName} - ${histDesc}` : histName;
+    options.unshift({
+      _id: cleanSavedId,
+      termName: histName,
+      description: histDesc,
+      label: `${baseLabel} (Inactive / Historical)`,
+      isInactiveHistorical: true,
+    });
+  }
+
+  return options;
 };

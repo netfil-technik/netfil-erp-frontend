@@ -28,14 +28,51 @@ export const quotationsApi = apiSlice.injectEndpoints({
       providesTags: (result, error, id) => [{ type: 'Quotations', id }],
     }),
     getQuotationSuggestions: builder.query({
-      query: ({ customerId, itemId }) => ({
-        url: '/quotations/suggestions',
-        method: 'get',
-        params: { customerId, itemId },
-      }),
-      providesTags: (result, error, { customerId, itemId }) => [
-        { type: 'Quotations', id: `SUGGESTION_${customerId}_${itemId}` },
-      ],
+      query: (arg = {}) => {
+        const {
+          customerId,
+          itemId,
+          matchType,
+          cmh,
+          ahuCmh,
+          ahuType,
+          constructionType,
+          ahuConstructionType,
+        } = arg || {};
+        const params = {};
+        if (customerId) params.customerId = customerId;
+        if (itemId) params.itemId = itemId;
+        if (matchType) params.matchType = matchType;
+        if (ahuCmh !== undefined && ahuCmh !== null && ahuCmh !== '') params.ahuCmh = ahuCmh;
+        if (cmh !== undefined && cmh !== null && cmh !== '') params.cmh = cmh;
+        if (ahuType) params.ahuType = ahuType;
+        if (ahuConstructionType) params.ahuConstructionType = ahuConstructionType;
+        if (constructionType) params.constructionType = constructionType;
+        return {
+          url: '/quotations/suggestions',
+          method: 'get',
+          params,
+        };
+      },
+      providesTags: (result, error, arg = {}) => {
+        const {
+          customerId,
+          itemId,
+          matchType,
+          ahuCmh,
+          cmh,
+          ahuType,
+          ahuConstructionType,
+          constructionType,
+        } = arg || {};
+        if (String(matchType || '').toUpperCase() === 'AHU') {
+          return [{
+            type: 'Quotations',
+            id: `AHU_SUGGESTION_${customerId}_${ahuCmh ?? cmh}_${ahuType}_${ahuConstructionType ?? constructionType}`,
+          }];
+        }
+        return [{ type: 'Quotations', id: `SUGGESTION_${customerId}_${itemId}` }];
+      },
     }),
     getQuotationRemindersSummary: builder.query({
       query: () => ({

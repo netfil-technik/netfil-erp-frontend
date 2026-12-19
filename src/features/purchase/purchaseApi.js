@@ -97,6 +97,13 @@ export const purchaseApi = apiSlice.injectEndpoints({
       }),
       providesTags: (result, error, id) => [{ type: 'PurchaseEnquiries', id }],
     }),
+    getEligibleSuppliersForEnquiry: builder.query({
+      query: (params = {}) => ({
+        url: '/purchase-enquiries/eligible-suppliers',
+        method: 'get',
+        params,
+      }),
+    }),
     createPurchaseEnquiry: builder.mutation({
       query: (data) => ({
         url: '/purchase-enquiries',
@@ -159,6 +166,13 @@ export const purchaseApi = apiSlice.injectEndpoints({
         method: 'get',
       }),
       providesTags: (result, error, id) => [{ type: 'PurchaseOrders', id }],
+    }),
+    getPurchaseEnquiryPricingForPO: builder.query({
+      query: (enquiryId) => ({
+        url: `/purchase-orders/enquiry-pricing/${enquiryId}`,
+        method: 'get',
+      }),
+      keepUnusedDataFor: 0,
     }),
     createPurchaseOrder: builder.mutation({
       query: (data) => ({
@@ -334,6 +348,8 @@ export const {
   useLazyGetPurchaseEnquiriesQuery,
   useGetPurchaseEnquiryByIdQuery,
   useLazyGetPurchaseEnquiryByIdQuery,
+  useGetEligibleSuppliersForEnquiryQuery,
+  useLazyGetEligibleSuppliersForEnquiryQuery,
   useCreatePurchaseEnquiryMutation,
   useUpdatePurchaseEnquiryMutation,
   useUpdatePurchaseEnquiryStatusMutation,
@@ -343,6 +359,8 @@ export const {
   useLazyGetPurchaseOrdersQuery,
   useGetPurchaseOrderByIdQuery,
   useLazyGetPurchaseOrderByIdQuery,
+  useGetPurchaseEnquiryPricingForPOQuery,
+  useLazyGetPurchaseEnquiryPricingForPOQuery,
   useCreatePurchaseOrderMutation,
   useUpdatePurchaseOrderMutation,
   useUpdatePurchaseOrderStatusMutation,

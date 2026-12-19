@@ -4,6 +4,7 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select, Textarea } from '../../components/ui/FormField';
 import { useCreatePurchaseOrderAmendmentMutation } from '../../features/purchase/purchaseApi';
+import { resolveCatalogApprovedPrice } from '../../utils/purchaseOrderPricing';
 import { Plus, Trash2, Save, FileEdit } from 'lucide-react';
 
 const PurchaseOrderAmendmentModal = ({
@@ -38,20 +39,31 @@ const PurchaseOrderAmendmentModal = ({
   // Line items state for amendment
   const [lineItems, setLineItems] = useState(() => {
     if (Array.isArray(purchaseOrder.items) && purchaseOrder.items.length > 0) {
-      return purchaseOrder.items.map((i) => ({
-        item: i.item?._id || i.item || '',
-        itemCode: i.itemCodeSnapshot || i.item?.itemCode || '',
-        itemName: i.itemNameSnapshot || i.item?.itemName || '',
-        quantity: i.quantity || 1,
-        uom: i.uom?._id || i.uom || '',
-        uomCode: i.uomCodeSnapshot || i.uom?.uomCode || '',
-        unitRate: i.unitRate || 0,
-        discount: i.discount || 0,
-        taxRate: i.taxRate || 0,
-        requiredDate: i.requiredDate ? new Date(i.requiredDate).toISOString().split('T')[0] : '',
-        specification: i.specification || '',
-        remarks: i.remarks || ''
-      }));
+      return purchaseOrder.items.map((i) => {
+        const qty = Number(i.quantity) || 1;
+        const rate = Number(i.unitRate) || 0;
+        const gross = i.grossAmount !== undefined ? Number(i.grossAmount) : qty * rate;
+        const pct =
+          i.discountPercentage !== undefined && i.discountPercentage !== null
+            ? Number(i.discountPercentage)
+            : gross > 0 && Number(i.discount) > 0
+              ? Math.round(((Number(i.discount) / gross) * 100 + Number.EPSILON) * 100) / 100
+              : 0;
+        return {
+          item: i.item?._id || i.item || '',
+          itemCode: i.itemCodeSnapshot || i.item?.itemCode || '',
+          itemName: i.itemNameSnapshot || i.item?.itemName || '',
+          quantity: qty,
+          uom: i.uom?._id || i.uom || '',
+          uomCode: i.uomCodeSnapshot || i.uom?.uomCode || '',
+          unitRate: rate,
+          discountPercentage: pct,
+          taxRate: i.taxRate || 0,
+          requiredDate: i.requiredDate ? new Date(i.requiredDate).toISOString().split('T')[0] : '',
+          specification: i.specification || '',
+          remarks: i.remarks || ''
+        };
+      });
     }
     return [];
   });
@@ -77,6 +89,7 @@ const PurchaseOrderAmendmentModal = ({
         defaultUomId = typeof targetItem.inventoryUom === 'object' ? targetItem.inventoryUom._id : targetItem.inventoryUom;
       }
       const matchingUom = uomsList.find((u) => u._id === defaultUomId);
+      const approved = resolveCatalogApprovedPrice(targetItem);
 
       updated[index] = {
         ...updated[index],
@@ -85,7 +98,8 @@ const PurchaseOrderAmendmentModal = ({
         itemName: targetItem.itemName || '',
         specification: updated[index].specification || targetItem.description || '',
         uom: defaultUomId || updated[index].uom,
-        uomCode: matchingUom ? matchingUom.uomCode : updated[index].uomCode
+        uomCode: matchingUom ? matchingUom.uomCode : updated[index].uomCode,
+        unitRate: approved.hasApprovedPrice ? approved.approvedUnitPrice : ''
       };
     } else {
       updated[index] = {
@@ -110,7 +124,7 @@ const PurchaseOrderAmendmentModal = ({
         uom: '',
         uomCode: '',
         unitRate: 0,
-        discount: 0,
+        discountPercentage: 0,
         taxRate: 0,
         requiredDate: '',
         specification: '',
@@ -163,6 +177,11 @@ const PurchaseOrderAmendmentModal = ({
         setError(`Line Item #${lineNo}: Unit rate cannot be negative.`);
         return;
       }
+      const discPct = Number(line.discountPercentage) || 0;
+      if (Number.isNaN(discPct) || discPct < 0 || discPct > 100) {
+        setError(`Line Item #${lineNo}: Discount percentage must be between 0% and 100%.`);
+        return;
+      }
     }
 
     const payload = {
@@ -182,7 +201,7 @@ const PurchaseOrderAmendmentModal = ({
         quantity: Number(li.quantity),
         uom: li.uom,
         unitRate: Number(li.unitRate) || 0,
-        discount: Number(li.discount) || 0,
+        discountPercentage: Number(li.discountPercentage) || 0,
         taxRate: Number(li.taxRate) || 0,
         specification: li.specification || '',
         requiredDate: li.requiredDate || null,
@@ -317,7 +336,7 @@ const PurchaseOrderAmendmentModal = ({
                   <th className="p-2 w-20">Qty</th>
                   <th className="p-2 w-24">UOM</th>
                   <th className="p-2 w-24">Unit Rate</th>
-                  <th className="p-2 w-20">Discount</th>
+                  <th className="p-2 w-20">Disc (%)</th>
                   <th className="p-2 w-20">Tax %</th>
                   <th className="p-2 min-w-[120px]">Specs</th>
                   <th className="p-2 w-10 text-center">Action</th>
@@ -384,8 +403,9 @@ const PurchaseOrderAmendmentModal = ({
                         type="number"
                         step="any"
                         min="0"
-                        value={line.discount}
-                        onChange={(e) => handleLineFieldChange(idx, 'discount', e.target.value)}
+                        max="100"
+                        value={line.discountPercentage ?? 0}
+                        onChange={(e) => handleLineFieldChange(idx, 'discountPercentage', e.target.value)}
                         className="text-right py-1"
                       />
                     </td>

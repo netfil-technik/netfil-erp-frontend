@@ -14,6 +14,10 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { Input, Select } from '../../components/ui/FormField';
 import ItemCategoryFormModal from './ItemCategoryFormModal';
 import ItemCategoryDetailModal from './ItemCategoryDetailModal';
+import {
+  DEFAULT_ITEM_CATEGORY_CODES,
+  isSystemInternalCategoryCode,
+} from '../../utils/itemCategoryHelpers';
 import { 
   Plus, 
   Search, 
@@ -22,11 +26,10 @@ import {
   Edit, 
   RefreshCw,
   Power,
-  Trash2,
-  CheckCircle2
+  Trash2
 } from 'lucide-react';
 
-const FIXED_CODES = ['RAW', 'FILTER', 'COIL', 'AHU'];
+const DEFAULT_CODES = DEFAULT_ITEM_CATEGORY_CODES;
 
 const ItemCategoryList = () => {
   const { hasPermission, user } = useAuth();
@@ -73,30 +76,19 @@ const ItemCategoryList = () => {
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
 
-  const isSystemCode = (code) => {
-    if (!code) return false;
-    const u = String(code).toUpperCase();
-    return (
-      u.startsWith('CAT-WO-') ||
-      u === 'CAT-INV' ||
-      u === 'CAT-OBOM' ||
-      u.startsWith('GP-WO-') ||
-      u === 'GP-INV' ||
-      u === 'GP-OBOM'
-    );
-  };
+  const isSystemCode = isSystemInternalCategoryCode;
 
   const itemCategories = useMemo(() => {
     const list = categoriesData?.itemCategories || categoriesData?.categories || (Array.isArray(categoriesData) ? categoriesData : []);
     const valid = list.filter((c) => !isSystemCode(c.categoryCode));
 
-    // Sort to show 4 fixed categories at the top (Raw, Filter, Coil, AHU)
+    // Sort default categories first (Raw, Filter, Coil, AHU), followed alphabetically
     return [...valid].sort((a, b) => {
-      const aFixed = FIXED_CODES.indexOf(a.categoryCode?.toUpperCase());
-      const bFixed = FIXED_CODES.indexOf(b.categoryCode?.toUpperCase());
-      if (aFixed !== -1 && bFixed !== -1) return aFixed - bFixed;
-      if (aFixed !== -1) return -1;
-      if (bFixed !== -1) return 1;
+      const aDefault = DEFAULT_CODES.indexOf(a.categoryCode?.toUpperCase());
+      const bDefault = DEFAULT_CODES.indexOf(b.categoryCode?.toUpperCase());
+      if (aDefault !== -1 && bDefault !== -1) return aDefault - bDefault;
+      if (aDefault !== -1) return -1;
+      if (bDefault !== -1) return 1;
       return (a.categoryName || '').localeCompare(b.categoryName || '');
     });
   }, [categoriesData]);
@@ -108,9 +100,12 @@ const ItemCategoryList = () => {
     const confirmMessage = `Are you sure you want to mark "${category.categoryName}" (${category.categoryCode}) as ${nextStatus}?`;
     if (!window.confirm(confirmMessage)) return;
 
+    setError('');
+    setSuccessMessage('');
     setActionLoading(category._id);
     try {
       await updateItemCategoryStatusMutation({ id: category._id, status: nextStatus }).unwrap();
+      setSuccessMessage(`Item category "${category.categoryName}" marked as ${nextStatus}.`);
     } catch (err) {
       console.error("Failed to update category status:", err);
       setError(err?.data?.message || err?.message || 'Failed to update category status');
@@ -177,37 +172,17 @@ const ItemCategoryList = () => {
       key: 'categoryCode',
       header: 'Category Code',
       width: '150px',
-      render: (val) => {
-        const isFixed = FIXED_CODES.includes(String(val).toUpperCase());
-        return (
-          <div className="flex items-center gap-1.5">
-            <span className="font-mono" style={{ fontWeight: 600, color: 'var(--primary-700)' }}>
-              {val}
-            </span>
-            {isFixed && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                Fixed
-              </span>
-            )}
-          </div>
-        );
-      },
+      render: (val) => (
+        <span className="font-mono" style={{ fontWeight: 600, color: 'var(--primary-700)' }}>
+          {val}
+        </span>
+      ),
     },
     {
       key: 'categoryName',
       header: 'Category Name',
       width: '200px',
-      render: (val, row) => {
-        const isFixed = FIXED_CODES.includes(String(row.categoryCode).toUpperCase());
-        return (
-          <div className="flex items-center gap-2">
-            <strong style={{ color: 'var(--neutral-900)' }}>{val}</strong>
-            {isFixed && (
-              <CheckCircle2 size={13} className="text-blue-500" title="Fixed System Category" />
-            )}
-          </div>
-        );
-      },
+      render: (val) => <strong style={{ color: 'var(--neutral-900)' }}>{val}</strong>,
     },
     {
       key: 'itemGroup',
@@ -245,75 +220,63 @@ const ItemCategoryList = () => {
       header: 'Actions',
       align: 'right',
       width: canDelete ? '240px' : '180px',
-      render: (_, row) => {
-        const isFixed = FIXED_CODES.includes(String(row.categoryCode).toUpperCase());
-        return (
-          <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+      render: (_, row) => (
+        <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={Eye}
+            onClick={() => {
+              setSelectedCategory(row);
+              setIsDetailOpen(true);
+            }}
+          >
+            View
+          </Button>
+          {canEdit && (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Edit}
+                onClick={() => {
+                  setEditingCategory(row);
+                  setIsFormOpen(true);
+                }}
+              >
+                Edit
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Power}
+                loading={actionLoading === row._id}
+                onClick={() => handleStatusToggle(row)}
+                title={row.status === 'active' ? 'Deactivate Category' : 'Activate Category'}
+                style={{
+                  color: row.status === 'active' ? 'var(--danger-600)' : 'var(--success-600)',
+                }}
+              >
+                {row.status === 'active' ? 'Deactivate' : 'Activate'}
+              </Button>
+            </>
+          )}
+          {canDelete && (
             <Button
               variant="ghost"
               size="sm"
-              icon={Eye}
-              onClick={() => {
-                setSelectedCategory(row);
-                setIsDetailOpen(true);
+              icon={Trash2}
+              onClick={() => handleDeleteClick(row)}
+              title="Delete Category"
+              style={{
+                color: 'var(--danger-600)',
               }}
             >
-              View
+              Delete
             </Button>
-            {canEdit && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Edit}
-                  onClick={() => {
-                    setEditingCategory(row);
-                    setIsFormOpen(true);
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Power}
-                  loading={actionLoading === row._id}
-                  onClick={() => handleStatusToggle(row)}
-                  title={row.status === 'active' ? 'Deactivate Category' : 'Activate Category'}
-                  style={{
-                    color: row.status === 'active' ? 'var(--danger-600)' : 'var(--success-600)',
-                  }}
-                >
-                  {row.status === 'active' ? 'Deactivate' : 'Activate'}
-                </Button>
-              </>
-            )}
-            {canDelete && (
-              isFixed ? (
-                <span
-                  className="text-[11px] text-slate-400 italic px-2 py-1"
-                  title="Fixed system categories cannot be deleted"
-                >
-                  System
-                </span>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Trash2}
-                  onClick={() => handleDeleteClick(row)}
-                  title="Delete Category"
-                  style={{
-                    color: 'var(--danger-600)',
-                  }}
-                >
-                  Delete
-                </Button>
-              )
-            )}
-          </div>
-        );
-      },
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -321,7 +284,7 @@ const ItemCategoryList = () => {
     <div>
       <PageHeader
         title="Item Categories"
-        description="Predefined system categories (Raw, Filter, Coil, AHU) and category technical specifications."
+        description="Manage Item Categories (Raw, Filter, Coil, AHU, and custom categories) and category technical specifications."
         breadcrumbs={[
           { label: 'Home', path: '/dashboard' },
           { label: 'Item Master' },

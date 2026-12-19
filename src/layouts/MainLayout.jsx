@@ -54,6 +54,8 @@ import {
   Gauge,
   History,
   ArrowRightLeft,
+  Activity,
+  IndianRupee,
 } from 'lucide-react';
 
 const MainLayout = () => {
@@ -165,7 +167,7 @@ const MainLayout = () => {
   // Auto-expand parent group on route change
   useEffect(() => {
     const path = location.pathname;
-    const itemMasterPaths = ['/uoms', '/items', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master'];
+    const itemMasterPaths = ['/uoms', '/items', '/filters', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master', '/ahus', '/ahu-components'];
     const isItemMasterChild = itemMasterPaths.some((p) => path.startsWith(p));
 
     const partyMasterPaths = ['/clients', '/parties', '/terms'];
@@ -183,7 +185,7 @@ const MainLayout = () => {
     const purchasePaths = ['/suppliers', '/purchase-enquiries', '/purchase-orders', '/goods-receipts', '/quality-inspections'];
     const isPurchaseChild = purchasePaths.some((p) => path.startsWith(p));
 
-    const storePaths = ['/purchase-requisitions', '/stores', '/inventory'];
+    const storePaths = ['/purchase-requisitions', '/stores', '/inventory', '/raw-materials'];
     const isStoreChild = storePaths.some((p) => path.startsWith(p));
 
     const updates = {};
@@ -314,6 +316,7 @@ const MainLayout = () => {
     const map = {
       '/dashboard': [{ label: 'Operations' }, { label: 'Dashboard' }],
       '/employees': [{ label: 'Organization' }, { label: 'Employee Master' }],
+      '/employee-tracking': [{ label: 'Organization' }, { label: 'Employee Tracking' }],
       '/users': [{ label: 'Security' }, { label: 'User Accounts' }],
       '/roles': [{ label: 'Security' }, { label: 'Role Management' }],
       '/departments': [{ label: 'Organization' }, { label: 'Departments' }],
@@ -339,6 +342,7 @@ const MainLayout = () => {
       '/order-boms': [{ label: 'BOM' }, { label: 'Order BOMs' }],
       '/work-orders': [{ label: 'Shop Floor' }, { label: 'Work Orders' }],
       '/stores': [{ label: 'Store' }, { label: 'Store Management' }],
+      '/raw-materials': [{ label: 'Store & Inventory' }, { label: 'Add Raw Material' }],
       '/inventory': [{ label: 'Store' }, { label: 'Inventory & Stock On Hand' }],
       '/inventory/transactions': [{ label: 'Store' }, { label: 'Stock Movement Ledger' }],
       '/purchase-requisitions': [{ label: 'Store' }, { label: 'Purchase Requisitions' }],
@@ -347,7 +351,14 @@ const MainLayout = () => {
       '/goods-receipts': [{ label: 'Purchase & Procurement' }, { label: 'Goods Receipts (GRN)' }],
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
+      '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
+      '/ahus': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Catalog' }],
+      '/ahu-components': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Components' }],
+      '/filters': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'Filter Master' }],
     };
+    if (path.startsWith('/ahus/')) {
+      return [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Details' }];
+    }
     return map[path] || [{ label: 'Workspace' }];
   };
 
@@ -363,10 +374,12 @@ const MainLayout = () => {
       title: 'ORGANIZATION & SECURITY',
       items: [
         { label: 'Employees', path: '/employees', icon: Users, permission: 'EMPLOYEE_VIEW' },
+        { label: 'Employee Tracking', path: '/employee-tracking', icon: Activity, permission: 'employee_tracking.view' },
         { label: 'User Accounts', path: '/users', icon: UserCheck, permission: 'USER_VIEW' },
         { label: 'Role Management', path: '/roles', icon: Shield, permission: 'ROLE_VIEW' },
         { label: 'Departments', path: '/departments', icon: Building2, permission: 'DEPARTMENT_VIEW' },
         { label: 'Master Approvals', path: '/admin/approvals', icon: ShieldCheck, adminOnly: true },
+        { label: 'Raw Material Price Approvals', path: '/raw-material-price-approvals', icon: IndianRupee, permission: 'RAW_MATERIAL_PRICE_APPROVE' },
       ],
     },
     {
@@ -399,6 +412,7 @@ const MainLayout = () => {
             { label: 'Stock On Hand', path: '/inventory', icon: Package, permission: ['INVENTORY_STOCK_VIEW', 'STORE_VIEW'], hidden: true /* Temporarily hidden per change request */ },
             { label: 'Stock Movement Ledger', path: '/inventory/transactions', icon: History, permission: ['INVENTORY_STOCK_VIEW', 'STORE_VIEW'], hidden: true /* Temporarily hidden per change request */ },
             { label: 'Store Management', path: '/stores', icon: Layers, permission: 'STORE_VIEW' },
+            { label: 'Add Raw Material', path: '/raw-materials', icon: Package, permission: 'RAW_MATERIAL_CREATE' },
             { label: 'Purchase Requisitions', path: '/purchase-requisitions', icon: ClipboardList, permission: 'PURCHASE_REQUISITION_VIEW' },
           ],
         },
@@ -474,6 +488,7 @@ const MainLayout = () => {
     { label: 'Stock On Hand', path: '/inventory', category: 'Store', permission: ['INVENTORY_STOCK_VIEW', 'STORE_VIEW'], hidden: true /* Temporarily hidden per change request */ },
     { label: 'Stock Movement Ledger', path: '/inventory/transactions', category: 'Store', permission: ['INVENTORY_STOCK_VIEW', 'STORE_VIEW'], hidden: true /* Temporarily hidden per change request */ },
     { label: 'Store Management', path: '/stores', category: 'Store', permission: 'STORE_VIEW' },
+    { label: 'Add Raw Material', path: '/raw-materials', category: 'Store', permission: 'RAW_MATERIAL_CREATE' },
     { label: 'Purchase Requisitions', path: '/purchase-requisitions', category: 'Store', permission: 'PURCHASE_REQUISITION_VIEW' },
     { label: 'Purchase Enquiries', path: '/purchase-enquiries', category: 'Purchase', permission: 'PURCHASE_ENQUIRY_VIEW' },
     { label: 'Purchase Orders', path: '/purchase-orders', category: 'Purchase', permission: 'PURCHASE_ORDER_VIEW' },
@@ -495,8 +510,10 @@ const MainLayout = () => {
     { label: 'Order BOMs', path: '/order-boms', category: 'BOM', permission: 'ORDER_BOM_VIEW' },
     { label: 'Work Orders', path: '/work-orders', category: 'Production', permission: 'WORK_ORDER_VIEW' },
     { label: 'Employee Master', path: '/employees', category: 'Organization', permission: 'EMPLOYEE_VIEW' },
+    { label: 'Employee Tracking', path: '/employee-tracking', category: 'Organization', permission: 'employee_tracking.view' },
     { label: 'User Accounts', path: '/users', category: 'Security', permission: 'USER_VIEW' },
     { label: 'Role Management', path: '/roles', category: 'Security', permission: 'ROLE_VIEW' },
+    { label: 'Raw Material Price Approvals', path: '/raw-material-price-approvals', category: 'Administration', permission: 'RAW_MATERIAL_PRICE_APPROVE' },
   ].filter((item) => !item.hidden && (!item.permission || hasPermission(item.permission)));
 
 const filteredQuickJumps = quickJumpItems.filter((i) =>

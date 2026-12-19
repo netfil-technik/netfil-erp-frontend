@@ -292,6 +292,26 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
               data: { items: [{ _id: "i1", itemName: "HEPA Filter", itemCode: "HF-1", hsnCode: "8421", unitPrice: 1000 }] },
               isLoading: false,
             }),
+            useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: {} } }),
+            useGetCoilTypesQuery: () => ({ data: { coilTypes: [] } }),
+            useLazyGetCoilsByParentQuery: () => [() => ({ unwrap: async () => ({ coils: [] }) })],
+          };
+        }
+        if (spec.endsWith("ahuApi")) {
+          return {
+            useGetAhuMetaQuery: () => ({ data: {} }),
+            useGetAhusQuery: () => ({ data: { ahus: [] }, isLoading: false }),
+            useLazyGetAhuByIdQuery: () => [() => ({ unwrap: async () => ({}) })],
+          };
+        }
+        if (spec.endsWith("ahuConstants")) {
+          return {
+            AHU_TYPE_OPTIONS: [],
+            AHU_CONSTRUCTION_TYPE_OPTIONS: [],
+            AHU_INSULATION_TYPE_OPTIONS: [],
+            getOptionLabel: (_opts, v) => v || "",
+            formatSkinSpecLabel: () => "",
+            getCoilDisplayLabel: () => "",
           };
         }
         if (spec.endsWith("employeesApi")) {
@@ -321,7 +341,7 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
         if (spec.includes("FormField")) {
           return { Input: mk("input"), Select: mk("select"), AsyncSelect: mk("async-select") };
         }
-        if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
+        if (spec.includes("Modal") || spec.includes("ConfirmDialog") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
         if (spec.includes("QuotationRateSuggestion") || spec.includes("DrawingSelector")) return mk("div");
         if (spec === "lucide-react") return noopProxy;
         throw new Error(`Unexpected import: ${spec}`);

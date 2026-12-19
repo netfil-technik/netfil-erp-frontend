@@ -2,6 +2,7 @@ import React from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
+import { formatItemCodeWithCategory } from '../../utils/itemListingFilters';
 import { Trash2, Package, ShieldAlert, Layers, Tag } from 'lucide-react';
 
 const DeleteItemModal = ({
@@ -12,6 +13,8 @@ const DeleteItemModal = ({
   loading = false,
 }) => {
   if (!isOpen || !item) return null;
+
+  const displayItemCode = formatItemCodeWithCategory(item.itemCode, item.itemCategory?.categoryCode);
 
   return (
     <Modal
@@ -60,7 +63,7 @@ const DeleteItemModal = ({
                 </h4>
                 <div className="flex items-center gap-2 mt-0.5">
                   <span className="font-mono text-[11px] font-semibold text-primary-700 bg-primary-50/70 px-1.5 py-0.5 rounded border border-primary-150">
-                    {item.itemCode}
+                    {displayItemCode}
                   </span>
                   {item.inventoryUom?.uomCode && (
                     <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
