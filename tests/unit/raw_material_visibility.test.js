@@ -151,6 +151,7 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
           };
         }
         if (id === "../utils/sidebarHover") return hoverMod.exports;
+        if (id === "../constants/certificateTypes") return { CERTIFICATE_TYPES: [], CERTIFICATE_TYPE_BY_SLUG: new Map() };
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected MainLayout import: ${id}`);
       },

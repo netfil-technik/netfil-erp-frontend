@@ -56,7 +56,9 @@ import {
   ArrowRightLeft,
   Activity,
   IndianRupee,
+  Award,
 } from 'lucide-react';
+import { CERTIFICATE_TYPES, CERTIFICATE_TYPE_BY_SLUG } from '../constants/certificateTypes';
 
 const MainLayout = () => {
   const { user, logout, hasPermission, isAdmin } = useAuth();
@@ -188,6 +190,8 @@ const MainLayout = () => {
     const storePaths = ['/purchase-requisitions', '/stores', '/inventory', '/raw-materials'];
     const isStoreChild = storePaths.some((p) => path.startsWith(p));
 
+    const isCertificatesChild = path.startsWith('/certificates');
+
     const updates = {};
     if (isItemMasterChild) {
       updates['master-module'] = true;
@@ -210,6 +214,9 @@ const MainLayout = () => {
     }
     if (isStoreChild) {
       updates['store-module'] = true;
+    }
+    if (isCertificatesChild) {
+      updates['certificates-module'] = true;
     }
 
     if (Object.keys(updates).length > 0) {
@@ -359,6 +366,14 @@ const MainLayout = () => {
     if (path.startsWith('/ahus/')) {
       return [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Details' }];
     }
+    if (path.startsWith('/certificates')) {
+      const slug = path.replace('/certificates/', '').split('/')[0];
+      const certMeta = CERTIFICATE_TYPE_BY_SLUG.get(slug);
+      return [
+        { label: 'Certificates' },
+        { label: certMeta ? certMeta.label : 'Pre-Test Certificate' },
+      ];
+    }
     return map[path] || [{ label: 'Workspace' }];
   };
 
@@ -478,6 +493,19 @@ const MainLayout = () => {
             { label: 'Work Orders', path: '/work-orders', icon: Wrench, permission: 'WORK_ORDER_VIEW' },
           ],
         },
+        {
+          id: 'certificates-module',
+          label: 'Certificates',
+          icon: Award,
+          isGroup: true,
+          children: CERTIFICATE_TYPES.map((t) => ({
+            label: t.label,
+            path: t.path,
+            icon: Award,
+            badge: !t.isImplemented ? 'Planned' : null,
+            permission: ['CERTIFICATE_VIEW', 'CERTIFICATE_CREATE'],
+          })),
+        },
       ],
     },
   ];
@@ -509,6 +537,7 @@ const MainLayout = () => {
     { label: 'Master BOMs', path: '/master-boms', category: 'BOM', permission: 'BOM_VIEW' },
     { label: 'Order BOMs', path: '/order-boms', category: 'BOM', permission: 'ORDER_BOM_VIEW' },
     { label: 'Work Orders', path: '/work-orders', category: 'Production', permission: 'WORK_ORDER_VIEW' },
+    { label: 'Pre-Test Certificate', path: '/certificates/pre-test', category: 'Certificates', permission: ['CERTIFICATE_VIEW', 'CERTIFICATE_CREATE'] },
     { label: 'Employee Master', path: '/employees', category: 'Organization', permission: 'EMPLOYEE_VIEW' },
     { label: 'Employee Tracking', path: '/employee-tracking', category: 'Organization', permission: 'employee_tracking.view' },
     { label: 'User Accounts', path: '/users', category: 'Security', permission: 'USER_VIEW' },
@@ -779,7 +808,12 @@ return (
                                 `}
                             >
                               <ChildIcon size={14} className="shrink-0" />
-                              <span className="truncate">{child.label}</span>
+                              <span className="truncate flex-1">{child.label}</span>
+                              {child.badge && (
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 font-semibold shrink-0">
+                                  {child.badge}
+                                </span>
+                              )}
                             </NavLink>
                           );
                         })}

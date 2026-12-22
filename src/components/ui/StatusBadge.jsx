@@ -38,7 +38,12 @@ const StatusBadge = ({ status = 'neutral', label, className = '' }) => {
     'received': purpleBadge,
     'evaluated': greenBadge,
     'checked': skyBadge,
-    'closed': neutralBadge
+    'closed': neutralBadge,
+    'generated': greenBadge,
+    'not-generated': amberBadge,
+    'partial': skyBadge,
+    'reissued': purpleBadge,
+    'not-applicable': neutralBadge,
   };
   
   const statusClass = statusMap[normalizedStatus] || neutralBadge;

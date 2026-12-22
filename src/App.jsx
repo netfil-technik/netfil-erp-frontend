@@ -37,6 +37,9 @@ const SalesOrderList = lazy(() => import('./pages/sales-orders/SalesOrderList'))
 const MasterBOMList = lazy(() => import('./pages/master-boms/MasterBOMList'));
 const OrderBOMList = lazy(() => import('./pages/order-boms/OrderBOMList'));
 const WorkOrderList = lazy(() => import('./pages/work-orders/WorkOrderList'));
+const PreTestCertificateList = lazy(() => import('./pages/certificates/PreTestCertificateList'));
+const PaoLeakTestCertificateList = lazy(() => import('./pages/certificates/PaoLeakTestCertificateList'));
+const CertificateTypePlaceholder = lazy(() => import('./pages/certificates/CertificateTypePlaceholder'));
 const PurchaseRequisitionList = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionList'));
 const PurchaseRequisitionForm = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionForm'));
 const PurchaseRequisitionDetail = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionDetail'));
@@ -267,6 +270,35 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Work Order Error">
                           <WorkOrderList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected Certificates Module Routes */}
+                  <Route element={<ProtectedRoute requiredPermission={['CERTIFICATE_VIEW', 'CERTIFICATE_CREATE']} />}>
+                    <Route path="/certificates" element={<Navigate to="/certificates/pre-test" replace />} />
+                    <Route
+                      path="/certificates/pre-test"
+                      element={
+                        <ErrorBoundary level="module" title="Pre-Test Certificate Error">
+                          <PreTestCertificateList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/certificates/pao-leak-test"
+                      element={
+                        <ErrorBoundary level="module" title="PAO Leak Test Certificate Error">
+                          <PaoLeakTestCertificateList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/certificates/:typeSlug"
+                      element={
+                        <ErrorBoundary level="module" title="Certificates Error">
+                          <CertificateTypePlaceholder />
                         </ErrorBoundary>
                       }
                     />

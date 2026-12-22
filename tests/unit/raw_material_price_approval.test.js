@@ -354,6 +354,7 @@ describe("Raw Material Price Approval & Item Catalog Integration - Frontend", ()
         if (id === "react") return hooks.React;
         if (id === "lucide-react") return icons;
         if (id === "../utils/sidebarHover") return hoverMod.exports;
+        if (id === "../constants/certificateTypes") return { CERTIFICATE_TYPES: [], CERTIFICATE_TYPE_BY_SLUG: new Map() };
         if (id === "react-router-dom") {
           return {
             Outlet: () => null,

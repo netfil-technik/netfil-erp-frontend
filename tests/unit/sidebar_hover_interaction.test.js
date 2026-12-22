@@ -307,6 +307,7 @@ async function loadMainLayoutHarness({
       }
       if (id === "../features/ui/uiSlice") return uiActions;
       if (id === "../utils/sidebarHover") return hoverModule.exports;
+      if (id === "../constants/certificateTypes") return { CERTIFICATE_TYPES: [], CERTIFICATE_TYPE_BY_SLUG: new Map() };
       if (id === "lucide-react") return lucideProxy;
       throw new Error(`Unexpected import: ${id}`);
     };
