@@ -231,6 +231,7 @@ describe("Mandatory P-Cat Document Validation for Raw Materials - Frontend", () 
           if (id === "../../components/ui/Alert") return uiStubs.Alert;
           if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
           if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
+          if (id === "../../utils/itemListingFilters") return { formatItemCodeWithCategory: (c) => c || "" };
           if (id === "../../utils/rawMaterialPriceHelper") {
             return {
               RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }],

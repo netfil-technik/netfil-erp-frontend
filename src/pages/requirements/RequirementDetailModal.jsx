@@ -3,6 +3,7 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import { resolveItemTechnicalSpecs } from './components/requirementFormConstants';
+import AhuEnquirySection from './components/AhuEnquirySection';
 import {
   Building2,
   Calendar,
@@ -300,8 +301,8 @@ const RequirementDetailModal = ({
               {(Array.isArray(requirement.linkedSalesOrders) && requirement.linkedSalesOrders.length > 0
                 ? requirement.linkedSalesOrders
                 : requirement.linkedQuotation?.salesOrder
-                ? [requirement.linkedQuotation.salesOrder]
-                : []
+                  ? [requirement.linkedQuotation.salesOrder]
+                  : []
               ).map((so) => (
                 <div key={so._id || so.salesOrderNo} style={{ gridColumn: 'span 2', marginTop: '6px', padding: '8px 12px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <div>
@@ -396,9 +397,13 @@ const RequirementDetailModal = ({
               const flangeObj = typeof reqItem.flangeDesign === 'object' ? reqItem.flangeDesign : null;
               const isCollapsed = expandedItems[idx] === false;
 
-              let summaryTitle = itemObj ? itemObj.itemName : `Filter Requirement ${idx + 1}`;
+              const ahuId = reqItem.dimensions?.ahuId || '';
+              const isAhuReqItem = Boolean(ahuId) || String(itemObj?.productType || '').toUpperCase() === 'AHU';
+              let summaryTitle = reqItem.dimensions?.ahuName || (itemObj ? itemObj.itemName : `Filter Requirement ${idx + 1}`);
               const constTypeStr = (reqItem.constructionType || reqItem.dimensions?.constructionType || 'FLANGE').toUpperCase();
-              const dimsStr = reqItem.dimensions?.bodyWidth ? `${reqItem.dimensions.bodyWidth}×${reqItem.dimensions.bodyHeight}×${reqItem.dimensions.depth || '0'}mm` : '';
+              const dimsStr = !isAhuReqItem && reqItem.dimensions?.bodyWidth
+                ? `${reqItem.dimensions.bodyWidth}×${reqItem.dimensions.bodyHeight}×${reqItem.dimensions.depth || '0'}mm`
+                : '';
 
               return (
                 <div
@@ -435,8 +440,8 @@ const RequirementDetailModal = ({
                           ({dimsStr})
                         </span>
                       )}
-                      <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 6px', borderRadius: '4px', backgroundColor: constTypeStr === 'FLANGE' ? '#e0f2fe' : '#f3e8ff', color: constTypeStr === 'FLANGE' ? '#0369a1' : '#6b21a8' }}>
-                        {constTypeStr}
+                      <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 6px', borderRadius: '4px', backgroundColor: isAhuReqItem ? '#dbeafe' : constTypeStr === 'FLANGE' ? '#e0f2fe' : '#f3e8ff', color: isAhuReqItem ? '#1e40af' : constTypeStr === 'FLANGE' ? '#0369a1' : '#6b21a8' }}>
+                        {isAhuReqItem ? 'AHU' : constTypeStr}
                       </span>
                     </div>
 
@@ -484,7 +489,14 @@ const RequirementDetailModal = ({
                       )}
 
                       {/* TECHNICAL & ENGINEERING DIMENSION SPECIFICATIONS */}
-                      {(() => {
+                      {isAhuReqItem ? (
+                        <AhuEnquirySection
+                          ahuId={ahuId}
+                          requiredCmh={reqItem.dimensions?.requiredCmh}
+                          requiredCfm={reqItem.dimensions?.requiredCfm}
+                          readOnly
+                        />
+                      ) : (() => {
                         const origL = reqItem.dimensions?.itemLength || reqItem.dimensions?.bodyHeight || reqItem.dimensions?.height || '—';
                         const origW = reqItem.dimensions?.itemBreadth || reqItem.dimensions?.bodyWidth || reqItem.dimensions?.width || '—';
                         const origD = reqItem.dimensions?.itemDepth || reqItem.dimensions?.depth || reqItem.dimensions?.length || '—';
@@ -721,9 +733,9 @@ const RequirementDetailModal = ({
           <div style={{ padding: '12px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12px' }}>
             <div>
               <span style={{ color: 'var(--neutral-500)' }}>Sales Person: </span>
-                <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
-                  {salesPerson ? (salesPerson.employeeCode || salesPerson.fullName) : 'Unassigned'}
-                </strong>
+              <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
+                {salesPerson ? (salesPerson.employeeCode || salesPerson.fullName) : 'Unassigned'}
+              </strong>
             </div>
 
             <div>

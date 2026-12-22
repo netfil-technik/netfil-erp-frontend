@@ -325,6 +325,27 @@ export const productsApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (result, error, { itemId }) => [{ type: 'Products', id: `SPECS_${itemId}` }],
     }),
+    getCoilTypes: builder.query({
+      query: (params = {}) => ({
+        url: '/coil-types',
+        method: 'get',
+        params,
+      }),
+      providesTags: [{ type: 'AhuCoilTypes', id: 'LIST' }],
+    }),
+    getCoilsByParent: builder.query({
+      query: ({ parentId, includeInactive } = {}) => ({
+        url: '/coils',
+        method: 'get',
+        params: {
+          parentId,
+          ...(includeInactive ? { includeInactive: 'true' } : {}),
+        },
+      }),
+      providesTags: (result, error, { parentId } = {}) => [
+        { type: 'Products', id: `COILS_${parentId || 'NONE'}` },
+      ],
+    }),
   }),
 });
 
@@ -360,6 +381,9 @@ export const {
   useAssignItemSpecificationMutation,
   useUpdateItemSpecificationMutation,
   useRemoveItemSpecificationMutation,
+  useGetCoilTypesQuery,
+  useGetCoilsByParentQuery,
+  useLazyGetCoilsByParentQuery,
 } = productsApi;
 
 export const useGetProductsQuery = useGetItemsQuery;

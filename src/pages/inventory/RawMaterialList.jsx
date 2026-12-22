@@ -13,6 +13,7 @@ import Alert from '../../components/ui/Alert';
 import Modal from '../../components/ui/Modal';
 import { FormField, Input, Select } from '../../components/ui/FormField';
 import ItemFormModal from '../items/ItemFormModal';
+import { formatItemCodeWithCategory } from '../../utils/itemListingFilters';
 import RawMaterialPriceHistoryModal from './RawMaterialPriceHistoryModal';
 import {
   RAW_MATERIAL_CURRENCY_OPTIONS,
@@ -141,9 +142,9 @@ const RawMaterialList = () => {
       key: 'itemCode',
       header: 'Item Code',
       width: '140px',
-      render: (val) => (
+      render: (val, row) => (
         <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 text-xs">
-          {val}
+          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
         </span>
       ),
     },
@@ -319,7 +320,8 @@ const RawMaterialList = () => {
   ];
 
   const handleCreated = (createdItem) => {
-    const codeLabel = createdItem?.itemCode ? ` (${createdItem.itemCode})` : '';
+    const displayCode = formatItemCodeWithCategory(createdItem?.itemCode, createdItem?.itemCategory?.categoryCode);
+    const codeLabel = displayCode ? ` (${displayCode})` : '';
     const hasPendingPrice =
       createdItem?.priceApprovalStatus === 'PENDING_APPROVAL' &&
       createdItem?.pendingPurchasePrice !== null &&

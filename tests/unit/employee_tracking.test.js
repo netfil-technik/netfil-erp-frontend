@@ -249,6 +249,12 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
         if (id === "../../features/drawingMaster/drawingMasterApi") return { useGetHoleConfigurationsQuery: () => ({ data: { options: [] } }) };
         if (id === "../../components/drawing/DrawingSelector") return () => reqHooks.React.createElement("div", {});
         if (id === "../items/ItemFormModal") return () => null;
+        if (id === "../../features/ahu/ahuApi") return { useGetAhusQuery: () => ({ data: { ahus: [] } }), useGetAhuMetaQuery: () => ({ data: { meta: {} } }) };
+        if (id === "./components/AhuEnquirySection") {
+          const Comp = () => null;
+          return { __esModule: true, default: Comp, AhuEnquiryFilterBar: Comp };
+        }
+        if (id === "../ahu/ahuConstants") return { AHU_TYPE_OPTIONS: [], AHU_CONSTRUCTION_TYPE_OPTIONS: [], AHU_INSULATION_TYPE_OPTIONS: [], getOptionLabel: (_o, v) => v || "", extractApiErrorMessage: () => "" };
         if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
         if (id === "./components/requirementFormConstants") return reqConstMod.exports;
         if (id === "../../components/ui/Modal") return ({ isOpen, children, footer }) => (isOpen ? reqHooks.React.createElement("div", {}, children, footer) : null);
@@ -777,6 +783,7 @@ describe("Employee Tracking & Commercial Sales Enquiry UI - Frontend", () => {
         if (id === "../../components/ui/Button") return ({ children, onClick, ...p }) => hooks.React.createElement("button", { onClick, ...p }, children);
         if (id === "../../components/ui/StatusBadge") return ({ label, status }) => hooks.React.createElement("span", {}, label || status);
         if (id === "./components/requirementFormConstants") return { resolveItemTechnicalSpecs: () => [] };
+        if (id === "./components/AhuEnquirySection") return () => null;
         if (id === "lucide-react") return icons;
         throw new Error(`Unexpected RequirementDetailModal import: ${id}`);
       },

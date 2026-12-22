@@ -50,6 +50,10 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
         { type: 'EmployeeTracking', id: 'SUMMARY' },
+        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+        ...(Array.isArray(result?.syncedQuotationIds)
+          ? result.syncedQuotationIds.map((qId) => ({ type: 'Quotations', id: qId }))
+          : []),
       ],
     }),
     updateRequirementStatus: builder.mutation({
@@ -63,6 +67,10 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
         { type: 'EmployeeTracking', id: 'SUMMARY' },
+        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+        ...(Array.isArray(result?.syncedQuotationIds)
+          ? result.syncedQuotationIds.map((qId) => ({ type: 'Quotations', id: qId }))
+          : []),
       ],
     }),
     getUnifiedMis: builder.query({

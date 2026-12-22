@@ -167,7 +167,7 @@ const MainLayout = () => {
   // Auto-expand parent group on route change
   useEffect(() => {
     const path = location.pathname;
-    const itemMasterPaths = ['/uoms', '/items', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master'];
+    const itemMasterPaths = ['/uoms', '/items', '/filters', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master', '/ahus', '/ahu-components'];
     const isItemMasterChild = itemMasterPaths.some((p) => path.startsWith(p));
 
     const partyMasterPaths = ['/clients', '/parties', '/terms'];
@@ -352,7 +352,13 @@ const MainLayout = () => {
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
       '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
+      '/ahus': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Catalog' }],
+      '/ahu-components': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Components' }],
+      '/filters': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'Filter Master' }],
     };
+    if (path.startsWith('/ahus/')) {
+      return [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Details' }];
+    }
     return map[path] || [{ label: 'Workspace' }];
   };
 

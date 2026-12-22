@@ -9,6 +9,9 @@ import {
   formatQuotationAmount,
   resolveModeOfTransportDisplay,
   buildTransportModeOptions,
+  isDomesticQuotation,
+  isGstApplicableForQuotation,
+  roundToTwoDecimals,
 } from "../../src/utils/quotationCurrency.js";
 import {
   TAB_MODE_OF_TRANSPORT,
@@ -266,6 +269,7 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
             useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
             useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
             useGetQuotationByIdQuery: () => ({ data: null, isLoading: false }),
+            useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
           };
         }
         if (spec.endsWith("masterDataApi")) {
@@ -289,6 +293,26 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
               data: { items: [{ _id: "i1", itemName: "HEPA Filter", itemCode: "HF-1", hsnCode: "8421", unitPrice: 1000 }] },
               isLoading: false,
             }),
+            useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: {} } }),
+            useGetCoilTypesQuery: () => ({ data: { coilTypes: [] } }),
+            useLazyGetCoilsByParentQuery: () => [() => ({ unwrap: async () => ({ coils: [] }) })],
+          };
+        }
+        if (spec.endsWith("ahuApi")) {
+          return {
+            useGetAhuMetaQuery: () => ({ data: {} }),
+            useGetAhusQuery: () => ({ data: { ahus: [] }, isLoading: false }),
+            useLazyGetAhuByIdQuery: () => [() => ({ unwrap: async () => ({}) })],
+          };
+        }
+        if (spec.endsWith("ahuConstants")) {
+          return {
+            AHU_TYPE_OPTIONS: [],
+            AHU_CONSTRUCTION_TYPE_OPTIONS: [],
+            AHU_INSULATION_TYPE_OPTIONS: [],
+            getOptionLabel: (_opts, v) => v || "",
+            formatSkinSpecLabel: () => "",
+            getCoilDisplayLabel: () => "",
           };
         }
         if (spec.endsWith("employeesApi")) {
@@ -305,12 +329,34 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, formatQuotationAmount, resolveModeOfTransportDisplay, buildTransportModeOptions };
+          return {
+            resolveQuotationCurrency,
+            formatQuotationAmount,
+            resolveModeOfTransportDisplay,
+            buildTransportModeOptions,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("FormField")) {
           return { Input: mk("input"), Select: mk("select"), AsyncSelect: mk("async-select") };
         }
-        if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
+        if (spec.includes("SparePartQuotationSection")) {
+          return {
+            __esModule: true,
+            default: () => null,
+            createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+          };
+        }
+        if (spec.includes("ServiceQuotationSection")) {
+          return {
+            __esModule: true,
+            default: () => null,
+            createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+          };
+        }
+        if (spec.includes("Modal") || spec.includes("ConfirmDialog") || spec.includes("Button") || spec.includes("Alert")) return mk("div");
         if (spec.includes("QuotationRateSuggestion") || spec.includes("DrawingSelector")) return mk("div");
         if (spec === "lucide-react") return noopProxy;
         throw new Error(`Unexpected import: ${spec}`);
@@ -462,7 +508,13 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, resolveModeOfTransportDisplay };
+          return {
+            resolveQuotationCurrency,
+            resolveModeOfTransportDisplay,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert") || spec.includes("StatusBadge")) {
           return mk("div");
@@ -486,7 +538,8 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
     const exportTxt = textContent(exportTree);
     assert.ok(exportTxt.includes("Currency: USD"));
     assert.ok(exportTxt.includes("Unit Rate ($)"));
-    assert.ok(exportTxt.includes("$11,800.00"));
+    assert.ok(exportTxt.includes("$10,000.00"));
+    assert.ok(!exportTxt.includes("1,800"), "Export detail view must not add GST charge");
     assert.ok(exportTxt.includes("Mode of Transport: AIR"));
 
     // Domestic view must hide Mode of Transport even if historical field exists on quotation
@@ -542,7 +595,13 @@ describe("Term Master Mode of Transport & Quotation Currency (Frontend)", () => 
           return { groupActiveTermsByType };
         }
         if (spec.endsWith("quotationCurrency")) {
-          return { resolveQuotationCurrency, buildTransportModeOptions };
+          return {
+            resolveQuotationCurrency,
+            buildTransportModeOptions,
+            isDomesticQuotation,
+            isGstApplicableForQuotation,
+            roundToTwoDecimals,
+          };
         }
         if (spec.includes("FormField")) return { Input: mk("input"), Select: mk("select") };
         if (spec.includes("Modal") || spec.includes("Button") || spec.includes("Alert")) return mk("div");

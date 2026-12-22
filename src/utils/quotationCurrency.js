@@ -27,6 +27,48 @@ export const resolveQuotationCurrency = (quotationOrType, explicitCurrency = '')
     : { code: 'INR', symbol: '₹' };
 };
 
+export const isDomesticQuotation = (quotationOrType) => {
+  const rawType =
+    typeof quotationOrType === 'string'
+      ? quotationOrType
+      : quotationOrType?.quotationType;
+  return String(rawType || '').trim().toLowerCase() === 'domestic';
+};
+
+export const isExportQuotation = (quotationOrType) => {
+  const rawType =
+    typeof quotationOrType === 'string'
+      ? quotationOrType
+      : quotationOrType?.quotationType;
+  return String(rawType || '').trim().toLowerCase() === 'export';
+};
+
+export const isGstApplicableForQuotation = (quotationOrType) => {
+  if (quotationOrType === undefined || quotationOrType === null) return true;
+  if (typeof quotationOrType === 'string') {
+    if (!quotationOrType.trim()) return true;
+    return !isExportQuotation(quotationOrType);
+  }
+  if (typeof quotationOrType === 'object') {
+    if (!quotationOrType.quotationType) return true;
+    return !isExportQuotation(quotationOrType);
+  }
+  return true;
+};
+
+export const roundToTwoDecimals = (value) => {
+  const parsed = Number(value ?? 0);
+  if (!Number.isFinite(parsed) || parsed === 0) return 0;
+  const sign = parsed < 0 ? -1 : 1;
+  const abs = Math.abs(parsed);
+  const absStr = abs.toString();
+  const roundedCents = !/[eE]/.test(absStr)
+    ? Math.round(Number(`${absStr}e+2`))
+    : Math.round((abs + Number.EPSILON) * 100);
+  if (!Number.isFinite(roundedCents) || roundedCents === 0) return 0;
+  return sign * (roundedCents / 100);
+};
+
 /**
  * Derives Sales Order display currency code & symbol strictly from its linked Quotation
  * (falling back to SalesOrder.orderType / currency when no Quotation is linked).

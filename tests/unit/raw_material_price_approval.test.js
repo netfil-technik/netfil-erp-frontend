@@ -158,6 +158,7 @@ describe("Raw Material Price Approval & Item Catalog Integration - Frontend", ()
       if (id === "lucide-react") return icons;
       if (id === "./components/itemFormConstants") return constMod.exports;
       if (id === "../../utils/rawMaterialPriceHelper") return helperMod.exports;
+      if (id === "../../utils/itemListingFilters") return { formatItemCodeWithCategory: (c) => c || "" };
       if (id === "../../utils/filterCfmHelper") return { calculateOuterFilterCfm: () => null };
       if (id === "../../components/ui/Modal") return ({ isOpen, children, footer }) => (isOpen ? hooks.React.createElement("div", null, children, footer) : null);
       if (id === "../../components/ui/Button") return ({ children, ...p }) => hooks.React.createElement("button", p, children);

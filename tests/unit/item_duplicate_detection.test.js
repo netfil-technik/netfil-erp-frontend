@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import * as listingHelpers from "../../src/utils/itemListingFilters.js";
 import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -149,6 +150,7 @@ async function loadItemFormHarness({
       if (id === "react") return { ...hooks.React, default: hooks.React };
       if (id === "../ui/Modal") return uiStubs.Modal;
       if (id === "../ui/Button") return uiStubs.Button;
+      if (id === "../../utils/itemListingFilters") return listingHelpers;
       if (id === "lucide-react") return lucideProxy;
       throw new Error(`Unexpected DuplicateItemConfirmModal import: ${id}`);
     },
@@ -278,6 +280,7 @@ async function loadItemFormHarness({
         return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
       }
       if (id === "../../utils/filterCfmHelper") return cfmModule.exports;
+      if (id === "../../utils/itemListingFilters") return listingHelpers;
       if (id === "../../utils/rawMaterialPriceHelper") {
         return {
           RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
@@ -520,6 +523,7 @@ describe("Item Catalog Duplicate Confirmation Flow - Frontend", () => {
         if (id === "react") return { ...hooks.React, default: hooks.React };
         if (id === "../ui/Modal") return ({ isOpen, children, footer, title }) => (isOpen ? hooks.React.createElement("div", { "data-modal": title }, children, footer) : null);
         if (id === "../ui/Button") return ({ children, onClick, ...rest }) => hooks.React.createElement("button", { onClick, ...rest }, children);
+        if (id === "../../utils/itemListingFilters") return listingHelpers;
         if (id === "lucide-react") return lucideProxy;
         throw new Error(`Unexpected import: ${id}`);
       },

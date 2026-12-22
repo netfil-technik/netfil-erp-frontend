@@ -13,6 +13,7 @@ import {
   handleItemTypeFilterChange,
   buildItemListingQueryArgs,
   hasActiveListingFilters,
+  formatItemCodeWithCategory,
 } from "../../src/utils/itemListingFilters.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -369,5 +370,92 @@ describe("Item Catalog Dynamic Listing Filters - Frontend", () => {
     assert.equal("productType" in resetArgs, false);
     assert.equal(resetArgs.sortBy, "code_asc");
     assert.equal(resetArgs.page, 1);
+  });
+
+  test("formatItemCodeWithCategory replaces ITEM prefix with hyphenated categoryCode and preserves non-ITEM/system codes", () => {
+    assert.equal(formatItemCodeWithCategory("ITEM-000012", "SS PIPE"), "SS-PIPE-000012");
+    assert.equal(formatItemCodeWithCategory("ITEM-000013", "SS SHEET"), "SS-SHEET-000013");
+    assert.equal(formatItemCodeWithCategory("ITEM-000014", "VERTICAL SECTION"), "VERTICAL-SECTION-000014");
+    assert.equal(formatItemCodeWithCategory("ITEM-000015", "WONDER PIPE"), "WONDER-PIPE-000015");
+    assert.equal(formatItemCodeWithCategory("ITEM-000016", "RAW"), "RAW-000016");
+    assert.equal(formatItemCodeWithCategory("NFB-0001", "FILTER"), "NFB-0001");
+    assert.equal(formatItemCodeWithCategory("NFF-0002-v1", "FILTER"), "NFF-0002-v1");
+    assert.equal(formatItemCodeWithCategory("ITEM-WO-0001", "RAW"), "ITEM-WO-0001");
+    assert.equal(formatItemCodeWithCategory("ITEM-000012", ""), "ITEM-000012");
+  });
+
+  test("ItemList displays category-prefixed itemCode in Item Code column", async () => {
+    const listingHelpers = await import("../../src/utils/itemListingFilters.js");
+    const factory = await loadJsxComponent("src/pages/items/ItemList.jsx", (rt) => {
+      const React = rt.React;
+      return {
+        react: {
+          __esModule: true,
+          default: React,
+          useState: rt.useState,
+          useEffect: rt.useEffect,
+          useMemo: rt.useMemo,
+          useRef: rt.useRef,
+        },
+        "lucide-react": iconStub,
+        "../../utils/itemListingFilters": { __esModule: true, ...listingHelpers },
+        "../../utils/rawMaterialPriceHelper": {
+          __esModule: true,
+          RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
+          formatPriceApprovalStatus: () => ({ key: "NOT_SUBMITTED", label: "Not Approved" }),
+          formatRawMaterialAmount: (v) => String(v ?? "—"),
+          resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
+        },
+        "../../context/AuthContext": { __esModule: true, useAuth: () => ({ hasPermission: () => true }) },
+        "../../components/ui/PageHeader": { __esModule: true, default: ({ title, actions }) => React.createElement("div", {}, title, actions) },
+        "../../components/ui/DataTable": {
+          __esModule: true,
+          default: ({ data, columns }) =>
+            React.createElement(
+              "div",
+              {},
+              (data || []).map((row) => {
+                const codeCol = (columns || []).find((c) => c.key === "itemCode");
+                return codeCol?.render ? codeCol.render(row.itemCode, row) : row.itemCode;
+              })
+            ),
+        },
+        "../../components/ui/Button": { __esModule: true, default: ({ children, ...p }) => React.createElement("button", p, children) },
+        "../../components/ui/StatusBadge": { __esModule: true, default: ({ status }) => React.createElement("span", {}, status) },
+        "../../components/ui/Alert": { __esModule: true, default: ({ message }) => React.createElement("div", {}, message) },
+        "../../components/ui/Modal": { __esModule: true, default: () => null },
+        "./ItemFormModal": { __esModule: true, default: () => null },
+        "./ItemDetailModal": { __esModule: true, default: () => null },
+        "./DeleteItemModal": { __esModule: true, default: () => null },
+        "../../features/products/productsApi": {
+          __esModule: true,
+          useGetItemsQuery: () => ({
+            data: {
+              items: [
+                { _id: "i1", itemCode: "ITEM-000012", itemName: "SS Pipe", itemCategory: { categoryCode: "SS PIPE", categoryName: "SS Pipe" }, status: "active" },
+                { _id: "i2", itemCode: "NFB-0001", itemName: "Filter Box", itemCategory: { categoryCode: "FILTER", categoryName: "Filter" }, status: "active" },
+              ],
+              total: 2,
+              totalPages: 1,
+            },
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refetch: () => {},
+          }),
+          useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: { grades: [], uoms: [], constructionTypes: [], mocOptions: [], temperatureOptions: [] } } }),
+          useDeleteItemMutation: () => [async () => ({})],
+          useUploadItemImageMutation: () => [async () => ({})],
+          useRemoveItemImageMutation: () => [async () => ({})],
+        },
+      };
+    });
+
+    const runtime = createHooksRuntime();
+    const Component = factory(runtime);
+    const tree = Component({});
+    const renderedText = textContent(tree);
+    assert.ok(renderedText.includes("SS-PIPE-000012"), "ItemList must display SS-PIPE-000012");
+    assert.ok(renderedText.includes("NFB-0001"), "ItemList must preserve NFB-0001");
   });
 });

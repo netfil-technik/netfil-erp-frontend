@@ -2,6 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { getProductTypeLabel } from "../../src/utils/itemListingFilters.js";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { transform } from "esbuild";
@@ -13,6 +14,7 @@ import {
   getGasketMocOptionsForTemperature,
   isTemperatureCompatible,
 } from "../../src/pages/items/components/itemFormConstants.js";
+import * as listingHelpers from "../../src/utils/itemListingFilters.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_ROOT = path.resolve(__dirname, "../..");
@@ -73,6 +75,7 @@ async function loadItemDetailModal() {
         resolveCatalogPriceDisplay: () => ({ hasApprovedPrice: false, statusLabel: "Not Approved" }),
       };
     }
+    if (id.endsWith("/itemListingFilters")) return { __esModule: true, ...listingHelpers, getProductTypeLabel };
     if (id.endsWith("/masterDataApi")) return { useGetItemSpecificationsQuery: () => ({ data: { specifications: [] }, isLoading: false, refetch: () => {} }) };
     if (id.endsWith("/AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
     if (id === "lucide-react") return icons;
@@ -261,7 +264,7 @@ describe("Item Catalog Section 3.2 Operating Temperature & Bonding Adhesive (Fro
       vm.runInNewContext(cDup.code, {
         module: mDup,
         exports: mDup.exports,
-        require: (id) => (id === "react" ? { ...React, default: React } : id === "../ui/Modal" ? ui.Modal : id === "../ui/Button" ? ui.Button : iconProxy),
+        require: (id) => (id === "react" ? { ...React, default: React } : id === "../ui/Modal" ? ui.Modal : id === "../ui/Button" ? ui.Button : id === "../../utils/itemListingFilters" ? listingHelpers : iconProxy),
       });
       const mCfm = { exports: {} };
       vm.runInNewContext(cCfm.code, { module: mCfm, exports: mCfm.exports });
@@ -318,6 +321,7 @@ describe("Item Catalog Section 3.2 Operating Temperature & Bonding Adhesive (Fro
           if (id === "../../components/ui/Alert") return ui.Alert;
           if (id === "../../components/ui/FormField") return { FormField: ui.FormField, Input: ui.Input, Select: ui.Select };
           if (id === "../../utils/filterCfmHelper") return mCfm.exports;
+          if (id === "../../utils/itemListingFilters") return listingHelpers;
           if (id === "../../utils/rawMaterialPriceHelper") {
             return {
               RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],

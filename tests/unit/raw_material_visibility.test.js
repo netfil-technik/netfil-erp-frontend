@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { transform } from "esbuild";
+import * as listingHelpers from "../../src/utils/itemListingFilters.js";
 import { tryResolveItemFormSubcomponent } from "./helpers/loadItemSubcomponents.js";
 
 if (typeof globalThis.localStorage === "undefined") {
@@ -219,7 +220,14 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
       StatusBadge: ({ status }) => hooks.React.createElement("span", {}, status),
       Alert: ({ message }) => hooks.React.createElement("div", {}, message),
       Modal: ({ isOpen, title, children, footer }) => (isOpen ? hooks.React.createElement("div", { "data-modal": title }, children, footer) : null),
-      DataTable: ({ data }) => hooks.React.createElement("div", { "data-raw-count": (data || []).length }),
+      DataTable: ({ data, columns }) => hooks.React.createElement(
+        "div",
+        { "data-raw-count": (data || []).length },
+        (data || []).map((row) => {
+          const codeCol = (columns || []).find((c) => c.key === "itemCode");
+          return codeCol?.render ? codeCol.render(row.itemCode, row) : row.itemCode;
+        })
+      ),
       FormField: ({ label, children }) => hooks.React.createElement("div", { "data-field": label }, children),
       Input: (p) => hooks.React.createElement("input", p),
       Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
@@ -281,6 +289,7 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
         if (id === "../../components/ui/Alert") return uiStubs.Alert;
         if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
         if (id === "../../utils/filterCfmHelper") return cfmMod.exports;
+        if (id === "../../utils/itemListingFilters") return listingHelpers;
         if (id === "../../utils/rawMaterialPriceHelper") {
           return {
             RAW_MATERIAL_CURRENCY_OPTIONS: [{ code: "INR", symbol: "₹", label: "INR (₹)" }, { code: "USD", symbol: "$", label: "USD ($)" }],
@@ -317,7 +326,14 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
               isLoading: false,
               isFetching: false,
               refetch: () => {},
-              data: { items: [{ _id: "rm1", itemCode: "ITM-0001", itemName: "Steel Roll", status: "active" }], total: 1, totalPages: 1 },
+              data: {
+                items: [
+                  { _id: "rm1", itemCode: "ITM-0001", itemName: "Steel Roll", status: "active" },
+                  { _id: "rm2", itemCode: "ITEM-000012", itemName: "SS Pipe", itemCategory: { categoryCode: "SS PIPE", categoryName: "SS Pipe" }, status: "active" },
+                ],
+                total: 2,
+                totalPages: 1,
+              },
             }),
             useGetRawMaterialFormDataQuery: () => ({ data: { uoms: [] } }),
             useSubmitRawMaterialPriceMutation: () => [async () => ({}), { isLoading: false }],
@@ -329,6 +345,7 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
         if (id === "../../components/ui/Button") return uiStubs.Button;
         if (id === "../../components/ui/StatusBadge") return uiStubs.StatusBadge;
         if (id === "../../components/ui/Alert") return uiStubs.Alert;
+        if (id === "../../utils/itemListingFilters") return listingHelpers;
         if (id === "../../components/ui/Modal") return uiStubs.Modal;
         if (id === "../../components/ui/FormField") return { FormField: uiStubs.FormField, Input: uiStubs.Input, Select: uiStubs.Select };
         if (id === "./RawMaterialPriceHistoryModal") return () => null;
@@ -349,6 +366,7 @@ describe("Add Raw Material Visibility & Isolation - Frontend", () => {
     hooks.reset();
     let tree = RawMaterialList({});
     assert.ok(textContent(tree).includes("Add Raw Material"));
+    assert.ok(textContent(tree).includes("SS-PIPE-000012"), "RawMaterialList must render category-prefixed Item Code");
 
     // Click Add Raw Material button -> opens ItemFormModal in rawMaterialOnly mode directly on Raw Material Details (skipping Filter/Coil/AHU Step 1)
     collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add Raw Material"))[0].props.onClick();

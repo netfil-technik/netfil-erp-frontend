@@ -10,13 +10,21 @@ export const PRODUCT_TYPE_TO_ITEM_TYPE = {
 // Fixed predefined system category codes
 export const FIXED_CATEGORY_CODES = ['RAW', 'FILTER', 'COIL', 'AHU'];
 
-// 4 Selectable Item Groups for Step 1
+// 4 Selectable Item Groups for Step 1 (AHU, Filter, Coil, Raw Material)
 export const ITEM_GROUP_CARDS = [
+  {
+    id: 'AHU',
+    name: 'AHU',
+    productType: 'AHU',
+    description: 'Air Handling Unit modular ventilation equipment (opens AHU Master).',
+    icon: Wind,
+    color: 'indigo'
+  },
   {
     id: 'FILTER',
     name: 'Filter',
     productType: 'FILTER',
-    description: 'Air filter elements with standard filter grades and construction options.',
+    description: 'Air filter elements with filter grades and construction options (opens Filter Master).',
     icon: Filter,
     color: 'blue'
   },
@@ -27,14 +35,6 @@ export const ITEM_GROUP_CARDS = [
     description: 'Heating and cooling heat exchanger coils.',
     icon: Layers,
     color: 'cyan'
-  },
-  {
-    id: 'AHU',
-    name: 'AHU',
-    productType: 'AHU',
-    description: 'Air Handling Unit modular ventilation equipment.',
-    icon: Wind,
-    color: 'indigo'
   },
   {
     id: 'RAW_ITEM',

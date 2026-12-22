@@ -11,7 +11,11 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import QuotationAmendmentModal from './QuotationAmendmentModal';
 import { calculateOuterFilterCfm, resolveOuterFilterSize } from '../../utils/filterCfmHelper';
-import { resolveQuotationCurrency, resolveModeOfTransportDisplay } from '../../utils/quotationCurrency';
+import {
+  resolveQuotationCurrency,
+  resolveModeOfTransportDisplay,
+  isGstApplicableForQuotation,
+} from '../../utils/quotationCurrency';
 import {
   Building2,
   Calendar,
@@ -30,6 +34,10 @@ import {
   AlertTriangle,
   Eye,
   Download,
+  Wrench,
+  Briefcase,
+  GitBranch,
+  ExternalLink,
 } from 'lucide-react';
 
 const findFilterGradeVariant = (filterGrade, itemDoc = {}, it = {}) => {
@@ -335,6 +343,9 @@ const QuotationDetailModal = ({
   canEdit,
   canRelease,
   canAmend,
+  canCreate = false,
+  onCreateChildQuotation,
+  onSelectQuotation,
 }) => {
   const [actionError, setActionError] = useState('');
   const [selectedRevisionNo, setSelectedRevisionNo] = useState(null);
@@ -370,7 +381,16 @@ const QuotationDetailModal = ({
   const quotation = detailData?.quotation || null;
   const items = detailData?.items || [];
   const terms = detailData?.terms || [];
+  const relatedQuotations = detailData?.relatedQuotations || [];
+  const parentProductSummary = detailData?.parentProductSummary || [];
   const references = refData?.references || null;
+
+  const isProductRootQuotation = Boolean(
+    quotation && !quotation.parentQuotation && (!quotation.quotationCategory || quotation.quotationCategory === 'product')
+  );
+  const parentQuotationRef = quotation?.parentQuotation && typeof quotation.parentQuotation === 'object'
+    ? quotation.parentQuotation
+    : null;
 
   const isLinkedSOCancelled = !quotation?.salesOrder || (typeof quotation?.salesOrder === 'object' && quotation?.salesOrder?.status === 'cancelled');
   const isQuotationAmendable = quotation && (
@@ -508,73 +528,79 @@ const QuotationDetailModal = ({
   if (!isOpen) return null;
 
   const { code: displayCurrencyCode, symbol: currencySymbol } = resolveQuotationCurrency(displayQuotation);
+  const isGstApplicableDetail = isGstApplicableForQuotation(displayQuotation);
+  const displayGrandTotal = !displayQuotation
+    ? 0
+    : (!isGstApplicableDetail && Number(displayQuotation.taxAmount) > 0)
+  ? Math.max(0, Number(((displayQuotation.subtotal || 0) - (displayQuotation.discountAmount || 0) + (displayQuotation.pfAmount || 0) + (displayQuotation.freightAmount || 0)).toFixed(2)))
+  : (displayQuotation.grandTotal || 0);
 
-  const handleReleaseAction = async () => {
-    if (!quotation) return;
-    const confirmMsg = `Are you sure you want to RELEASE Quotation "${quotation.quotationNo}"? Once released, direct edits will be locked.`;
-    if (!window.confirm(confirmMsg)) return;
+const handleReleaseAction = async () => {
+  if (!quotation) return;
+  const confirmMsg = `Are you sure you want to RELEASE Quotation "${quotation.quotationNo}"? Once released, direct edits will be locked.`;
+  if (!window.confirm(confirmMsg)) return;
 
-    setActionError('');
-    try {
-      const res = await releaseQuotationMutation(quotation._id).unwrap();
-      if (res.success || res.quotation) {
-        if (onRelease) onRelease();
-      }
-    } catch (err) {
-      console.error('Failed to release quotation:', err);
-      setActionError(err?.data?.message || err?.message || 'Failed to release quotation');
+  setActionError('');
+  try {
+    const res = await releaseQuotationMutation(quotation._id).unwrap();
+    if (res.success || res.quotation) {
+      if (onRelease) onRelease();
     }
-  };
+  } catch (err) {
+    console.error('Failed to release quotation:', err);
+    setActionError(err?.data?.message || err?.message || 'Failed to release quotation');
+  }
+};
 
-  const handleAmendmentSuccess = () => {
-    setIsAmendModalOpen(false);
-    setSelectedRevisionNo(null);
-    try {
-      if (typeof refetch === 'function') refetch();
-    } catch {
-      // Safe catch if query is not currently active
-    }
-    if (onRelease) onRelease();
-  };
+const handleAmendmentSuccess = () => {
+  setIsAmendModalOpen(false);
+  setSelectedRevisionNo(null);
+  try {
+    if (typeof refetch === 'function') refetch();
+  } catch {
+    // Safe catch if query is not currently active
+  }
+  if (onRelease) onRelease();
+};
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '—';
-    try {
-      return new Date(dateStr).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-    } catch (e) {
-      return String(dateStr);
-    }
-  };
+const formatDate = (dateStr) => {
+  if (!dateStr) return '—';
+  try {
+    return new Date(dateStr).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch (e) {
+    return String(dateStr);
+  }
+};
 
-  const getDeadlineBadge = (dateStr) => {
-    if (!dateStr) return null;
-    const target = new Date(dateStr);
-    if (isNaN(target.getTime())) return null;
-    const now = new Date();
-    const diffDays = Math.round((new Date(target.toDateString()) - new Date(now.toDateString())) / (24 * 60 * 60 * 1000));
-    if (diffDays < 0) {
-      return { text: `Overdue by ${Math.abs(diffDays)}d`, color: 'bg-rose-50 text-rose-700 border-rose-200' };
-    }
-    if (diffDays === 0) {
-      return { text: 'Due Today', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-    }
-    if (diffDays === 1) {
-      return { text: 'Due Tomorrow', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-    }
-    if (diffDays <= 4) {
-      return { text: `Due in ${diffDays}d`, color: 'bg-blue-50 text-blue-700 border-blue-200' };
-    }
-    return { text: `Upcoming (${diffDays}d)`, color: 'bg-slate-50 text-slate-700 border-slate-200' };
-  };
+const getDeadlineBadge = (dateStr) => {
+  if (!dateStr) return null;
+  const target = new Date(dateStr);
+  if (isNaN(target.getTime())) return null;
+  const now = new Date();
+  const diffDays = Math.round((new Date(target.toDateString()) - new Date(now.toDateString())) / (24 * 60 * 60 * 1000));
+  if (diffDays < 0) {
+    return { text: `Overdue by ${Math.abs(diffDays)}d`, color: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (diffDays === 0) {
+    return { text: 'Due Today', color: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  if (diffDays === 1) {
+    return { text: 'Due Tomorrow', color: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  if (diffDays <= 4) {
+    return { text: `Due in ${diffDays}d`, color: 'bg-blue-50 text-blue-700 border-blue-200' };
+  }
+  return { text: `Upcoming (${diffDays}d)`, color: 'bg-slate-50 text-slate-700 border-slate-200' };
+};
 
-  return (
-    <>
-      <Modal
-        isOpen={isOpen}
+return (
+  <>
+    <Modal
+      isOpen={isOpen}
       onClose={onClose}
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -635,6 +661,27 @@ const QuotationDetailModal = ({
               </>
             ) : (
               <>
+                {isProductRootQuotation && canCreate && onCreateChildQuotation && (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() => onCreateChildQuotation(quotation, 'spare')}
+                      title="Create Linked Spare Part Quotation"
+                      className="text-amber-800 border-amber-300 bg-amber-50 hover:bg-amber-100"
+                    >
+                      <Wrench size={14} style={{ marginRight: '4px' }} /> Create Spare Part Quotation
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => onCreateChildQuotation(quotation, 'service')}
+                      title="Create Linked Service Quotation"
+                      className="text-sky-800 border-sky-300 bg-sky-50 hover:bg-sky-100"
+                    >
+                      <Briefcase size={14} style={{ marginRight: '4px' }} /> Create Service Quotation
+                    </Button>
+                  </>
+                )}
+
                 {quotation && (
                   <Button
                     variant="outline"
@@ -791,8 +838,21 @@ const QuotationDetailModal = ({
               <div style={{ fontSize: '11px', color: 'var(--gray-500)', textTransform: 'uppercase' }}>
                 Type / Category
               </div>
-              <div style={{ fontWeight: 600, textTransform: 'capitalize', color: 'var(--gray-800)' }}>
-                {displayQuotation.quotationType} • {displayQuotation.quotationCategory}
+              <div style={{ fontWeight: 600, color: 'var(--gray-800)' }}>
+                <span style={{ textTransform: 'capitalize' }}>{displayQuotation.quotationType}</span>
+                {' • '}
+                {(() => {
+                  const cats = Array.isArray(displayQuotation.itemCategories) && displayQuotation.itemCategories.length > 0
+                    ? displayQuotation.itemCategories
+                    : null;
+                  if (displayQuotation.quotationCategory === 'combined' || (cats && cats.length > 1)) {
+                    const labels = (cats || []).map((c) => (c === 'SPARE_PART' ? 'Spare Part' : c === 'SERVICE' ? 'Service' : 'Product'));
+                    return labels.length > 0 ? `Combined (${labels.join(' + ')})` : 'Combined';
+                  }
+                  if (displayQuotation.quotationCategory === 'spare') return 'Spare Part';
+                  if (displayQuotation.quotationCategory === 'service') return 'Service';
+                  return 'Product';
+                })()}
               </div>
             </div>
 
@@ -801,10 +861,42 @@ const QuotationDetailModal = ({
                 Grand Total ({activeRevision?.revisionLabel})
               </div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--primary-700)' }}>
-                {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                {currencySymbol}{(displayGrandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
             </div>
           </div>
+
+          {/* Clickable Parent Product Quotation Reference (for Child Quotations) */}
+          {parentQuotationRef && (
+            <div className="mb-4 px-4 py-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <GitBranch size={15} className="text-indigo-600 shrink-0" />
+                <span className="font-semibold text-indigo-950">Parent Product Quotation:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSelectQuotation) {
+                      onSelectQuotation(parentQuotationRef._id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 font-mono font-bold text-indigo-700 hover:text-indigo-900 underline bg-white px-2 py-0.5 rounded border border-indigo-200 cursor-pointer"
+                  title="Open Parent Product Quotation Details"
+                >
+                  <span>{parentQuotationRef.quotationNo}</span>
+                  <ExternalLink size={11} />
+                </button>
+                {parentQuotationRef.status && <StatusBadge status={parentQuotationRef.status} />}
+                {parentProductSummary.length > 0 && (
+                  <span className="text-[11px] text-indigo-800">
+                    ({parentProductSummary.map((p) => p.name).filter(Boolean).slice(0, 2).join(', ')})
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] font-medium text-indigo-700">
+                Child {displayQuotation.quotationCategory === 'spare' ? 'Spare Part' : 'Service'} Quotation (Independent Totals & PDF)
+              </span>
+            </div>
+          )}
 
           {/* Party & Requirement Context Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
@@ -871,83 +963,242 @@ const QuotationDetailModal = ({
             </div>
           </div>
 
-          {/* Line Items Table */}
-          <div style={{ marginBottom: '20px' }}>
-            <h4 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--gray-900)', marginBottom: '10px' }}>
-              Quotation Line Items ({displayItems.length}) {isViewingHistorical && <span className="font-mono text-xs text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 ml-2">Historical Snapshot: {activeRevision?.revisionLabel}</span>}
-            </h4>
+          {/* Categorized Line Items Tables */}
+          {(() => {
+            const fallbackCat = String(displayQuotation?.quotationCategory || 'product').toLowerCase();
+            const resolveType = (it) => {
+              const explicit = String(it?.itemType || it?.lineType || it?.dimensions?.itemCategoryType || '').trim().toUpperCase();
+              if (explicit === 'SERVICE') return 'SERVICE';
+              if (explicit === 'SPARE_PART' || explicit === 'SPARE') return 'SPARE_PART';
+              if (explicit === 'PRODUCT') return 'PRODUCT';
+              if (it?.rawMaterial) return 'SPARE_PART';
+              if (fallbackCat === 'service') return 'SERVICE';
+              if (fallbackCat === 'spare' || fallbackCat === 'spare_part') return 'SPARE_PART';
+              return 'PRODUCT';
+            };
 
-            <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white shadow-2xs">
-              <table className="w-full border-collapse text-left text-[12.5px]">
-                <thead>
-                  <tr className="bg-slate-100/90 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
-                    <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '40px' }}>#</th>
-                    <th className="py-2.5 px-3 text-left border-b border-slate-200">Item Description & Specifications</th>
-                    <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '90px' }}>HSN</th>
-                    <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '110px' }}>Qty & UOM</th>
-                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '120px' }}>Unit Rate ({currencySymbol})</th>
-                    <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '130px' }}>Line Total ({currencySymbol})</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayItems.map((it, idx) => {
-                    const techSpecs = getItemTechnicalSpecs(it);
-                    const uomCode = it.uom?.uomCode || (typeof it.uom === 'string' ? it.uom : '') || 'NOS';
-                    return (
-                      <tr key={it._id || idx} className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-3 text-center font-semibold text-slate-500 align-top">{idx + 1}</td>
-                        <td className="py-3 px-3 align-top whitespace-normal">
-                          <div className="font-bold text-slate-900 text-[13px]">
-                            {it.item?.itemName || it.description}
-                          </div>
-                          {it.item?.itemCode && (
-                            <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                              Code: {it.item.itemCode}
-                            </div>
-                          )}
+            const productItemsList = [];
+            const sparePartItemsList = [];
+            const serviceItemsList = [];
+            (displayItems || []).forEach((it) => {
+              const t = resolveType(it);
+              if (t === 'SERVICE') serviceItemsList.push(it);
+              else if (t === 'SPARE_PART') sparePartItemsList.push(it);
+              else productItemsList.push(it);
+            });
 
-                          {techSpecs.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {techSpecs.map((s, sIdx) => (
-                                <span
-                                  key={sIdx}
-                                  className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200/90 shadow-2xs"
-                                >
-                                  <span className="text-slate-500 mr-1 font-normal">{s.label}:</span>
-                                  <strong className="text-slate-900 font-semibold">{s.value}</strong>
+            const calcSectionTotal = (arr) => arr.reduce((sum, it) => sum + (Number(it.lineTotal) || 0), 0);
+
+            return (
+              <div className="space-y-5" style={{ marginBottom: '20px' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--gray-900)', margin: 0 }}>
+                    Quotation Line Items ({displayItems.length})
+                    {isViewingHistorical && (
+                      <span className="font-mono text-xs text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 ml-2">
+                        Historical Snapshot: {activeRevision?.revisionLabel}
+                      </span>
+                    )}
+                  </h4>
+                </div>
+
+                {/* Product Details Section */}
+                {(productItemsList.length > 0 || displayItems.length === 0) && (
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white shadow-2xs">
+                    <div className="flex items-center justify-between px-3.5 py-2 bg-indigo-50/70 border-b border-indigo-100">
+                      <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider">
+                        Product Details ({productItemsList.length})
+                      </span>
+                      <span className="text-xs font-mono font-bold text-indigo-900">
+                        {currencySymbol}{calcSectionTotal(productItemsList).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <table className="w-full border-collapse text-left text-[12.5px]">
+                      <thead>
+                        <tr className="bg-slate-100/90 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '40px' }}>#</th>
+                          <th className="py-2.5 px-3 text-left border-b border-slate-200">Item Description & Specifications</th>
+                          <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '90px' }}>HSN</th>
+                          <th className="py-2.5 px-3 text-center border-b border-slate-200" style={{ width: '110px' }}>Qty & UOM</th>
+                          <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '120px' }}>Unit Rate ({currencySymbol})</th>
+                          <th className="py-2.5 px-3 text-right border-b border-slate-200" style={{ width: '130px' }}>Line Total ({currencySymbol})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productItemsList.map((it, idx) => {
+                          const techSpecs = getItemTechnicalSpecs(it);
+                          const uomCode = it.uom?.uomCode || it.uomCode || (typeof it.uom === 'string' ? it.uom : '') || 'NOS';
+                          return (
+                            <tr key={it._id || `prod-${idx}`} className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors">
+                              <td className="py-3 px-3 text-center font-semibold text-slate-500 align-top">{idx + 1}</td>
+                              <td className="py-3 px-3 align-top whitespace-normal">
+                                <div className="font-bold text-slate-900 text-[13px]">
+                                  {it.item?.itemName || it.description}
+                                </div>
+                                {it.item?.itemCode && (
+                                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                                    Code: {it.item.itemCode}
+                                  </div>
+                                )}
+
+                                {techSpecs.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 mt-2">
+                                    {techSpecs.map((s, sIdx) => (
+                                      <span
+                                        key={sIdx}
+                                        className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200/90 shadow-2xs"
+                                      >
+                                        <span className="text-slate-500 mr-1 font-normal">{s.label}:</span>
+                                        <strong className="text-slate-900 font-semibold">{s.value}</strong>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {it.remarks && (
+                                  <div className="text-[11px] text-slate-600 font-normal italic mt-1.5 bg-amber-50/60 px-2 py-1 rounded border border-amber-100/80 inline-block">
+                                    Note: {it.remarks}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-center font-mono text-[11.5px] text-slate-600 align-top">
+                                {it.hsnCode || '—'}
+                              </td>
+                              <td className="py-3 px-3 text-center align-top whitespace-nowrap">
+                                <span className="font-bold text-slate-900 text-xs">{it.quantity}</span>{' '}
+                                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 inline-block ml-0.5">
+                                  {uomCode}
                                 </span>
-                              ))}
-                            </div>
-                          )}
+                              </td>
+                              <td className="py-3 px-3 text-right font-semibold text-indigo-700 align-top font-mono text-xs whitespace-nowrap">
+                                {currencySymbol}{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-3 px-3 text-right font-bold text-slate-950 align-top font-mono text-xs whitespace-nowrap">
+                                {currencySymbol}{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
-                          {it.remarks && (
-                            <div className="text-[11px] text-slate-600 font-normal italic mt-1.5 bg-amber-50/60 px-2 py-1 rounded border border-amber-100/80 inline-block">
-                              Note: {it.remarks}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-center font-mono text-[11.5px] text-slate-600 align-top">
-                          {it.hsnCode || '—'}
-                        </td>
-                        <td className="py-3 px-3 text-center align-top whitespace-nowrap">
-                          <span className="font-bold text-slate-900 text-xs">{it.quantity}</span>{' '}
-                          <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 inline-block ml-0.5">
-                            {uomCode}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-right font-semibold text-indigo-700 align-top font-mono text-xs whitespace-nowrap">
-                          {currencySymbol}{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </td>
-                        <td className="py-3 px-3 text-right font-bold text-slate-950 align-top font-mono text-xs whitespace-nowrap">
-                          {currencySymbol}{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                {/* Spare Part Details Section */}
+                {sparePartItemsList.length > 0 && (
+                  <div className="overflow-x-auto border border-amber-200 rounded-lg bg-white shadow-2xs">
+                    <div className="flex items-center justify-between px-3.5 py-2 bg-amber-50/80 border-b border-amber-200">
+                      <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                        Spare Part Details ({sparePartItemsList.length})
+                      </span>
+                      <span className="text-xs font-mono font-bold text-amber-900">
+                        {currencySymbol}{calcSectionTotal(sparePartItemsList).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <table className="w-full border-collapse text-left text-[12.5px]">
+                      <thead>
+                        <tr className="bg-amber-50/40 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3 text-center border-b border-amber-200" style={{ width: '40px' }}>#</th>
+                          <th className="py-2.5 px-3 text-left border-b border-amber-200" style={{ width: '120px' }}>Part Code</th>
+                          <th className="py-2.5 px-3 text-left border-b border-amber-200">Item Name & Description</th>
+                          <th className="py-2.5 px-3 text-center border-b border-amber-200" style={{ width: '85px' }}>HSN</th>
+                          <th className="py-2.5 px-3 text-center border-b border-amber-200" style={{ width: '110px' }}>Qty & UOM</th>
+                          <th className="py-2.5 px-3 text-right border-b border-amber-200" style={{ width: '120px' }}>Unit Rate ({currencySymbol})</th>
+                          <th className="py-2.5 px-3 text-right border-b border-amber-200" style={{ width: '130px' }}>Line Total ({currencySymbol})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sparePartItemsList.map((it, idx) => {
+                          const pCode = it.partCode || it.rawMaterial?.itemCode || it.item?.itemCode || '—';
+                          const iName = it.itemName || it.rawMaterial?.itemName || it.item?.itemName || '';
+                          const uomCode = it.uomCode || it.uom?.uomCode || (typeof it.uom === 'string' ? it.uom : '') || 'NOS';
+                          const moc = it.dimensions?.moc || it.rawMaterial?.moc || '';
+                          return (
+                            <tr key={it._id || `spare-${idx}`} className="border-b border-slate-100 hover:bg-amber-50/30 transition-colors">
+                              <td className="py-3 px-3 text-center font-semibold text-slate-500 align-top">{idx + 1}</td>
+                              <td className="py-3 px-3 font-mono text-xs font-semibold text-slate-800 align-top">
+                                {pCode}
+                              </td>
+                              <td className="py-3 px-3 align-top whitespace-normal">
+                                <div className="font-bold text-slate-900 text-[13px]">
+                                  {iName || it.description}
+                                </div>
+                                {it.description && iName && it.description !== iName && (
+                                  <div className="text-xs text-slate-600 mt-0.5">{it.description}</div>
+                                )}
+                                {moc && (
+                                  <span className="inline-block text-[10.5px] font-medium bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 mt-1">
+                                    MOC: {moc}
+                                  </span>
+                                )}
+                                {it.remarks && (
+                                  <div className="text-[11px] text-slate-600 italic mt-1">Note: {it.remarks}</div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-center font-mono text-[11.5px] text-slate-600 align-top">
+                                {it.hsnCode || '—'}
+                              </td>
+                              <td className="py-3 px-3 text-center align-top whitespace-nowrap">
+                                <span className="font-bold text-slate-900 text-xs">{it.quantity}</span>{' '}
+                                <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 inline-block ml-0.5">
+                                  {uomCode}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-right font-semibold text-amber-800 align-top font-mono text-xs whitespace-nowrap">
+                                {currencySymbol}{(it.unitPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-3 px-3 text-right font-bold text-slate-950 align-top font-mono text-xs whitespace-nowrap">
+                                {currencySymbol}{(it.lineTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Service Details Section */}
+                {serviceItemsList.length > 0 && (
+                  <div className="overflow-x-auto border border-sky-200 rounded-lg bg-white shadow-2xs">
+                    <div className="flex items-center justify-between px-3.5 py-2 bg-sky-50/80 border-b border-sky-200">
+                      <span className="text-xs font-bold text-sky-900 uppercase tracking-wider">
+                        Service Details ({serviceItemsList.length})
+                      </span>
+                      <span className="text-xs font-mono font-bold text-sky-900">
+                        {currencySymbol}{calcSectionTotal(serviceItemsList).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <table className="w-full border-collapse text-left text-[12.5px]">
+                      <thead>
+                        <tr className="bg-sky-50/40 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
+                          <th className="py-2.5 px-3 text-center border-b border-sky-200" style={{ width: '40px' }}>#</th>
+                          <th className="py-2.5 px-3 text-left border-b border-sky-200">Service Description</th>
+                          <th className="py-2.5 px-3 text-right border-b border-sky-200" style={{ width: '160px' }}>Amount ({currencySymbol})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {serviceItemsList.map((it, idx) => (
+                          <tr key={it._id || `service-${idx}`} className="border-b border-slate-100 hover:bg-sky-50/30 transition-colors">
+                            <td className="py-3 px-3 text-center font-semibold text-slate-500 align-top">{idx + 1}</td>
+                            <td className="py-3 px-3 align-top whitespace-normal">
+                              <div className="font-semibold text-slate-900 text-[13px]">{it.description}</div>
+                              {it.remarks && (
+                                <div className="text-[11px] text-slate-600 italic mt-1">Note: {it.remarks}</div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right font-bold text-slate-950 align-top font-mono text-xs whitespace-nowrap">
+                              {currencySymbol}{(it.lineTotal ?? it.unitPrice ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Commercial Breakdown Summary */}
           <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '20px', marginBottom: '20px' }}>
@@ -987,8 +1238,8 @@ const QuotationDetailModal = ({
                     {displayQuotation.discountRate > 0
                       ? ` (${displayQuotation.discountRate}%)`
                       : displayQuotation.subtotal > 0
-                      ? ` (${Number(((displayQuotation.discountAmount / displayQuotation.subtotal) * 100).toFixed(2))}%)`
-                      : ''}
+                        ? ` (${Number(((displayQuotation.discountAmount / displayQuotation.subtotal) * 100).toFixed(2))}%)`
+                        : ''}
                     :
                   </span>
                   <span>- {currencySymbol}{displayQuotation.discountAmount.toFixed(2)}</span>
@@ -1006,18 +1257,22 @@ const QuotationDetailModal = ({
                   <span>+ {currencySymbol}{displayQuotation.freightAmount.toFixed(2)}</span>
                 </div>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', borderTop: '1px solid var(--gray-200)', paddingTop: '6px' }}>
-                <span>Taxable Amount:</span>
-                <strong>{currencySymbol}{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--primary-700)' }}>
-                <span>{displayQuotation.taxName || 'Tax'} ({displayQuotation.taxRate || 0}%):</span>
-                <span>+ {currencySymbol}{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-              </div>
+                { isGstApplicableDetail && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', borderTop: '1px solid var(--gray-200)', paddingTop: '6px' }}>
+                      <span>Taxable Amount:</span>
+                      <strong>{currencySymbol}{(displayQuotation.taxableAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', color: 'var(--primary-700)' }}>
+                      <span>{displayQuotation.taxName || 'GST'} ({displayQuotation.taxRate || 0}%):</span>
+                      <span>+ {currencySymbol}{(displayQuotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                    </div>
+                  </>
+                )}
               <div
                 style={{
                   display: 'flex',
-                  justify: 'space-between',
+                  justifyContent: 'space-between',
                   marginTop: '8px',
                   borderTop: '2px solid var(--gray-400)',
                   paddingTop: '8px',
@@ -1026,7 +1281,7 @@ const QuotationDetailModal = ({
               >
                 <strong>Grand Total:</strong>
                 <strong style={{ color: 'var(--primary-700)' }}>
-                  {currencySymbol}{(displayQuotation.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  {currencySymbol}{(displayGrandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </strong>
               </div>
             </div>
@@ -1204,6 +1459,161 @@ const QuotationDetailModal = ({
             </div>
           )}
 
+          {/* Related Child Quotations Section (Product Quotation Detail) */}
+          {isProductRootQuotation && (
+            <div
+              style={{
+                marginTop: '20px',
+                marginBottom: '20px',
+                borderTop: '2px solid var(--gray-200)',
+                paddingTop: '16px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '12px',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <GitBranch size={17} style={{ color: 'var(--primary-600)' }} />
+                  <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--gray-900)', margin: 0 }}>
+                    Related Quotations
+                  </h4>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      padding: '2px 8px',
+                      borderRadius: '12px',
+                      backgroundColor: 'var(--gray-100)',
+                      color: 'var(--gray-700)',
+                      border: '1px solid var(--gray-300)',
+                    }}
+                  >
+                    {relatedQuotations.length}
+                  </span>
+                </div>
+
+                {canCreate && onCreateChildQuotation && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onCreateChildQuotation(quotation, 'spare')}
+                      className="text-amber-800 border-amber-300 bg-amber-50 hover:bg-amber-100"
+                    >
+                      <Wrench size={12} className="mr-1" /> Add Spare Part Quotation
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onCreateChildQuotation(quotation, 'service')}
+                      className="text-sky-800 border-sky-300 bg-sky-50 hover:bg-sky-100"
+                    >
+                      <Briefcase size={12} className="mr-1" /> Add Service Quotation
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {relatedQuotations.length === 0 ? (
+                <div className="border border-dashed border-slate-300 rounded-lg p-4 text-center bg-slate-50/70 text-xs text-slate-600 space-y-2">
+                  <div>No linked Spare Part or Service quotations created under this Product Quotation yet.</div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white shadow-2xs">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-100/90 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
+                        <th className="py-2 px-3 border-b border-slate-200">Quotation No.</th>
+                        <th className="py-2 px-3 border-b border-slate-200">Category</th>
+                        <th className="py-2 px-3 border-b border-slate-200">Customer</th>
+                        <th className="py-2 px-3 border-b border-slate-200">Date</th>
+                        <th className="py-2 px-3 text-right border-b border-slate-200">Total Amount</th>
+                        <th className="py-2 px-3 border-b border-slate-200">Status</th>
+                        <th className="py-2 px-3 text-right border-b border-slate-200">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {relatedQuotations.map((cq) => {
+                        const cqSym = resolveQuotationCurrency(cq).symbol;
+                        const catLabel = cq.quotationCategory === 'spare'
+                          ? 'Spare Part'
+                          : cq.quotationCategory === 'service'
+                            ? 'Service'
+                            : 'Product';
+                        return (
+                          <tr key={cq._id} className="border-b border-slate-100 hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">
+                              {cq.quotationNo}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold border ${cq.quotationCategory === 'spare'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200'
+                                  }`}
+                              >
+                                {catLabel}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-800 font-medium">
+                              {cq.client?.companyName || quotation.client?.companyName || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {formatDate(cq.quotationDate)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                              {cqSym}{(cq.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <StatusBadge status={cq.status} />
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectQuotation && onSelectQuotation(cq._id)}
+                                  className="px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  View
+                                </button>
+                                {canEdit && cq.status !== 'released' && onEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClose();
+                                      onEdit(cq);
+                                    }}
+                                    className="px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => printQuotationPdf(cq._id)}
+                                  className="px-2 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  PDF
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Quotation Amendment History Section */}
           <div
             style={{
@@ -1264,168 +1674,129 @@ const QuotationDetailModal = ({
               {revisionsList.map((rev) => {
                 const isActive = activeRevision?.revisionNo === rev.revisionNo;
                 const isCurrent = rev.isCurrent;
-                const revTotal = rev.headerSnapshot?.grandTotal ?? 0;
+                const revSnap = rev.headerSnapshot || {};
+                const revTotal = rev.isCurrent
+                  ? displayGrandTotal
+                  : (!isGstApplicableForQuotation(revSnap) && Number(revSnap.taxAmount) > 0)
+              ? Math.max(0, Number(((revSnap.subtotal || 0) - (revSnap.discountAmount || 0) + (revSnap.pfAmount || 0) + (revSnap.freightAmount || 0)).toFixed(2)))
+              : (revSnap.grandTotal ?? 0);
 
-                return (
-                  <div
-                    key={rev.revisionNo}
-                    style={{
-                      padding: '12px 14px',
-                      background: isActive
-                        ? isCurrent
-                          ? '#f0fdf4'
-                          : '#fffbeb'
-                        : 'var(--gray-50)',
-                      border: isActive
-                        ? isCurrent
-                          ? '1.5px solid #86efac'
-                          : '1.5px solid #fde047'
-                        : '1px solid var(--gray-200)',
-                      borderRadius: '8px',
-                      transition: 'all 0.15s ease-in-out',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span
-                            className="font-mono"
-                            style={{
-                              fontSize: '13px',
-                              fontWeight: 700,
-                              color: 'var(--gray-900)',
-                            }}
-                          >
-                            {rev.revisionLabel}
-                          </span>
-                          <span style={{ color: 'var(--gray-400)' }}>|</span>
-                          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--gray-800)' }}>
-                            {rev.title}
-                          </span>
+              return (
+              <div
+                key={rev.revisionNo}
+                style={{
+                  padding: '12px 14px',
+                  background: isActive
+                    ? isCurrent
+                      ? '#f0fdf4'
+                      : '#fffbeb'
+                    : 'var(--gray-50)',
+                  border: isActive
+                    ? isCurrent
+                      ? '1.5px solid #86efac'
+                      : '1.5px solid #fde047'
+                    : '1px solid var(--gray-200)',
+                  borderRadius: '8px',
+                  transition: 'all 0.15s ease-in-out',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          color: 'var(--gray-900)',
+                        }}
+                      >
+                        {rev.revisionLabel}
+                      </span>
+                      <span style={{ color: 'var(--gray-400)' }}>|</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--gray-800)' }}>
+                        {rev.title}
+                      </span>
 
-                          {/* Status Badge */}
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              textTransform: 'uppercase',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: isCurrent ? '#dcfce7' : '#f1f5f9',
-                              color: isCurrent ? '#15803d' : '#64748b',
-                              border: isCurrent ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
-                            }}
-                          >
-                            {rev.statusBadge}
-                          </span>
+                      {/* Status Badge */}
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          backgroundColor: isCurrent ? '#dcfce7' : '#f1f5f9',
+                          color: isCurrent ? '#15803d' : '#64748b',
+                          border: isCurrent ? '1px solid #bbf7d0' : '1px solid #cbd5e1',
+                        }}
+                      >
+                        {rev.statusBadge}
+                      </span>
 
-                          {/* Active viewing badge */}
-                          {isActive && (
-                            <span
-                              style={{
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                backgroundColor: isCurrent ? '#15803d' : '#b45309',
-                                color: '#ffffff',
-                              }}
-                            >
-                              Currently Viewing
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Revision Meta */}
-                        <div
+                      {/* Active viewing badge */}
+                      {isActive && (
+                        <span
                           style={{
-                            fontSize: '12px',
-                            color: 'var(--gray-600)',
-                            marginTop: '4px',
-                            display: 'flex',
-                            gap: '12px',
-                            flexWrap: 'wrap',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: isCurrent ? '#15803d' : '#b45309',
+                            color: '#ffffff',
                           }}
                         >
-                          <span>Created: <strong>{formatDate(rev.date)}</strong></span>
-                          <span>By: <strong>{rev.createdBy}</strong></span>
-                          <span>Total: <strong style={{ color: 'var(--primary-700)' }}>{resolveQuotationCurrency(rev.headerSnapshot || quotation).symbol}{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
-                        </div>
+                          Currently Viewing
+                        </span>
+                      )}
+                    </div>
 
-                        {/* Amendment Reason & Remarks */}
-                        {rev.reason && rev.reason !== 'Original Quotation' && (
-                          <div style={{ fontSize: '12px', color: 'var(--gray-700)', marginTop: '4px' }}>
-                            <span style={{ fontWeight: 600 }}>Reason: </span>
-                            <span>{rev.reason}</span>
-                          </div>
-                        )}
-                        {rev.remarks && (
-                          <div style={{ fontSize: '11.5px', color: 'var(--gray-500)', marginTop: '2px', fontStyle: 'italic' }}>
-                            Note: {rev.remarks}
-                          </div>
-                        )}
+                    {/* Revision Meta */}
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        color: 'var(--gray-600)',
+                        marginTop: '4px',
+                        display: 'flex',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>Created: <strong>{formatDate(rev.date)}</strong></span>
+                      <span>By: <strong>{rev.createdBy}</strong></span>
+                      <span>Total: <strong style={{ color: 'var(--primary-700)' }}>{resolveQuotationCurrency(rev.headerSnapshot || quotation).symbol}{Number(revTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></span>
+                    </div>
+
+                    {/* Amendment Reason & Remarks */}
+                    {rev.reason && rev.reason !== 'Original Quotation' && (
+                      <div style={{ fontSize: '12px', color: 'var(--gray-700)', marginTop: '4px' }}>
+                        <span style={{ fontWeight: 600 }}>Reason: </span>
+                        <span>{rev.reason}</span>
                       </div>
+                    )}
+                    {rev.remarks && (
+                      <div style={{ fontSize: '11.5px', color: 'var(--gray-500)', marginTop: '2px', fontStyle: 'italic' }}>
+                        Note: {rev.remarks}
+                      </div>
+                    )}
+                  </div>
 
-                      {/* Action buttons */}
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                        {isActive ? (
-                          !isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRevisionNo(null)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '4px 8px',
-                                fontSize: '11.5px',
-                                fontWeight: 600,
-                                color: 'var(--primary-700)',
-                                background: '#ffffff',
-                                border: '1px solid var(--primary-300)',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                              title="Return to Current Quotation"
-                            >
-                              <ArrowLeft size={12} /> Return to Current
-                            </button>
-                          )
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRevisionNo(isCurrent ? null : rev.revisionNo)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '4px 8px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: 'var(--gray-700)',
-                              background: '#ffffff',
-                              border: '1px solid var(--gray-300)',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                            }}
-                            title={`View Details for ${rev.revisionLabel}`}
-                          >
-                            <Eye size={12} /> View Details
-                          </button>
-                        )}
-
+                  {/* Action buttons */}
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    {isActive ? (
+                      !isCurrent && (
                         <button
                           type="button"
-                          onClick={() => printQuotationPdf(quotation._id, rev.revisionNo)}
+                          onClick={() => setSelectedRevisionNo(null)}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1439,14 +1810,58 @@ const QuotationDetailModal = ({
                             borderRadius: '4px',
                             cursor: 'pointer',
                           }}
-                          title={`Download PDF for ${rev.revisionLabel}`}
+                          title="Return to Current Quotation"
                         >
-                          <Download size={12} /> Download PDF
+                          <ArrowLeft size={12} /> Return to Current
                         </button>
-                      </div>
-                    </div>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRevisionNo(isCurrent ? null : rev.revisionNo)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '4px 8px',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          color: 'var(--gray-700)',
+                          background: '#ffffff',
+                          border: '1px solid var(--gray-300)',
+                          borderRadius: '4px',
+                          cursor: 'pointer',
+                        }}
+                        title={`View Details for ${rev.revisionLabel}`}
+                      >
+                        <Eye size={12} /> View Details
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => printQuotationPdf(quotation._id, rev.revisionNo)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 8px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: 'var(--primary-700)',
+                        background: '#ffffff',
+                        border: '1px solid var(--primary-300)',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                      }}
+                      title={`Download PDF for ${rev.revisionLabel}`}
+                    >
+                      <Download size={12} /> Download PDF
+                    </button>
                   </div>
-                );
+                </div>
+              </div>
+              );
               })}
             </div>
           </div>
@@ -1461,8 +1876,8 @@ const QuotationDetailModal = ({
         onSuccess={handleAmendmentSuccess}
       />
     )}
-    </>
-  );
+  </>
+);
 };
 
 export default QuotationDetailModal;

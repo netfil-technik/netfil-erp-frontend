@@ -10,7 +10,11 @@ import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { Input, Select } from '../../components/ui/FormField';
 import { FileDiff, History, Plus } from 'lucide-react';
-import { resolveQuotationCurrency, buildTransportModeOptions } from '../../utils/quotationCurrency';
+import {
+  resolveQuotationCurrency,
+  buildTransportModeOptions,
+  isGstApplicableForQuotation,
+} from '../../utils/quotationCurrency';
 
 const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [activeTab, setActiveTab] = useState('create');
@@ -33,7 +37,10 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
   const [discountRate, setDiscountRate] = useState(getInitialDiscountRate());
   const [pfAmount, setPfAmount] = useState(quotation?.pfAmount || 0);
   const [freightAmount, setFreightAmount] = useState(quotation?.freightAmount || 0);
-  const [taxRate, setTaxRate] = useState(quotation?.taxRate || 0);
+  const isGstApplicableAmendment = isGstApplicableForQuotation(quotation);
+  const [taxRate, setTaxRate] = useState(
+    isGstApplicableAmendment ? (quotation?.taxRate ?? 18) : 0
+  );
   const [paymentTerms, setPaymentTerms] = useState(quotation?.paymentTerms || '');
   const [deliveryTerms, setDeliveryTerms] = useState(quotation?.deliveryTerms || '');
   const [leadTimeTerms, setLeadTimeTerms] = useState(quotation?.leadTimeTerms || '');
@@ -80,7 +87,7 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
       setDiscountRate(getInitialDiscountRate());
       setPfAmount(quotation.pfAmount || 0);
       setFreightAmount(quotation.freightAmount || 0);
-      setTaxRate(quotation.taxRate || 0);
+      setTaxRate(isGstApplicableForQuotation(quotation) ? (quotation.taxRate ?? 18) : 0);
       setPaymentTerms(quotation.paymentTerms || '');
       setDeliveryTerms(quotation.deliveryTerms || '');
       setLeadTimeTerms(quotation.leadTimeTerms || '');
@@ -117,18 +124,18 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
           discountAmount: calculatedDiscountAmount,
           pfAmount: Number(pfAmount) || 0,
           freightAmount: Number(freightAmount) || 0,
-          taxRate: Number(taxRate) || 0,
+          taxRate: isGstApplicableAmendment ? (Number(taxRate) || 0) : 0,
           paymentTerms: paymentTerms.trim(),
           deliveryTerms: deliveryTerms.trim(),
           leadTimeTerms: leadTimeTerms.trim(),
           generalTerms: generalTerms.trim(),
           ...(isExportQuotation
             ? {
-                modeOfTransportTerm: modeOfTransportTerm || null,
-                modeOfTransportCode: modeOfTransportCode || '',
-                modeOfTransportName: modeOfTransportName || '',
-                modeOfTransport: modeOfTransportCode || '',
-              }
+              modeOfTransportTerm: modeOfTransportTerm || null,
+              modeOfTransportCode: modeOfTransportCode || '',
+              modeOfTransportName: modeOfTransportName || '',
+              modeOfTransport: modeOfTransportCode || '',
+            }
             : {}),
         },
       };
@@ -261,16 +268,18 @@ const QuotationAmendmentModal = ({ isOpen, onClose, onSuccess, quotation }) => {
                 />
               </div>
 
-              <div>
-                <label className="form-label">Tax Rate (%)</label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={taxRate}
-                  onChange={(e) => setTaxRate(e.target.value)}
-                />
-              </div>
+                { isGstApplicableAmendment && (
+                  <div>
+                    <label className="form-label">Tax Rate (%)</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={taxRate}
+                      onChange={(e) => setTaxRate(e.target.value)}
+                    />
+                  </div>
+                )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
