@@ -568,7 +568,8 @@ const QuotationFormModal = ({
 
     if (inferredGroup === 'AHU') {
       const ahuId = dims.ahuId || '';
-      const ahuCmh = dims.ahuCmh ?? dims.requiredCmh ?? null;
+      const ahuCmh = dims.requiredCmh ?? dims.ahuCmh ?? null;
+      const ahuCfm = dims.requiredCfm ?? dims.ahuCfm ?? null;
       const ahuType = dims.ahuType || '';
       const ahuConstructionType = dims.ahuConstructionType || '';
       if (!remarksText) {
@@ -593,9 +594,11 @@ const QuotationFormModal = ({
           ...dims,
           itemGroupType: 'AHU',
           ahuId,
+          ahuName: dims.ahuName || description || '',
           ahuType,
           ahuConstructionType,
           ...(ahuCmh !== null && ahuCmh !== undefined && ahuCmh !== '' ? { ahuCmh: Number(String(ahuCmh).replace(/,/g, '')) } : {}),
+          ...(ahuCfm !== null && ahuCfm !== undefined && ahuCfm !== '' ? { ahuCfm: Number(String(ahuCfm).replace(/,/g, '')) } : {}),
         },
         specifications: specs,
         remarks: remarksText,
@@ -776,6 +779,44 @@ const QuotationFormModal = ({
     } else {
       const mappedLineItems = reqItemsList.map((reqItem, idx) => mapReqItemToLineItem(reqItem, idx, selectedReq, allItems, allUoms));
       setLineItems(mappedLineItems);
+      if (typeof triggerGetAhuById === 'function') {
+        mappedLineItems.forEach((ln, idx) => {
+          const targetAhuId = ln.ahuId || ln.dimensions?.ahuId;
+          if (!targetAhuId) return;
+          const hasRichDetails = Boolean(
+            (ln.dimensions?.outerSkinSpecification || ln.dimensions?.singleSkinSpecification) &&
+            Array.isArray(ln.dimensions?.ahuComponentDetails) &&
+            Array.isArray(ln.dimensions?.ahuCoilDetails)
+          );
+          if (hasRichDetails) return;
+          triggerGetAhuById(targetAhuId)
+            .unwrap()
+            .then((res) => {
+              const fullAhu = res?.ahu || res?.data || res;
+              if (!fullAhu?._id) return;
+              setLineItems((prev) =>
+                prev.map((curr, cIdx) => {
+                  if (cIdx !== idx || String(curr.ahuId || curr.dimensions?.ahuId || '') !== String(fullAhu._id)) {
+                    return curr;
+                  }
+                  const ahuPatch = buildAhuLinePatch(fullAhu, fullAhu, curr);
+                  return {
+                    ...curr,
+                    dimensions: {
+                      ...ahuPatch.dimensions,
+                      ...(curr.dimensions?.ahuCmh !== undefined && curr.dimensions?.ahuCmh !== '' ? { ahuCmh: curr.dimensions.ahuCmh } : {}),
+                      ...(curr.dimensions?.ahuCfm !== undefined && curr.dimensions?.ahuCfm !== '' ? { ahuCfm: curr.dimensions.ahuCfm } : {}),
+                      ...(curr.dimensions?.requiredCmh !== undefined && curr.dimensions?.requiredCmh !== '' ? { requiredCmh: curr.dimensions.requiredCmh } : {}),
+                      ...(curr.dimensions?.requiredCfm !== undefined && curr.dimensions?.requiredCfm !== '' ? { requiredCfm: curr.dimensions.requiredCfm } : {}),
+                    },
+                    specifications: curr.specifications?.length > 0 ? curr.specifications : ahuPatch.specifications,
+                  };
+                })
+              );
+            })
+            .catch(() => {});
+        });
+      }
     }
   };
 
@@ -1334,12 +1375,40 @@ const QuotationFormModal = ({
       ].filter(Boolean).join(', ')
       : (source.singleSkinSpecification ? `Skin: ${formatSkinSpecLabel(source.singleSkinSpecification)}` : '');
 
-    const compNames = Array.isArray(fullAhuDoc?.componentAssignments)
-      ? fullAhuDoc.componentAssignments.map((c) => c?.component?.componentName).filter(Boolean)
+    const compEntries = Array.isArray(fullAhuDoc?.componentAssignments)
+      ? fullAhuDoc.componentAssignments
+          .filter((c) => !c?.status || c.status === 'active')
+          .map((c) => ({
+            componentCode: c?.component?.componentCode || '',
+            componentName: c?.component?.componentName || c?.component?.componentCode || '',
+            technicalDetail: c?.technicalDetail || null,
+          }))
+          .filter((c) => c.componentName)
       : [];
-    const coilNames = Array.isArray(fullAhuDoc?.coilAssignments)
-      ? fullAhuDoc.coilAssignments.map((c) => c?.coilTypeLabel || getCoilDisplayLabel(c?.coilType)).filter(Boolean)
+    const compNames = compEntries.map((c) => c.componentName);
+
+    const coilEntries = Array.isArray(fullAhuDoc?.coilAssignments)
+      ? fullAhuDoc.coilAssignments
+          .filter((c) => !c?.status || c.status === 'active')
+          .map((c) => {
+            const td = c?.technicalDetail && typeof c.technicalDetail === 'object' ? c.technicalDetail : c;
+            return {
+              coilTypeCode: c?.coilType?.code || '',
+              coilTypeLabel: c?.coilTypeLabel || getCoilDisplayLabel(c?.coilType) || '',
+              make: td?.make || '',
+              coilSizeInch: td?.coilSizeInch || '',
+              coilSizeMm: td?.coilSizeMm || '',
+              noOfFin: td?.noOfFin || '',
+              tubeExpansion: td?.tubeExpansion || '',
+              tubeMaterial: td?.tubeMaterial || '',
+              finMaterial: td?.finMaterial || '',
+              tubeDia: td?.tubeDia || '',
+              coilTesting: td?.coilTesting || '',
+            };
+          })
+          .filter((c) => c.coilTypeLabel)
       : [];
+    const coilNames = coilEntries.map((c) => c.coilTypeLabel);
 
     const specs = [
       source.ahuType ? { specificationCode: 'AHU_TYPE', name: 'AHU Type', value: getOptionLabel(AHU_TYPE_OPTIONS, source.ahuType) } : null,
@@ -1396,7 +1465,9 @@ const QuotationFormModal = ({
         innerSkinSpecification: source.innerSkinSpecification || null,
         singleSkinSpecification: source.singleSkinSpecification || null,
         ahuComponents: compNames,
+        ahuComponentDetails: compEntries,
         ahuCoils: coilNames,
+        ahuCoilDetails: coilEntries,
       },
     };
   };
@@ -2987,7 +3058,7 @@ const QuotationFormModal = ({
                               <span className="text-[11px] font-medium text-blue-800">{line.dimensions.ahuName}</span>
                             )}
                           </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">
                             <div>
                               <div className="text-slate-500">AHU Type</div>
                               <div className="font-semibold text-slate-900">
@@ -3004,6 +3075,14 @@ const QuotationFormModal = ({
                               <div className="text-slate-500">Insulation</div>
                               <div className="font-semibold text-slate-900">
                                 {line.dimensions?.ahuInsulationType ? getOptionLabel(AHU_INSULATION_TYPE_OPTIONS, line.dimensions.ahuInsulationType) : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Static Pressure</div>
+                              <div className="font-semibold text-slate-900">
+                                {line.dimensions?.ahuStaticPressure !== undefined && line.dimensions?.ahuStaticPressure !== null && line.dimensions?.ahuStaticPressure !== ''
+                                  ? `${line.dimensions.ahuStaticPressure} mmWG`
+                                  : '—'}
                               </div>
                             </div>
                             <div>
@@ -3024,7 +3103,7 @@ const QuotationFormModal = ({
                               </div>
                             </div>
                           </div>
-                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.singleSkinSpecification || (line.dimensions?.ahuComponents?.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
+                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.innerSkinSpecification || line.dimensions?.singleSkinSpecification || (line.dimensions?.ahuComponentDetails?.length > 0) || (line.dimensions?.ahuComponents?.length > 0) || (line.dimensions?.ahuCoilDetails?.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
                             <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
                               {line.dimensions?.outerSkinSpecification && (
                                 <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
@@ -3035,11 +3114,36 @@ const QuotationFormModal = ({
                               {line.dimensions?.singleSkinSpecification && (
                                 <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
                               )}
-                              {line.dimensions?.ahuComponents?.length > 0 && (
-                                <span>Components: <strong>{line.dimensions.ahuComponents.join(', ')}</strong></span>
+                              {((Array.isArray(line.dimensions?.ahuComponentDetails) && line.dimensions.ahuComponentDetails.length > 0) || (line.dimensions?.ahuComponents?.length > 0)) && (
+                                <span>
+                                  Components:{' '}
+                                  <strong>
+                                    {(Array.isArray(line.dimensions?.ahuComponentDetails) && line.dimensions.ahuComponentDetails.length > 0
+                                      ? line.dimensions.ahuComponentDetails.map((c) => {
+                                          const td = c?.technicalDetail;
+                                          const extra = td
+                                            ? [td.make, td.model || td.type, td.rpm ? `${td.rpm} RPM` : ''].filter(Boolean).join(', ')
+                                            : '';
+                                          return extra ? `${c.componentName} (${extra})` : (c.componentName || '');
+                                        }).filter(Boolean)
+                                      : line.dimensions.ahuComponents
+                                    ).join(' | ')}
+                                  </strong>
+                                </span>
                               )}
-                              {line.dimensions?.ahuCoils?.length > 0 && (
-                                <span>Coils: <strong>{line.dimensions.ahuCoils.join(', ')}</strong></span>
+                              {((Array.isArray(line.dimensions?.ahuCoilDetails) && line.dimensions.ahuCoilDetails.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
+                                <span>
+                                  Assigned Coils:{' '}
+                                  <strong>
+                                    {(Array.isArray(line.dimensions?.ahuCoilDetails) && line.dimensions.ahuCoilDetails.length > 0
+                                      ? line.dimensions.ahuCoilDetails.map((c) => {
+                                          const extra = [c.make, c.coilSizeInch || c.coilSizeMm, c.tubeMaterial].filter(Boolean).join(', ');
+                                          return extra ? `${c.coilTypeLabel} (${extra})` : (c.coilTypeLabel || '');
+                                        }).filter(Boolean)
+                                      : line.dimensions.ahuCoils
+                                    ).join(' | ')}
+                                  </strong>
+                                </span>
                               )}
                             </div>
                           )}

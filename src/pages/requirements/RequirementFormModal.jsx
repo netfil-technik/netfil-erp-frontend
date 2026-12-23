@@ -1486,8 +1486,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             : null;
 
         return {
+          ...(itemObj._id ? { _id: itemObj._id } : {}),
           itemCategory: itemObj.itemCategory || null,
           item: validItemId,
+          description: itemObj.description || ahuMeta?.name || '',
           saveToCatalog: false,
           newItemName: '',
           catalogDetails: undefined,
@@ -1506,6 +1508,9 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
             ahuCfm: ahuMeta?.cfm ?? itemObj.dimensions?.ahuCfm ?? null,
             ahuCmh: ahuMeta?.cmh ?? itemObj.dimensions?.ahuCmh ?? null,
             ahuStaticPressure: ahuMeta?.staticPressure ?? itemObj.dimensions?.ahuStaticPressure ?? null,
+            outerSkinSpecification: ahuMeta?.outerSkinSpecification || itemObj.dimensions?.outerSkinSpecification || null,
+            innerSkinSpecification: ahuMeta?.innerSkinSpecification || itemObj.dimensions?.innerSkinSpecification || null,
+            singleSkinSpecification: ahuMeta?.singleSkinSpecification || itemObj.dimensions?.singleSkinSpecification || null,
             requiredCfm:
               itemObj.requiredCfm !== undefined && itemObj.requiredCfm !== null
                 ? String(itemObj.requiredCfm)

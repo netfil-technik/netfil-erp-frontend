@@ -131,6 +131,83 @@ const formatPressureDropValue = (rawInit, rawFinal, rawGeneral) => {
   return null;
 };
 
+const AHU_TYPE_LABEL_MAP = {
+  PROCESS_AHU: 'Process AHU',
+  DESICCANT_AHU: 'Desiccant AHU',
+  AHU: 'AHU',
+  COMFORT_AHU: 'Comfort AHU',
+  CLEANROOM_AHU: 'Cleanroom AHU',
+  DOUBLE_SKIN_AHU: 'Double Skin AHU',
+  SINGLE_SKIN_AHU: 'Single Skin AHU',
+};
+
+const AHU_CONST_LABEL_MAP = {
+  DOUBLE_SKIN: 'Double Skin',
+  SINGLE_SKIN: 'Single Skin',
+};
+
+const AHU_INSUL_LABEL_MAP = {
+  PUF: 'PUF',
+  PUFF_FILLED: 'Puff Filled',
+  ROCKWOOL: 'Rockwool',
+};
+
+const formatSkinLabelForDetail = (spec) => {
+  if (!spec) return '';
+  if (typeof spec === 'string') return spec.trim();
+  if (spec.label && String(spec.label).trim() !== '') return String(spec.label).trim();
+  const parts = [];
+  if (spec.thickness !== undefined && spec.thickness !== null && String(spec.thickness).trim() !== '') {
+    parts.push(`${spec.thickness} ${spec.thicknessUnit || 'mm'}`.trim());
+  }
+  if (spec.material) parts.push(String(spec.material).trim());
+  if (spec.finish && !['yes', 'no'].includes(String(spec.finish).trim().toLowerCase())) {
+    parts.push(String(spec.finish).trim());
+  }
+  return parts.join(' ').trim();
+};
+
+const formatAhuCompForDetail = (comp) => {
+  if (!comp) return '';
+  if (typeof comp === 'string') return comp;
+  const name = comp.componentName || comp.componentCode || 'Component';
+  const td = comp.technicalDetail;
+  if (!td || typeof td !== 'object') return name;
+  const parts = [];
+  if (td.make) parts.push(`Make: ${td.make}`);
+  if (td.model) parts.push(`Model: ${td.model}`);
+  if (td.type) parts.push(`Type: ${td.type}`);
+  if (td.ratedOutput !== undefined && td.ratedOutput !== null && td.ratedOutput !== '') parts.push(`Rated Output: ${td.ratedOutput}`);
+  if (td.rpm !== undefined && td.rpm !== null && td.rpm !== '') parts.push(`RPM: ${td.rpm}`);
+  if (td.supplySize) parts.push(`Supply Size: ${td.supplySize}`);
+  if (td.staticPressure !== undefined && td.staticPressure !== null && td.staticPressure !== '') parts.push(`SP: ${td.staticPressure}`);
+  if (td.efficiency !== undefined && td.efficiency !== null && td.efficiency !== '') parts.push(`Eff: ${td.efficiency}`);
+  if (td.capacity !== undefined && td.capacity !== null && td.capacity !== '') parts.push(`Capacity: ${td.capacity}`);
+  if (td.size) parts.push(`Size: ${td.size}`);
+  if (td.moc) parts.push(`MOC: ${td.moc}`);
+  if (td.rating) parts.push(`Rating: ${td.rating}`);
+  return parts.length > 0 ? `${name} (${parts.join(', ')})` : name;
+};
+
+const formatAhuCoilForDetail = (coil) => {
+  if (!coil) return '';
+  if (typeof coil === 'string') return coil;
+  const label = coil.coilTypeLabel || coil.coilTypeCode || 'Coil';
+  const parts = [];
+  if (coil.make) parts.push(`Make: ${coil.make}`);
+  if (coil.coilSizeInch) parts.push(`Size (IN): ${coil.coilSizeInch}`);
+  if (coil.coilSizeMm) parts.push(`Size (MM): ${coil.coilSizeMm}`);
+  if (coil.noOfFin) parts.push(`Fins: ${coil.noOfFin}`);
+  if (coil.tubeMaterial) parts.push(`Tube: ${coil.tubeMaterial}`);
+  if (coil.finMaterial) parts.push(`Fin: ${coil.finMaterial}`);
+  if (coil.tubeDia) parts.push(`Dia: ${coil.tubeDia}`);
+  if (coil.tubeExpansion) parts.push(`Expansion: ${coil.tubeExpansion}`);
+  if (coil.coilTesting) parts.push(`Testing: ${coil.coilTesting}`);
+  return parts.length > 0 ? `${label} (${parts.join(', ')})` : label;
+};
+
+const LOCKED_QUOTATION_STATUSES = ['released', 'won', 'converted', 'completed', 'lost', 'cancelled'];
+
 const getItemTechnicalSpecs = (it) => {
   const itemDoc = (typeof it.item === 'object' ? it.item : {}) || {};
   const filterGrade = (typeof itemDoc.filterGrade === 'object' && itemDoc.filterGrade !== null)
@@ -166,6 +243,67 @@ const getItemTechnicalSpecs = (it) => {
   };
 
   const specs = [];
+  const isAhuItem = Boolean(
+    dims.ahuId ||
+    it.ahuId ||
+    String(dims.itemGroupType || '').toUpperCase() === 'AHU' ||
+    String(itemDoc.productType || '').toUpperCase() === 'AHU' ||
+    dims.ahuType ||
+    dims.ahuConstructionType
+  );
+
+  if (isAhuItem) {
+    const ahuTypeLabel = AHU_TYPE_LABEL_MAP[dims.ahuType] || dims.ahuType || '';
+    const constLabel = AHU_CONST_LABEL_MAP[dims.ahuConstructionType] || dims.ahuConstructionType || '';
+    const insulLabel = AHU_INSUL_LABEL_MAP[dims.ahuInsulationType] || dims.ahuInsulationType || '';
+
+    if (ahuTypeLabel) specs.push({ label: 'AHU Type', value: ahuTypeLabel });
+    if (constLabel) specs.push({ label: 'Construction', value: constLabel });
+    if (insulLabel) specs.push({ label: 'Insulation', value: insulLabel });
+
+    const cmhVal = dims.requiredCmh ?? dims.ahuCmh;
+    const cfmVal = dims.requiredCfm ?? dims.ahuCfm;
+    if (cmhVal !== undefined && cmhVal !== null && String(cmhVal).trim() !== '' && cfmVal !== undefined && cfmVal !== null && String(cfmVal).trim() !== '') {
+      specs.push({ label: 'Airflow', value: `${cmhVal} CMH / ${cfmVal} CFM` });
+    } else if (cmhVal !== undefined && cmhVal !== null && String(cmhVal).trim() !== '') {
+      specs.push({ label: 'Airflow', value: `${cmhVal} CMH` });
+    } else if (cfmVal !== undefined && cfmVal !== null && String(cfmVal).trim() !== '') {
+      specs.push({ label: 'Airflow', value: `${cfmVal} CFM` });
+    }
+
+    if (dims.ahuStaticPressure !== undefined && dims.ahuStaticPressure !== null && String(dims.ahuStaticPressure).trim() !== '') {
+      specs.push({ label: 'Static Pressure', value: `${dims.ahuStaticPressure} mmWG` });
+    }
+
+    const outerSkin = formatSkinLabelForDetail(dims.outerSkinSpecification);
+    const innerSkin = formatSkinLabelForDetail(dims.innerSkinSpecification);
+    const singleSkin = formatSkinLabelForDetail(dims.singleSkinSpecification);
+    if (outerSkin) specs.push({ label: 'Outer Skin', value: outerSkin });
+    if (innerSkin) specs.push({ label: 'Inner Skin', value: innerSkin });
+    if (singleSkin && !outerSkin && !innerSkin) specs.push({ label: 'Single Skin', value: singleSkin });
+
+    const compList = Array.isArray(dims.ahuComponentDetails) && dims.ahuComponentDetails.length > 0
+      ? dims.ahuComponentDetails
+      : (Array.isArray(dims.ahuComponents) ? dims.ahuComponents : []);
+    if (compList.length > 0) {
+      specs.push({
+        label: 'Components',
+        value: compList.map(formatAhuCompForDetail).filter(Boolean).join(' | '),
+      });
+    }
+
+    const coilList = Array.isArray(dims.ahuCoilDetails) && dims.ahuCoilDetails.length > 0
+      ? dims.ahuCoilDetails
+      : (Array.isArray(dims.ahuCoils) ? dims.ahuCoils : []);
+    if (coilList.length > 0) {
+      specs.push({
+        label: 'Assigned Coils',
+        value: coilList.map(formatAhuCoilForDetail).filter(Boolean).join(' | '),
+      });
+    }
+
+    return specs;
+  }
 
   // Construction type & dimensional extraction
   const constType = String(it.constructionType || dims.constructionType || '').toUpperCase();
@@ -323,6 +461,16 @@ const getItemTechnicalSpecs = (it) => {
     }
   }
 
+  // 7b. Gasket MOC & Bonding
+  const gasketMocVal = findSpecValue(['gasketMoc', 'gasket moc']) || itemDoc.gasketMoc;
+  if (gasketMocVal) {
+    specs.push({ label: 'Gasket MOC', value: gasketMocVal });
+  }
+  const bondingVal = findSpecValue(['bonding']) || itemDoc.bonding;
+  if (bondingVal) {
+    specs.push({ label: 'Bonding', value: bondingVal });
+  }
+
   // 8. Protection Guard Add-on
   const guardObj = it.guard || it.dimensions?.guard || itemDoc.guard || itemDoc.dimensions?.guard;
   if (guardObj && (guardObj.hasGuard || guardObj.enabled)) {
@@ -393,8 +541,14 @@ const QuotationDetailModal = ({
     : null;
 
   const isLinkedSOCancelled = !quotation?.salesOrder || (typeof quotation?.salesOrder === 'object' && quotation?.salesOrder?.status === 'cancelled');
+  const hasActiveLinkedSO = Boolean(quotation?.salesOrder && !isLinkedSOCancelled);
+  const isQuotationEditable = Boolean(
+    quotation &&
+    !LOCKED_QUOTATION_STATUSES.includes(String(quotation.status || '').trim().toLowerCase()) &&
+    !hasActiveLinkedSO
+  );
   const isQuotationAmendable = quotation && (
-    !['won', 'converted', 'cancelled', 'lost'].includes(quotation.status) ||
+    !['won', 'converted', 'cancelled', 'lost', 'completed'].includes(quotation.status) ||
     (['won', 'converted'].includes(quotation.status) && isLinkedSOCancelled)
   );
   const rawAmendments = detailData?.amendments || [];
@@ -703,7 +857,7 @@ return (
                   </Button>
                 )}
 
-                {quotation && quotation.status !== 'released' && canEdit && (
+                {isQuotationEditable && canEdit && (
                   <Button
                     variant="primary"
                     onClick={() => {
@@ -715,7 +869,7 @@ return (
                   </Button>
                 )}
 
-                {quotation && quotation.status !== 'released' && canRelease && (
+                {isQuotationEditable && canRelease && (
                   <Button variant="outline" onClick={handleReleaseAction} disabled={releasing}>
                     <CheckCircle2 size={14} style={{ marginRight: '4px' }} color="var(--success-600)" />
                     {releasing ? 'Releasing...' : 'Release Quotation'}
@@ -791,8 +945,10 @@ return (
           <div
             style={{
               display: 'flex',
-              justify: 'space-between',
+              justifyContent: 'space-between',
               alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '16px',
               padding: '12px 16px',
               background: isViewingHistorical ? '#fef3c7' : 'var(--gray-100)',
               border: isViewingHistorical ? '1px solid #fde68a' : 'none',
@@ -1207,9 +1363,25 @@ return (
                 Commercial Terms
               </h4>
               <div style={{ fontSize: '12px', color: 'var(--gray-700)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div><strong>Payment Terms:</strong> {displayQuotation.paymentTerms || 'As per standard agreement'}</div>
-                <div><strong>Delivery Term:</strong> {displayQuotation.deliveryTerms || 'FOB Ex-works'}</div>
-                <div><strong>Lead Time:</strong> {displayQuotation.leadTimeTerms || '3–4 Weeks'}</div>
+                {(() => {
+                  const findTermVal = (termKey) => {
+                    const match = (displayTerms || []).find((t) =>
+                      String(t?.termType || '').toLowerCase() === termKey ||
+                      String(t?.label || '').toLowerCase().includes(termKey.replace('_', ' '))
+                    );
+                    return match?.value && String(match.value).trim() !== '' ? String(match.value).trim() : '';
+                  };
+                  const paymentVal = (displayQuotation.paymentTerms && String(displayQuotation.paymentTerms).trim()) || findTermVal('payment') || 'Not specified';
+                  const deliveryVal = (displayQuotation.deliveryTerms && String(displayQuotation.deliveryTerms).trim()) || findTermVal('delivery') || 'Not specified';
+                  const leadTimeVal = (displayQuotation.leadTimeTerms && String(displayQuotation.leadTimeTerms).trim()) || findTermVal('lead_time') || 'Not specified';
+                  return (
+                    <>
+                      <div><strong>Payment Terms:</strong> {paymentVal}</div>
+                      <div><strong>Delivery Term:</strong> {deliveryVal}</div>
+                      <div><strong>Lead Time:</strong> {leadTimeVal}</div>
+                    </>
+                  );
+                })()}
                 {String(displayQuotation.quotationType || '').trim().toLowerCase() === 'export' && (
                   <div><strong>Mode of Transport:</strong> {resolveModeOfTransportDisplay(displayQuotation) || '—'}</div>
                 )}
