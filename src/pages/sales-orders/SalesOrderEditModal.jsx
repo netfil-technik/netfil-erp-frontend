@@ -19,6 +19,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
 
   // Administrative / Terms Fields
   const [customerPoNumber, setCustomerPoNumber] = useState('');
+  const [serialBatchNumber, setSerialBatchNumber] = useState('');
   const [customerPoDate, setCustomerPoDate] = useState('');
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('');
@@ -49,6 +50,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
     if (!salesOrder || !isOpen) return;
 
     setCustomerPoNumber(salesOrder.customerPoNumber || '');
+    setSerialBatchNumber(salesOrder.serialBatchNumber || '');
     setCustomerPoDate(salesOrder.customerPoDate ? new Date(salesOrder.customerPoDate).toISOString().split('T')[0] : '');
     setExpectedDeliveryDate(salesOrder.expectedDeliveryDate ? new Date(salesOrder.expectedDeliveryDate).toISOString().split('T')[0] : '');
     setPaymentTerms(salesOrder.paymentTerms || '');
@@ -73,6 +75,7 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
     try {
       const payload = {
         customerPoNumber: customerPoNumber.trim(),
+        serialBatchNumber: serialBatchNumber.trim(),
         customerPoDate: customerPoDate || null,
         expectedDeliveryDate: expectedDeliveryDate || null,
         paymentTerms: paymentTerms.trim(),
@@ -133,12 +136,20 @@ const SalesOrderEditModal = ({ isOpen, salesOrder, onClose, onSuccess }) => {
               Customer PO & Delivery Terms
             </h4>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mb-3">
               <FormField label="Customer PO Number">
                 <Input
                   placeholder="e.g. PO-2026-9901"
                   value={customerPoNumber}
                   onChange={(e) => setCustomerPoNumber(e.target.value)}
+                />
+              </FormField>
+
+              <FormField label="Serial No. / Batch No.">
+                <Input
+                  placeholder="e.g. SN-2026-001 / BATCH-01"
+                  value={serialBatchNumber}
+                  onChange={(e) => setSerialBatchNumber(e.target.value)}
                 />
               </FormField>
 

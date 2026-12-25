@@ -611,5 +611,6 @@ describe("Add Item Master Navigation & Filter Master - Frontend", () => {
     assert.match(appSrc, /onOpenFilterCatalog=\{\(\) => navigate\('\/filters'\)\}/);
     assert.match(layoutSrc, /itemMasterPaths\s*=\s*\[[^\]]*'\/filters'/);
     assert.match(layoutSrc, /'\/filters':\s*\[\{\s*label:\s*'Master'\s*\},\s*\{\s*label:\s*'Item Master'\s*\},\s*\{\s*label:\s*'Filter Master'\s*\}\]/);
+    assert.match(layoutSrc, /id:\s*'ahu-master'[\s\S]*?label:\s*'Filter Master',\s*path:\s*'\/filters'[\s\S]*?permission:\s*'ITEM_VIEW'/);
   });
 });

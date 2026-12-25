@@ -9,6 +9,7 @@ import { useUpdateWorkOrderMutation } from '../../features/workOrders/workOrders
 const WorkOrderEditModal = ({ isOpen, workOrder, onClose, onSuccess }) => {
   const [productionQuantity, setProductionQuantity] = useState('');
   const [selectedPlantId, setSelectedPlantId] = useState('');
+  const [ahuNo, setAhuNo] = useState('');
   const [plannedStartDate, setPlannedStartDate] = useState('');
   const [plannedEndDate, setPlannedEndDate] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -23,11 +24,24 @@ const WorkOrderEditModal = ({ isOpen, workOrder, onClose, onSuccess }) => {
 
   const plants = plantData?.plants || [];
 
+  const isAhuWorkOrder = Boolean(
+    workOrder?.ahuNo ||
+    workOrder?.parentItem?.productType === 'AHU' ||
+    (Array.isArray(workOrder?.items) &&
+      workOrder.items.some(
+        (it) =>
+          it.productType === 'AHU' ||
+          it.dimensions?.itemGroupType === 'AHU' ||
+          Boolean(it.dimensions?.ahuId)
+      ))
+  );
+
   useEffect(() => {
     if (!isOpen || !workOrder) return;
     setError('');
     setProductionQuantity(workOrder.productionQuantity || '');
     setSelectedPlantId(workOrder.plant?._id || workOrder.plant || '');
+    setAhuNo(workOrder.ahuNo || '');
     setPlannedStartDate(workOrder.plannedStartDate ? new Date(workOrder.plannedStartDate).toISOString().split('T')[0] : '');
     setPlannedEndDate(workOrder.plannedEndDate ? new Date(workOrder.plannedEndDate).toISOString().split('T')[0] : '');
     setRemarks(workOrder.remarks || '');
@@ -48,11 +62,19 @@ const WorkOrderEditModal = ({ isOpen, workOrder, onClose, onSuccess }) => {
       return;
     }
 
+    if (workOrder.ahuNo && !ahuNo.trim()) {
+      setError('AHU No. cannot be empty for an AHU Work Order.');
+      return;
+    }
+
     setError('');
 
     const payload = {
       productionQuantity: qty,
       plantId: selectedPlantId || undefined,
+      ...(isAhuWorkOrder && ahuNo.trim()
+        ? { ahuNo: ahuNo.trim().toUpperCase(), ahuNoMode: 'MANUAL' }
+        : {}),
       plannedStartDate: plannedStartDate || undefined,
       plannedEndDate: plannedEndDate || undefined,
       remarks: remarks.trim()
@@ -158,6 +180,19 @@ const WorkOrderEditModal = ({ isOpen, workOrder, onClose, onSuccess }) => {
               disabled={submitting}
             />
           </FormField>
+
+          {isAhuWorkOrder && (
+            <FormField label="AHU No." hint="Must be unique across active Work Orders" className="full-width">
+              <Input
+                type="text"
+                value={ahuNo}
+                onChange={(e) => setAhuNo(e.target.value.toUpperCase())}
+                placeholder="e.g., AHU-000001"
+                className="font-mono"
+                disabled={submitting}
+              />
+            </FormField>
+          )}
 
           <FormField label="Remarks" className="full-width">
             <Textarea

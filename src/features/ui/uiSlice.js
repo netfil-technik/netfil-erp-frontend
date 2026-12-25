@@ -16,6 +16,7 @@ const getInitialExpandedGroups = () => {
   return {
     'master-module': true,
     'item-master': true,
+    'ahu-master': true,
     'commercial-module': true,
     'bom-module': true,
     'production-module': true,

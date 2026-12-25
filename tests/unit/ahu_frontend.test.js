@@ -204,6 +204,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     const hoverMod = { exports: {} };
     vm.runInNewContext(compiledHover.code, { module: hoverMod, exports: hoverMod.exports });
 
+    const dispatchedActions = [];
     const hooks = createHooks();
     let currentUser = {
       id: "u1",
@@ -218,10 +219,10 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         if (id === "react-router-dom") {
           return {
             Outlet: () => hooks.React.createElement("main", {}, "PAGE"),
-            NavLink: ({ to, children }) =>
+            NavLink: ({ to, children, onClick, ...rest }) =>
               hooks.React.createElement(
                 "a",
-                { href: to },
+                { href: to, onClick, ...rest },
                 typeof children === "function" ? children({ isActive: false }) : children
               ),
             useNavigate: () => () => { },
@@ -240,18 +241,18 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         }
         if (id === "../app/hooks") {
           return {
-            useAppDispatch: () => () => { },
+            useAppDispatch: () => (action) => dispatchedActions.push(action),
             useAppSelector: (sel) => sel,
           };
         }
         if (id === "../features/ui/uiSlice") {
           return {
-            toggleSidebar: () => ({}),
-            setSidebarCollapsed: () => ({}),
-            toggleMobileSidebar: () => ({}),
-            setMobileSidebarOpen: () => ({}),
-            toggleNavGroup: () => ({}),
-            setNavGroups: () => ({}),
+            toggleSidebar: () => ({ type: "ui/toggleSidebar" }),
+            setSidebarCollapsed: () => ({ type: "ui/setSidebarCollapsed" }),
+            toggleMobileSidebar: () => ({ type: "ui/toggleMobileSidebar" }),
+            setMobileSidebarOpen: () => ({ type: "ui/setMobileSidebarOpen" }),
+            toggleNavGroup: (groupId) => ({ type: "ui/toggleNavGroup", payload: groupId }),
+            setNavGroups: (groups) => ({ type: "ui/setNavGroups", payload: groups }),
             setSearchModalOpen: () => ({}),
             setSearchQuery: () => ({}),
             selectSidebarCollapsed: false,
@@ -280,13 +281,15 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     // 1. User without AHU permissions sees /items, and no separate AHU sidebar links
     hooks.reset();
     let tree = MainLayout({});
-    let links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    let sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    let links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
     assert.equal(links.includes("/ahus"), false);
     assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Components"), false);
 
-    // 2. Even Admin / AHU_VIEW / AHU_COMPONENT_VIEW users do NOT see a separate AHU Master menu in sidebar
+    // 2. Users with AHU_VIEW and AHU_COMPONENT_VIEW see AHU Master (/ahus) with AHU Components (/ahu-components) as its only subchild
     currentUser = {
       id: "u2",
       roles: [
@@ -299,11 +302,39 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     };
     hooks.reset();
     tree = MainLayout({});
-    links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
+    assert.equal(links.includes("/ahus"), true);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Master"), true);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
+    const ahuMasterLink = collectNodes(sidebar, (n) => n.type === "a" && n.props?.href === "/ahus")[0];
+    assert.ok(ahuMasterLink, "Expected AHU Master link");
+    dispatchedActions.length = 0;
+    let defaultPrevented = false;
+    ahuMasterLink.props.onClick({ preventDefault: () => { defaultPrevented = true; } });
+    assert.equal(defaultPrevented, true);
+    assert.deepEqual(dispatchedActions, [{ type: "ui/toggleNavGroup", payload: "ahu-master" }]);
+
+    // 2b. User with only AHU_COMPONENT_VIEW sees AHU Components under AHU Master group toggle, without /ahus link
+    currentUser = {
+      id: "u2b",
+      roles: [
+        {
+          roleName: "ComponentEngineer",
+          permissions: [{ permissionCode: "AHU_COMPONENT_VIEW" }],
+        },
+      ],
+      permissions: [],
+    };
+    hooks.reset();
+    tree = MainLayout({});
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/ahus"), false);
-    assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
 
     // 3. ProtectedRoute checks remain enforced for /ahus and /ahu-components
     currentUser = {
@@ -359,6 +390,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuFormModal two-step create validates Step 1 before Step 2, preserves data on Back, handles 409 conflicts, and keeps Edit mode single-step", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const createdPayloads = [];
     let shouldFailDuplicate = false;
@@ -628,6 +660,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuTechnicalDetailForm integrates Filter Item Catalog strictly, supports Blower/Motor/Heater, and marks Magnehelic unavailable", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const filterCalls = [];
     const detailSubmissions = [];
@@ -790,6 +823,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuList, AhuComponentList, and AhuComponentAssignmentModal enforce permissions, filters, pagination, and assignment sync", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const ahuConstants = await import("../../src/pages/ahu/ahuConstants.js");
     let currentPerms = new Set(["AHU_VIEW", "AHU_COMPONENT_VIEW"]);
@@ -1069,6 +1103,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("ItemFormModal Add New Item keeps 4 cards, selects AHU without direct navigation, and opens AHU Catalog only after clicking Next", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const constSrc = fs.readFileSync(
       path.join(FRONTEND_ROOT, "src/pages/items/components/itemFormConstants.js"),

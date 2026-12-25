@@ -116,15 +116,15 @@ describe("Quotation Enhancements - Frontend", () => {
       if (id === "lucide-react") return new Proxy({}, { get: () => () => null });
       if (id === "../../features/quotations/quotationsApi") {
         return {
-          useCreateQuotationMutation: () => [() => {}, {}],
-          useUpdateQuotationMutation: () => [() => {}, {}],
+          useCreateQuotationMutation: () => [() => { }, {}],
+          useUpdateQuotationMutation: () => [() => { }, {}],
           useGetQuotationByIdQuery: () => ({ data: null }),
           useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
         };
       }
       if (id === "../../features/masterData/masterDataApi") {
         return {
-          useLazyGetClientsQuery: () => [() => {}],
+          useLazyGetClientsQuery: () => [() => { }],
           useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS" }] } }),
           useGetTermsQuery: () => ({ data: { terms: [] } }),
         };
@@ -137,14 +137,14 @@ describe("Quotation Enhancements - Frontend", () => {
           useGetProductsQuery: () => ({ data: { items: [] } }),
           useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: {} } }),
           useGetCoilTypesQuery: () => ({ data: { coilTypes: [] } }),
-          useLazyGetCoilsByParentQuery: () => [() => {}],
+          useLazyGetCoilsByParentQuery: () => [() => { }],
         };
       }
       if (id === "../../features/ahu/ahuApi") {
         return {
           useGetAhuMetaQuery: () => ({ data: {} }),
           useGetAhusQuery: () => ({ data: { ahus: [] } }),
-          useLazyGetAhuByIdQuery: () => [() => {}],
+          useLazyGetAhuByIdQuery: () => [() => { }],
         };
       }
       if (id === "../../features/employees/employeesApi") {
@@ -436,8 +436,8 @@ describe("Quotation Enhancements - Frontend", () => {
       hooks.reset();
       return QuotationFormModal({
         isOpen: true,
-        onClose: () => {},
-        onSuccess: () => {},
+        onClose: () => { },
+        onSuccess: () => { },
       });
     };
 
@@ -516,5 +516,254 @@ describe("Quotation Enhancements - Frontend", () => {
       1
     );
     assert.match(textContent(tree), /Product Quotation/);
+  });
+
+  test("Quotation line filters are collapsed by default for AHU, Filter, Coil, Raw with 'Filters' heading, and AHU details show expandable Components and Coils", async () => {
+    const hooks = createHooks();
+    const { React } = hooks;
+
+    const fullAhuResponse = {
+      ahu: {
+        _id: "ahu-1",
+        name: "Sample AHU",
+        ahuType: "PROCESS_AHU",
+        constructionType: "DOUBLE_SKIN",
+        insulationType: "ROCKWOOL",
+        cmh: 52,
+        cfm: 26,
+        componentAssignments: [
+          {
+            _id: "ca-1",
+            status: "active",
+            component: { _id: "comp-motor", componentName: "Motor", componentCode: "MOTOR" },
+            technicalDetail: {
+              detailKind: "MOTOR_DETAIL",
+              make: "ABB",
+              type: "TEFC IE3",
+              ratedOutput: 5.5,
+              rpm: 1450,
+              supplySize: "415V",
+            },
+          },
+          {
+            _id: "ca-2",
+            status: "active",
+            component: { _id: "comp-blower", componentName: "Blower", componentCode: "BLOWER" },
+            technicalDetail: {
+              detailKind: "BLOWER_DETAIL",
+              make: "Nicotra",
+              model: "RDH 400",
+              capacity: 10000,
+              staticPressure: 45,
+              efficiency: 82,
+            },
+          },
+          {
+            _id: "ca-inactive",
+            status: "inactive",
+            component: { _id: "comp-prefilter", componentName: "Pre Filter", componentCode: "PRE_FILTER" },
+            technicalDetail: null,
+          },
+        ],
+        coilAssignments: [
+          {
+            _id: "coil-a1",
+            status: "active",
+            coilTypeLabel: "Steam Coil",
+            coilType: { _id: "ct-steam", code: "STEAM", name: "STEAM COIL" },
+            technicalDetail: {
+              type: "STEAM COIL",
+              make: "NETFIL",
+              coilSizeMm: "600 x 600",
+              noOfFin: "12 FPI",
+              tubeMaterial: "COPPER",
+              finMaterial: "ALUMINIUM",
+              tubeDia: "1/2\" OD",
+            },
+          },
+          {
+            _id: "coil-a2",
+            status: "active",
+            coilTypeLabel: "De-Freeze Coil",
+            coilType: { _id: "ct-defreeze", code: "DE_FREEZE", name: "DE-FREEZE COIL" },
+            technicalDetail: {
+              type: "DE-FREEZE COIL",
+              make: "NETFIL",
+              tubeMaterial: "SS 304",
+            },
+          },
+          {
+            _id: "coil-inactive",
+            status: "inactive",
+            coilTypeLabel: "Brine Coil",
+            coilType: { _id: "ct-brine", code: "BRINE", name: "BRINE COIL" },
+            technicalDetail: null,
+          },
+        ],
+      },
+    };
+
+    const modalMod = await loadJsxModule("src/pages/quotations/QuotationFormModal.jsx", (id) => {
+      if (id === "react") return React;
+      if (id === "lucide-react") return new Proxy({}, { get: () => () => null });
+      if (id === "../../components/ui/Modal") return ({ isOpen, children }) => (isOpen ? React.createElement("div", { "data-modal": true }, children) : null);
+      if (id === "../../components/ui/ConfirmDialog") return () => null;
+      if (id === "../../components/ui/Button") return ({ children, ...p }) => React.createElement("button", p, children);
+      if (id === "../../components/ui/Alert") return ({ message }) => React.createElement("div", {}, message);
+      if (id === "../../components/ui/FormField") {
+        return {
+          Input: (p) => React.createElement("input", p),
+          Select: ({ children, ...p }) => React.createElement("select", p, children),
+          AsyncSelect: (p) => React.createElement("div", { "data-async-select": true, ...p }),
+        };
+      }
+      if (id === "./QuotationRateSuggestion") return () => null;
+      if (id === "../../components/drawing/DrawingSelector") return () => null;
+      if (id === "./components/SparePartQuotationSection") {
+        return { default: () => null, createEmptySparePartLine: () => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0 }) };
+      }
+      if (id === "./components/ServiceQuotationSection") {
+        return { default: () => null, createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", quantity: 1, unitPrice: 0 }) };
+      }
+      if (id === "../../features/quotations/quotationsApi") {
+        return {
+          useCreateQuotationMutation: () => [async () => ({ success: true }), { isLoading: false }],
+          useUpdateQuotationMutation: () => [async () => ({ success: true }), { isLoading: false }],
+          useGetQuotationByIdQuery: () => ({ data: null, isLoading: false }),
+        };
+      }
+      if (id === "../../features/masterData/masterDataApi") {
+        return {
+          useLazyGetClientsQuery: () => [() => ({ unwrap: async () => ({ clients: [] }) })],
+          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS" }] }, isLoading: false }),
+          useGetTermsQuery: () => ({ data: { terms: [] }, isLoading: false }),
+        };
+      }
+      if (id === "../../features/requirements/requirementsApi") {
+        return { useGetRequirementsQuery: () => ({ data: { requirements: [] }, isLoading: false }) };
+      }
+      if (id === "../../features/products/productsApi") {
+        return {
+          useGetProductsQuery: () => ({
+            data: {
+              items: [
+                { _id: "f1", productType: "FILTER", itemName: "Filter H13", itemCode: "NFB-1", moc: "GI", inventoryUom: { _id: "uom-nos", uomCode: "NOS" } },
+                { _id: "f2", productType: "FILTER", itemName: "Filter G4", itemCode: "NFB-2", moc: "Alu", inventoryUom: { _id: "uom-nos", uomCode: "NOS" } },
+                { _id: "c1", productType: "COIL", itemName: "DX Coil", itemCode: "COIL-1", coilDetails: [{ _id: "cd1", coilType: { _id: "ct1", code: "CHW", name: "CHW COIL" } }] },
+                { _id: "r1", productType: "RAW_ITEM", itemName: "GI Sheet", itemCode: "RAW-1", moc: "GI", inventoryUom: { _id: "uom-nos", uomCode: "NOS" } },
+              ],
+            },
+            isLoading: false,
+          }),
+          useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: { grades: [], constructionTypes: ["BOX", "FLANGE"], mocOptions: ["GI"], temperatureOptions: [] } } }),
+          useGetCoilTypesQuery: () => ({ data: { coilTypes: [{ _id: "ct1", code: "CHW", name: "CHW COIL" }] } }),
+          useLazyGetCoilsByParentQuery: () => [() => ({ unwrap: async () => ({ coils: [] }) })],
+        };
+      }
+      if (id === "../../features/ahu/ahuApi") {
+        return {
+          useGetAhuMetaQuery: () => ({ data: {} }),
+          useGetAhusQuery: () => ({
+            data: {
+              ahus: [
+                {
+                  _id: "ahu-1",
+                  name: "Sample AHU",
+                  ahuType: "PROCESS_AHU",
+                  constructionType: "DOUBLE_SKIN",
+                  insulationType: "ROCKWOOL",
+                  cmh: 52,
+                  cfm: 26,
+                  uom: { _id: "uom-nos", uomCode: "NOS" },
+                },
+              ],
+            },
+            isLoading: false,
+          }),
+          useLazyGetAhuByIdQuery: () => [() => ({ unwrap: async () => fullAhuResponse })],
+        };
+      }
+      if (id === "../../features/employees/employeesApi") {
+        return { useGetEmployeesQuery: () => ({ data: { employees: [] }, isLoading: false }) };
+      }
+      if (id === "../terms/termConstants") return termConstants;
+      if (id === "../../utils/filterCfmHelper") return filterCfmHelper;
+      if (id === "../../utils/quotationCurrency") return quotationCurrency;
+      if (id === "../ahu/ahuConstants") return ahuConstants;
+      return () => null;
+    });
+
+    const QuotationFormModal = modalMod.default;
+    const renderForm = () => {
+      hooks.reset();
+      return QuotationFormModal({ isOpen: true, onClose: () => { }, onSuccess: () => { } });
+    };
+
+    let tree = renderForm();
+    const getFilterToggleBtn = (t) =>
+      collectNodes(t, (n) => n.type === "button" && /^Filters\b/i.test(textContent(n)))[0];
+
+    // Check default Filter tab: "Filter Catalog Filters" removed, "Filters" present, filter inputs hidden by default
+    assert.equal(textContent(tree).includes("Filter Catalog Filters"), false);
+    assert.equal(textContent(tree).includes("Catalog Filters"), false);
+    let filterToggle = getFilterToggleBtn(tree);
+    assert.ok(filterToggle, "Compact Filters toggle button must render");
+    assert.equal(filterToggle.props["aria-expanded"], false);
+    assert.equal(collectNodes(tree, (n) => n.type === "input" && /Search filter/i.test(n.props?.placeholder || "")).length, 0);
+
+    // Expand Filters on Filter tab -> inputs appear & filtering still works
+    filterToggle.props.onClick();
+    tree = renderForm();
+    assert.equal(getFilterToggleBtn(tree).props["aria-expanded"], true);
+    const searchInput = collectNodes(tree, (n) => n.type === "input" && /Search filter/i.test(n.props?.placeholder || ""))[0];
+    assert.ok(searchInput, "Filter search input must render when expanded");
+    searchInput.props.onChange({ target: { value: "H13" } });
+    tree = renderForm();
+    assert.match(textContent(tree), /1 matching Filter record\b/);
+
+    // Verify Coil, Raw, and AHU tabs hide filters by default too
+    for (const grpLabel of ["Coil", "Raw", "AHU"]) {
+      const grpBtn = collectNodes(tree, (n) => n.type === "button" && textContent(n) === grpLabel)[0];
+      grpBtn.props.onClick();
+      tree = renderForm();
+      assert.equal(getFilterToggleBtn(tree).props["aria-expanded"], false, `${grpLabel} filters must be collapsed by default`);
+      assert.equal(textContent(tree).includes("Catalog Filters"), false);
+    }
+
+    // Select Sample AHU -> Components and Coils expandable sections appear collapsed by default
+    const ahuSelect = collectNodes(
+      tree,
+      (n) => n.type === "select" && collectNodes(n, (o) => o.type === "option" && o.props?.value === "ahu-1").length > 0
+    )[0];
+    ahuSelect.props.onChange({ target: { value: "ahu-1" } });
+    await new Promise((r) => setTimeout(r, 0));
+    tree = renderForm();
+
+    const compToggle = collectNodes(tree, (n) => n.type === "button" && /^Components \(2\)/i.test(textContent(n)))[0];
+    const coilToggle = collectNodes(tree, (n) => n.type === "button" && /^Coils \(2\)/i.test(textContent(n)))[0];
+    assert.ok(compToggle, "Components (2) expandable section must render for assigned components");
+    assert.ok(coilToggle, "Coils (2) expandable section must render for assigned coils");
+    assert.equal(compToggle.props["aria-expanded"], false);
+    assert.equal(coilToggle.props["aria-expanded"], false);
+    assert.equal(textContent(tree).includes("Pre Filter"), false, "Inactive/unassigned components must not be shown");
+    assert.equal(textContent(tree).includes("Brine Coil"), false, "Inactive/unassigned coils must not be shown");
+    assert.equal(textContent(tree).includes("RDH 400"), false, "Component details must be hidden until expanded");
+    assert.equal(textContent(tree).includes("COPPER"), false, "Coil details must be hidden until expanded");
+
+    // Expand Components and Coils -> basic details appear
+    compToggle.props.onClick();
+    coilToggle.props.onClick();
+    tree = renderForm();
+    const expandedText = textContent(tree);
+    assert.ok(expandedText.includes("Motor"));
+    assert.ok(expandedText.includes("ABB"));
+    assert.ok(expandedText.includes("TEFC IE3"));
+    assert.ok(expandedText.includes("Blower"));
+    assert.ok(expandedText.includes("Nicotra"));
+    assert.ok(expandedText.includes("RDH 400"));
+    assert.ok(expandedText.includes("Steam Coil"));
+    assert.ok(expandedText.includes("De-Freeze Coil"));
+    assert.ok(expandedText.includes("COPPER"));
+    assert.ok(expandedText.includes("ALUMINIUM"));
   });
 });

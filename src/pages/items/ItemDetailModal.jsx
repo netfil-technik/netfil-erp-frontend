@@ -98,12 +98,29 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     return str.includes('°') ? str : `${str} °C`;
   };
 
-  const isFilterItem = item.productType === 'FILTER' || !!item.constructionType || !!item.filterLength || !!item.filterGrade;
+  const isFilterItem = item.productType === 'FILTER' || !!item.constructionType || !!item.filterLength || !!item.outerDiameter || !!item.filterGrade;
   const selectedGradeVariant = item.gradeVariant || null;
   const gradeConfigurationsCount = typeof item.gradeConfigurationsCount === 'number'
     ? item.gradeConfigurationsCount
     : (Array.isArray(item.filterGrade?.variants) ? item.filterGrade.variants.length : null);
-  const isFlangeItem = (item.constructionType || '').toUpperCase() === 'FLANGE';
+  const rawItemFt = String(item.filterType || '').toUpperCase();
+  const rawItemConst = String(item.constructionType || '').toUpperCase();
+  const itemConstType = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawItemConst)
+    ? rawItemConst
+    : (['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawItemFt) ? rawItemFt : '');
+  const itemFilterCategoryType = (rawItemFt === 'CARTRIDGE' || ['DIN', 'LUG'].includes(itemConstType))
+    ? 'CARTRIDGE'
+    : (rawItemFt === 'COMBINATION' || (Array.isArray(item.combinationStages) && item.combinationStages.length > 0))
+      ? 'COMBINATION'
+      : 'NORMAL';
+  const itemFilterTypeLabel = itemFilterCategoryType === 'CARTRIDGE'
+    ? 'CARTRIDGE FILTER'
+    : itemFilterCategoryType === 'COMBINATION'
+      ? 'COMBINATION FILTER'
+      : 'NORMAL FILTER';
+  const isFlangeItem = itemConstType === 'FLANGE';
+  const isCartridgeItem = itemFilterCategoryType === 'CARTRIDGE';
+  const isCombinationItem = itemFilterCategoryType === 'COMBINATION';
   const itemInnerL = item.innerLength ?? item.filterLength ?? (item.outerLength ? (isFlangeItem ? Number(item.outerLength) - 60 : Number(item.outerLength)) : null);
   const itemInnerW = item.innerWidth ?? item.filterWidth ?? (item.outerWidth ? (isFlangeItem ? Number(item.outerWidth) - 60 : Number(item.outerWidth)) : null);
   const itemInnerD = item.innerDepth ?? item.filterDepth ?? item.outerDepth;
@@ -113,16 +130,33 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
   const itemOverallD = item.outerDepth ?? item.overallDepth ?? item.filterDepth;
 
   const filterSpecsList = isFilterItem ? [
-    itemInnerL ? { label: 'Inner Body Length', value: `${itemInnerL} mm` } : null,
-    itemInnerW ? { label: 'Inner Body Width', value: `${itemInnerW} mm` } : null,
-    itemInnerD ? { label: 'Inner Body Depth', value: `${itemInnerD} mm` } : null,
-    (itemOverallL && itemOverallW && itemOverallD) ? {
-      label: isFlangeItem ? 'Outer Flange Dimensions' : 'Outer Box Dimensions',
-      value: `${itemOverallL} × ${itemOverallW} × ${itemOverallD} mm${isFlangeItem ? ' (Flange)' : ' (Box)'}`
-    } : ((item.overallBoxConstruction || item.boxConstruction) ? { label: 'Overall Box Dimensions', value: item.overallBoxConstruction || item.boxConstruction } : null),
-    item.cfm ? { label: 'Airflow Capacity', value: `${item.cfm} CFM` } : null,
-    item.faceVelocity ? { label: 'Face Velocity', value: `${item.faceVelocity} FPM` } : null,
-    item.constructionType ? { label: 'Construction', value: item.constructionType } : null,
+    ...(isCombinationItem && Array.isArray(item.combinationStages) && item.combinationStages.length === 2
+      ? item.combinationStages.flatMap((st, idx) => ([
+          {
+            label: `Stage ${idx + 1} (${st.constructionType})`,
+            value: `${st.filterGrade?.filterGrade || 'Grade'}${st.micronRating ? ` (${st.micronRating} µm)` : ''} — ${st.outerLength} × ${st.outerWidth} × ${st.outerDepth} mm`
+          },
+          st.media ? { label: `Stage ${idx + 1} Media`, value: st.media } : null,
+          st.cfm ? { label: `Stage ${idx + 1} Airflow`, value: `${st.cfm} CFM @ ${st.faceVelocity || '—'} FPM` } : null,
+        ]))
+      : isCartridgeItem ? [
+        item.outerDiameter ? { label: 'Outer Diameter', value: `${item.outerDiameter} mm` } : null,
+        item.innerDiameter ? { label: 'Inner / Core Diameter', value: `${item.innerDiameter} mm` } : null,
+        itemOverallL ? { label: 'Length / Height', value: `${itemOverallL} mm` } : null,
+      ] : [
+        itemInnerL ? { label: 'Inner Body Length', value: `${itemInnerL} mm` } : null,
+        itemInnerW ? { label: 'Inner Body Width', value: `${itemInnerW} mm` } : null,
+        itemInnerD ? { label: 'Inner Body Depth', value: `${itemInnerD} mm` } : null,
+        (itemOverallL && itemOverallW && itemOverallD) ? {
+          label: isFlangeItem ? 'Outer Flange Dimensions' : 'Outer Box Dimensions',
+          value: `${itemOverallL} × ${itemOverallW} × ${itemOverallD} mm${isFlangeItem ? ' (Flange)' : ' (Box)'}`
+        } : ((item.overallBoxConstruction || item.boxConstruction) ? { label: 'Overall Box Dimensions', value: item.overallBoxConstruction || item.boxConstruction } : null),
+      ]),
+    { label: 'Filter Type', value: itemFilterTypeLabel },
+    !isCombinationItem && item.cfm ? { label: 'Airflow Capacity', value: `${item.cfm} CFM` } : null,
+    !isCombinationItem && item.faceVelocity ? { label: isCartridgeItem ? 'Face / Media Velocity' : 'Face Velocity', value: `${item.faceVelocity} FPM` } : null,
+    item.media ? { label: 'Media', value: item.media } : null,
+    itemConstType ? { label: 'Construction', value: itemConstType } : null,
     item.flangeType ? { label: 'Flange Profile', value: item.flangeType?.designName || item.flangeType?.designCode } : null,
     item.moc ? { label: 'MOC', value: item.moc } : null,
     item.bonding ? { label: 'Bonding Adhesive', value: formatBondingDisplay(item.bonding) } : null,
@@ -131,6 +165,161 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
       : null,
     item.filterGrade?.filterGrade ? { label: 'Filter Grade', value: item.filterGrade.filterGrade } : null
   ].filter(Boolean) : [];
+
+  const renderFilterDimensionsCard = () => {
+    const rawFt = String(item.filterType || '').toUpperCase();
+    const rawCt = String(item.constructionType || '').toUpperCase();
+    const constType = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawCt)
+      ? rawCt
+      : (['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawFt) ? rawFt : '');
+    const isFlange = constType === 'FLANGE';
+    const isCartridge = rawFt === 'CARTRIDGE' || ['DIN', 'LUG'].includes(constType);
+    const isCombination = rawFt === 'COMBINATION' || (Array.isArray(item.combinationStages) && item.combinationStages.length === 2);
+    const filterTypeBadge = isCartridge ? 'CARTRIDGE FILTER' : isCombination ? 'COMBINATION FILTER' : 'NORMAL FILTER';
+    const innerL = item.innerLength ?? item.filterLength ?? item.grade_items?.height;
+    const innerW = item.innerWidth ?? item.filterWidth ?? item.grade_items?.width;
+    const innerD = item.innerDepth ?? item.filterDepth ?? item.grade_items?.length;
+    const outerL = item.outerLength ?? item.overallLength ?? item.overallFlangeLength ?? (innerL ? (isFlange ? Number(innerL) + 60 : Number(innerL)) : null);
+    const outerW = item.outerWidth ?? item.overallWidth ?? item.overallFlangeWidth ?? (innerW ? (isFlange ? Number(innerW) + 60 : Number(innerW)) : null);
+    const outerD = item.outerDepth ?? item.overallDepth ?? (item.overallFlangeDepth !== null && item.overallFlangeDepth !== undefined ? item.overallFlangeDepth : innerD);
+
+    return (
+      <div className="border border-blue-200 bg-blue-50/50 rounded-md p-3.5">
+        <div className="text-[11px] text-blue-900 uppercase font-bold mb-2.5 flex items-center justify-between flex-wrap gap-1.5">
+          <span className="flex items-center gap-1.5">
+            <Maximize2 size={14} className="text-blue-700" /> Filter Dimensions & Airflow Specification
+          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded uppercase">
+              {filterTypeBadge}
+            </span>
+            <span className="text-[10px] font-semibold bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 rounded uppercase">
+              Construction: {constType || 'BOX'}
+            </span>
+          </div>
+        </div>
+
+        {isCombination && Array.isArray(item.combinationStages) && item.combinationStages.length === 2 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {item.combinationStages.map((st, idx) => (
+              <div key={idx} className="bg-white p-3 rounded border border-amber-200 space-y-1.5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-1">
+                  <span className="font-bold text-slate-800">
+                    Stage {idx + 1}: {st.filterGrade?.filterGrade || 'Grade'} {st.micronRating ? `(${st.micronRating} µm)` : ''}
+                  </span>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${st.constructionType === 'FLANGE' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                    {st.constructionType}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Media: <strong className="text-slate-900">{st.media || '—'}</strong>
+                </div>
+                <div className="font-mono text-xs font-bold text-slate-900">
+                  Outer: {st.outerLength || '—'} × {st.outerWidth || '—'} × {st.outerDepth || '—'} mm
+                </div>
+                <div className="font-mono text-[11px] text-slate-600">
+                  Inner: {st.innerLength || '—'} × {st.innerWidth || '—'} × {st.innerDepth || '—'} mm
+                </div>
+                <div className="text-[11px] font-mono font-bold text-emerald-800">
+                  {st.cfm ? `${st.cfm} CFM` : '—'} @ {st.faceVelocity || '—'} FPM
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : isCartridge ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="bg-white p-2.5 rounded border border-blue-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Outer Diameter (MM)</span>
+              <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                {item.outerDiameter ? `${item.outerDiameter} mm` : '—'}
+              </div>
+            </div>
+            <div className="bg-white p-2.5 rounded border border-blue-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Inner / Core Diameter (MM)</span>
+              <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                {item.innerDiameter ? `${item.innerDiameter} mm` : '—'}
+              </div>
+            </div>
+            <div className="bg-white p-2.5 rounded border border-blue-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Length / Height (MM)</span>
+              <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                {outerL || innerL ? `${outerL || innerL} mm` : '—'}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="bg-white p-2.5 rounded border border-blue-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                Calculated Inner Dimensions (MM)
+              </span>
+              <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                {innerL || '—'} × {innerW || '—'} × {innerD || '—'} mm
+              </div>
+              <span className="text-[10px] text-slate-400 block mt-0.5">
+                {isFlange ? 'Inner Length × Width × Depth (−60 mm)' : 'Inner Body Length × Width × Depth'}
+              </span>
+            </div>
+
+            {isFlange ? (
+              <div className="bg-white p-2.5 rounded border border-blue-200 bg-blue-50/30">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase font-bold text-blue-700">
+                    Outer Dimensions (MM)
+                  </span>
+                  <span className="text-[9.5px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded">
+                    +60 mm Flange
+                  </span>
+                </div>
+                <div className="font-mono font-bold text-sm text-blue-950 mt-0.5">
+                  {outerL || '—'} × {outerW || '—'} × {outerD || '—'} mm
+                </div>
+                <span className="text-[10px] text-blue-600 block mt-0.5">
+                  Outer Length × Outer Width × Depth
+                </span>
+              </div>
+            ) : (
+              <div className="bg-white p-2.5 rounded border border-slate-200">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase font-bold text-slate-600">
+                    Outer Dimensions (MM)
+                  </span>
+                  <span className="text-[9.5px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                    Equal to Inner (No Flange)
+                  </span>
+                </div>
+                <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
+                  {outerL || innerL || '—'} × {outerW || innerW || '—'} × {outerD || innerD || '—'} mm
+                </div>
+                <span className="text-[10px] text-slate-400 block mt-0.5">
+                  Equal to inner dimensions (no flange)
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!isCombination && (
+          <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 rounded flex items-center justify-between text-xs">
+            <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
+              <Wind size={13} className="text-emerald-700" />
+              {isCartridge ? 'Airflow & Velocity:' : 'Airflow Capacity (from Outer Size):'}
+            </span>
+            <span className="font-mono font-bold text-emerald-900">
+              {item.cfm ? `${item.cfm} CFM` : '—'}
+              {isCartridge ? (item.faceVelocity ? ` @ ${item.faceVelocity} FPM` : '') : ` @ ${item.faceVelocity || 500} FPM`}
+            </span>
+          </div>
+        )}
+
+        {isFlange && item.flangeType && (
+          <div className="mt-2 text-[11px] text-slate-600">
+            Flange Profile: <strong className="text-slate-900">{item.flangeType.designCode ? `${item.flangeType.designCode} — ${item.flangeType.designName}` : (item.flangeType.designName || 'Flange Design')}</strong>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const totalSpecsCount = specifications.length > 0 ? specifications.length : filterSpecsList.length;
 
@@ -487,97 +676,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             </div>
 
             {/* Filter Dimensions & Airflow Specification Card */}
-            {(item.productType === 'FILTER' || item.constructionType || item.filterLength) && (() => {
-              const constType = (item.constructionType || '').toUpperCase();
-              const isFlange = constType === 'FLANGE';
-              const innerL = item.innerLength ?? item.filterLength ?? item.grade_items?.height;
-              const innerW = item.innerWidth ?? item.filterWidth ?? item.grade_items?.width;
-              const innerD = item.innerDepth ?? item.filterDepth ?? item.grade_items?.length;
-              const outerL = item.outerLength ?? item.overallLength ?? item.overallFlangeLength ?? (innerL ? (isFlange ? Number(innerL) + 60 : Number(innerL)) : null);
-              const outerW = item.outerWidth ?? item.overallWidth ?? item.overallFlangeWidth ?? (innerW ? (isFlange ? Number(innerW) + 60 : Number(innerW)) : null);
-              const outerD = item.outerDepth ?? item.overallDepth ?? (item.overallFlangeDepth !== null && item.overallFlangeDepth !== undefined ? item.overallFlangeDepth : innerD);
-
-              return (
-                <div className="border border-blue-200 bg-blue-50/50 rounded-md p-3.5">
-                  <div className="text-[11px] text-blue-900 uppercase font-bold mb-2.5 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Maximize2 size={14} className="text-blue-700" /> Filter Dimensions & Airflow Specification
-                    </span>
-                    <span className="text-[10px] font-semibold bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 rounded uppercase">
-                      Construction: {constType || 'BOX'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {/* Inner Dimensions */}
-                    <div className="bg-white p-2.5 rounded border border-blue-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-500 block">
-                        Calculated Inner Dimensions (MM)
-                      </span>
-                      <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
-                        {innerL || '—'} × {innerW || '—'} × {innerD || '—'} mm
-                      </div>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
-                        {isFlange ? 'Inner Length × Width × Depth (−60 mm)' : 'Inner Body Length × Width × Depth'}
-                      </span>
-                    </div>
-
-                    {/* Outer Dimensions */}
-                    {isFlange ? (
-                      <div className="bg-white p-2.5 rounded border border-blue-200 bg-blue-50/30">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase font-bold text-blue-700">
-                            Outer Dimensions (MM)
-                          </span>
-                          <span className="text-[9.5px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded">
-                            +60 mm Flange
-                          </span>
-                        </div>
-                        <div className="font-mono font-bold text-sm text-blue-950 mt-0.5">
-                          {outerL || '—'} × {outerW || '—'} × {outerD || '—'} mm
-                        </div>
-                        <span className="text-[10px] text-blue-600 block mt-0.5">
-                          Outer Length × Outer Width × Depth
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="bg-white p-2.5 rounded border border-slate-200">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase font-bold text-slate-600">
-                            Outer Dimensions (MM)
-                          </span>
-                          <span className="text-[9.5px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
-                            Equal to Inner (No Flange)
-                          </span>
-                        </div>
-                        <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
-                          {outerL || innerL || '—'} × {outerW || innerW || '—'} × {outerD || innerD || '—'} mm
-                        </div>
-                        <span className="text-[10px] text-slate-400 block mt-0.5">
-                          Equal to body dimensions
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Airflow CFM rating & Velocity */}
-                  <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 rounded flex items-center justify-between text-xs">
-                    <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
-                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from Outer Size):
-                    </span>
-                    <span className="font-mono font-bold text-emerald-900">
-                      {item.cfm ? `${item.cfm} CFM` : '—'} @ {item.faceVelocity || 500} FPM
-                    </span>
-                  </div>
-
-                  {isFlange && item.flangeType && (
-                    <div className="mt-2 text-[11px] text-slate-600">
-                      Flange Profile: <strong className="text-slate-900">{item.flangeType.designCode ? `${item.flangeType.designCode} — ${item.flangeType.designName}` : (item.flangeType.designName || 'Flange Design')}</strong>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+            {(item.productType === 'FILTER' || item.constructionType || item.filterLength || item.outerDiameter) && renderFilterDimensionsCard()}
 
             {/* Materials & Thermal on Tab 1 */}
               {((item.mocMaster?.mocName || item.moc) || item.bonding || item.overallBoxConstruction || item.boxConstruction || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
@@ -629,97 +728,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
         {activeTab === 'specifications' && (
           <div className="flex flex-col gap-3.5">
             {/* 1. Filter Dimensions & Airflow Specification Card */}
-            {isFilterItem && (() => {
-              const constType = (item.constructionType || '').toUpperCase();
-              const isFlange = constType === 'FLANGE';
-              const innerL = item.innerLength ?? item.filterLength ?? item.grade_items?.height;
-              const innerW = item.innerWidth ?? item.filterWidth ?? item.grade_items?.width;
-              const innerD = item.innerDepth ?? item.filterDepth ?? item.grade_items?.length;
-              const outerL = item.outerLength ?? item.overallLength ?? item.overallFlangeLength ?? (innerL ? (isFlange ? Number(innerL) + 60 : Number(innerL)) : null);
-              const outerW = item.outerWidth ?? item.overallWidth ?? item.overallFlangeWidth ?? (innerW ? (isFlange ? Number(innerW) + 60 : Number(innerW)) : null);
-              const outerD = item.outerDepth ?? item.overallDepth ?? (item.overallFlangeDepth !== null && item.overallFlangeDepth !== undefined ? item.overallFlangeDepth : innerD);
-
-              return (
-                <div className="border border-blue-200 bg-blue-50/50 rounded-md p-3.5">
-                  <div className="text-[11px] text-blue-900 uppercase font-bold mb-2.5 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Maximize2 size={14} className="text-blue-700" /> Filter Dimensions & Airflow Specification
-                    </span>
-                    <span className="text-[10px] font-semibold bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 rounded uppercase">
-                      Construction: {constType || 'BOX'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {/* Inner Dimensions */}
-                    <div className="bg-white p-2.5 rounded border border-blue-100">
-                      <span className="text-[10px] uppercase font-bold text-slate-500 block">
-                        Calculated Inner Dimensions (MM)
-                      </span>
-                      <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
-                        {innerL || '—'} × {innerW || '—'} × {innerD || '—'} mm
-                      </div>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
-                        {isFlange ? 'Inner Length × Width × Depth (−60 mm)' : 'Inner Body Length × Width × Depth'}
-                      </span>
-                    </div>
-
-                    {/* Outer Dimensions */}
-                    {isFlange ? (
-                      <div className="bg-white p-2.5 rounded border border-blue-200 bg-blue-50/30">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase font-bold text-blue-700">
-                            Outer Dimensions (MM)
-                          </span>
-                          <span className="text-[9.5px] font-semibold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded">
-                            +60 mm Flange
-                          </span>
-                        </div>
-                        <div className="font-mono font-bold text-sm text-blue-950 mt-0.5">
-                          {outerL || '—'} × {outerW || '—'} × {outerD || '—'} mm
-                        </div>
-                        <span className="text-[10px] text-blue-600 block mt-0.5">
-                          (Outer Length × Outer Width × Depth)
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="bg-white p-2.5 rounded border border-slate-200">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] uppercase font-bold text-slate-600">
-                            Outer Dimensions (MM)
-                          </span>
-                          <span className="text-[9.5px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
-                            Equal to Inner (No Flange)
-                          </span>
-                        </div>
-                        <div className="font-mono font-bold text-sm text-slate-900 mt-0.5">
-                          {outerL || innerL || '—'} × {outerW || innerW || '—'} × {outerD || innerD || '—'} mm
-                        </div>
-                        <span className="text-[10px] text-slate-400 block mt-0.5">
-                          No flange projection added
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Airflow CFM rating & Velocity */}
-                  <div className="mt-2.5 p-2 bg-emerald-50 border border-emerald-200 rounded flex items-center justify-between text-xs">
-                    <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
-                      <Wind size={13} className="text-emerald-700" /> Airflow Capacity (from Outer Size):
-                    </span>
-                    <span className="font-mono font-bold text-emerald-900">
-                      {item.cfm ? `${item.cfm} CFM` : '—'} @ {item.faceVelocity || 500} FPM
-                    </span>
-                  </div>
-
-                  {isFlange && item.flangeType && (
-                    <div className="mt-2 text-[11px] text-slate-600">
-                      Flange Profile: <strong className="text-slate-900">{item.flangeType.designCode ? `${item.flangeType.designCode} — ${item.flangeType.designName}` : (item.flangeType.designName || 'Flange Design')}</strong>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+            {isFilterItem && renderFilterDimensionsCard()}
 
             {/* 2. Construction, Materials & Thermal Specifications */}
             {isFilterItem && (

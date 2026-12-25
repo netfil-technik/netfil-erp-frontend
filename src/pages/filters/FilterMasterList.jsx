@@ -213,16 +213,26 @@ const FilterMasterList = () => {
       header: 'Construction / MOC',
       width: '170px',
       render: (_, row) => {
-        const constr = row.constructionType || row.filterType;
+        const rawFt = String(row.filterType || '').toUpperCase();
+        const rawCt = String(row.constructionType || '').toUpperCase();
+        const constr = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawCt) ? rawCt : (['BOX', 'FLANGE', 'DIN', 'LUG'].includes(rawFt) ? rawFt : '');
+        const fTypeLabel = (rawFt === 'CARTRIDGE' || ['DIN', 'LUG'].includes(constr))
+          ? 'CARTRIDGE'
+          : (rawFt === 'COMBINATION' || (Array.isArray(row.combinationStages) && row.combinationStages.length > 0))
+            ? 'COMBINATION'
+            : 'NORMAL';
         return (
           <div className="text-xs text-slate-700 space-y-0.5">
-            <div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                {fTypeLabel}
+              </span>
               {constr ? (
                 <span className="font-semibold text-slate-800">{constr}</span>
               ) : (
                 <span className="text-slate-400">—</span>
               )}
-              {row.moc ? <span className="text-slate-500"> • {row.moc}</span> : null}
+              {row.moc ? <span className="text-slate-500">• {row.moc}</span> : null}
             </div>
             {(row.temperatureRange || row.temperatureRating) && (
               <div className="text-[11px] text-slate-500">{row.temperatureRange || row.temperatureRating}</div>
@@ -236,14 +246,26 @@ const FilterMasterList = () => {
       header: 'Dimensions / CFM',
       width: '170px',
       render: (_, row) => {
+        const rawFt = String(row.filterType || '').toUpperCase();
+        const constr = String(row.constructionType || row.filterType || '').toUpperCase();
         const l = row.filterLength ?? row.outerLength;
         const w = row.filterWidth ?? row.outerWidth;
         const d = row.filterDepth ?? row.outerDepth;
-        const hasDims = l && w && d;
+        const isCart = rawFt === 'CARTRIDGE' || ['DIN', 'LUG'].includes(constr);
+        const isCombo = (rawFt === 'COMBINATION' || (Array.isArray(row.combinationStages) && row.combinationStages.length === 2));
+        const hasDims = isCart ? (row.outerDiameter && row.innerDiameter && l) : (l && w && d);
         return (
           <div className="text-xs text-slate-700">
             <div className="font-mono text-[11px]">
-              {hasDims ? `${l} × ${w} × ${d} mm` : '—'}
+              {isCombo && Array.isArray(row.combinationStages) && row.combinationStages.length === 2
+                ? row.combinationStages
+                    .map((st, idx) => `S${idx + 1}: ${st.outerLength}×${st.outerWidth}×${st.outerDepth} (${st.constructionType})`)
+                    .join(' + ')
+                : hasDims
+                  ? isCart
+                    ? `OD ${row.outerDiameter} × ID ${row.innerDiameter} × L ${l} mm`
+                    : `${l} × ${w} × ${d} mm`
+                  : '—'}
             </div>
             {row.cfm ? (
               <div className="text-[11px] text-blue-700 font-semibold">{row.cfm} CFM</div>

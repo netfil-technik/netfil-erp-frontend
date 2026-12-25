@@ -269,6 +269,22 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                             <span style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a' }} className="font-mono">
                               {workOrder.workOrderNo}
                             </span>
+                            {workOrder.ahuNo && (
+                              <span
+                                style={{
+                                  fontSize: '12px',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  background: '#eef2ff',
+                                  color: '#4338ca',
+                                  border: '1px solid #c7d2fe',
+                                  fontWeight: 700
+                                }}
+                                className="font-mono"
+                              >
+                                {workOrder.ahuNo}
+                              </span>
+                            )}
                             <StatusBadge status={workOrder.status} />
                             <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '4px', background: '#e0f2fe', color: '#0369a1', fontWeight: 600 }}>
                               Direct Sales Order PO Flow
@@ -584,10 +600,26 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                     <div style={{ background: 'var(--neutral-50)', border: '1px solid var(--neutral-200)', borderRadius: '6px', padding: '16px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '18px', fontWeight: 700, color: 'var(--neutral-900)' }} className="font-mono">
                               {workOrder.workOrderNo}
                             </span>
+                            {workOrder.ahuNo && (
+                              <span
+                                style={{
+                                  fontSize: '12px',
+                                  padding: '2px 8px',
+                                  borderRadius: '4px',
+                                  background: '#eef2ff',
+                                  color: '#4338ca',
+                                  border: '1px solid #c7d2fe',
+                                  fontWeight: 700
+                                }}
+                                className="font-mono"
+                              >
+                                {workOrder.ahuNo}
+                              </span>
+                            )}
                             <StatusBadge status={workOrder.status} />
                           </div>
                           <div style={{ fontSize: '12px', color: 'var(--neutral-500)', marginTop: '3px' }}>

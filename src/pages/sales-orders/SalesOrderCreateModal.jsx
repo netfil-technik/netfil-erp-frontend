@@ -30,7 +30,8 @@ import {
   SlidersHorizontal,
   Plus,
   Trash2,
-  Shield
+  Shield,
+  Lock
 } from 'lucide-react';
 import QuotationChangesModal from './components/QuotationChangesModal';
 import { compareQuotationWithSalesOrder } from '../../utils/quotationComparator';
@@ -44,6 +45,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
 
   // Form Fields - PO & Dates (SO-only fields)
   const [customerPoNumber, setCustomerPoNumber] = useState('');
+  const [serialBatchNumber, setSerialBatchNumber] = useState('');
   const [customerPoDate, setCustomerPoDate] = useState('');
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -118,6 +120,15 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
     return Array.from(uniqueMap.values());
   }, [eligibleQuotationsData]);
 
+  const isReleasedQuotation =
+    String(selectedQuotationDetails?.header?.status || '').toLowerCase() === 'released';
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSerialBatchNumber('');
+    }
+  }, [isOpen]);
+
   // Load detailed quotation when selected
   const handleSelectQuotation = async (qId) => {
     if (selectedQuotationId === qId) return;
@@ -143,6 +154,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
         setLineItems(
           items.map((it) => ({
             ...it,
+            isFromQuotation: true,
             quantity: it.quantity !== undefined ? it.quantity : 1,
             unitPrice: it.unitPrice !== undefined ? it.unitPrice : 0,
             lineTotal: it.lineTotal !== undefined ? it.lineTotal : (Number(it.quantity || 1) * Number(it.unitPrice || 0)),
@@ -195,8 +207,14 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
   // Handle line item quantity or unit price edits
   const handleItemFieldChange = (index, field, value) => {
     setLineItems((prev) => {
+      const targetItem = prev[index];
+      if (!targetItem) return prev;
+      if (field === 'unitPrice' && isReleasedQuotation && targetItem.isFromQuotation) {
+        return prev;
+      }
+
       const updated = [...prev];
-      const item = { ...updated[index] };
+      const item = { ...targetItem };
       item[field] = value;
 
       const qty = field === 'quantity' ? (Number(value) || 0) : Number(item.quantity || 0);
@@ -324,6 +342,8 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
   const handleAddItem = () => {
     const newItem = {
       _id: `custom_${Date.now()}`,
+      isFromQuotation: false,
+      isCustomAdded: true,
       description: 'Custom Added Filter Unit',
       quantity: 1,
       unitPrice: 0,
@@ -381,6 +401,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
     return {
       quotation: selectedQuotationId,
       customerPoNumber: customerPoNumber.trim(),
+      serialBatchNumber: serialBatchNumber.trim(),
       customerPoDate: customerPoDate || null,
       expectedDeliveryDate: expectedDeliveryDate || null,
       orderType,
@@ -403,6 +424,7 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
       grandTotal: liveTotals.grandTotal,
       items: lineItems.map((it, idx) => ({
         _id: it._id,
+        isCustomAdded: Boolean(it.isCustomAdded),
         item: it.item?._id || it.item,
         itemCategory: it.itemCategory?._id || it.itemCategory,
         description: it.description,
@@ -686,9 +708,13 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-800">
                       {lineItems.map((item, idx) => {
-                        const origItem = selectedQuotationDetails.items[idx];
+                        const origItem =
+                          selectedQuotationDetails.items.find(
+                            (qIt) => qIt._id && item._id && String(qIt._id) === String(item._id)
+                          ) || (item.isFromQuotation ? selectedQuotationDetails.items[idx] : null);
                         const isQtyChanged = origItem && Number(origItem.quantity) !== Number(item.quantity);
                         const isRateChanged = origItem && Number(origItem.unitPrice) !== Number(item.unitPrice);
+                        const isRateLocked = isReleasedQuotation && Boolean(item.isFromQuotation);
                         const isExpanded = expandedItemIndex === idx;
 
                         return (
@@ -739,18 +765,32 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                               {/* Unit Rate Input */}
                               <td className="px-3 py-2 text-right">
                                 <div className="flex flex-col items-end">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    className={`w-28 px-2 py-1 text-right text-xs border rounded transition-all focus:outline-none focus:ring-1 ${
-                                      isRateChanged
-                                        ? 'border-amber-400 bg-amber-50 text-amber-900 font-bold focus:border-amber-500 focus:ring-amber-200'
-                                        : 'border-slate-300 bg-white text-slate-900 focus:border-blue-500 focus:ring-blue-100'
-                                    }`}
-                                    value={item.unitPrice}
-                                    onChange={(e) => handleItemFieldChange(idx, 'unitPrice', e.target.value)}
-                                  />
+                                  <div className="flex items-center justify-end gap-1">
+                                    {isRateLocked && (
+                                      <Lock
+                                        size={12}
+                                        className="text-slate-400 flex-shrink-0"
+                                        title="Quotation rate is locked for released quotations"
+                                      />
+                                    )}
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      readOnly={isRateLocked}
+                                      disabled={isRateLocked}
+                                      title={isRateLocked ? 'Quotation rate is locked for released quotations' : undefined}
+                                      className={`w-28 px-2 py-1 text-right text-xs border rounded transition-all focus:outline-none focus:ring-1 ${
+                                        isRateLocked
+                                          ? 'border-slate-200 bg-slate-100 text-slate-600 font-semibold cursor-not-allowed'
+                                          : isRateChanged
+                                          ? 'border-amber-400 bg-amber-50 text-amber-900 font-bold focus:border-amber-500 focus:ring-amber-200'
+                                          : 'border-slate-300 bg-white text-slate-900 focus:border-blue-500 focus:ring-blue-100'
+                                      }`}
+                                      value={item.unitPrice}
+                                      onChange={(e) => handleItemFieldChange(idx, 'unitPrice', e.target.value)}
+                                    />
+                                  </div>
                                   {isRateChanged && (
                                     <span className="text-[9.5px] text-amber-700 mt-0.5 font-medium">
                                       Quot: {resolveSalesOrderCurrency({ orderType, currency }, selectedQuotationDetails.header).symbol}{Number(origItem.unitPrice || 0).toLocaleString('en-IN')}
@@ -1196,12 +1236,20 @@ const SalesOrderCreateModal = ({ isOpen, onClose, onSuccess }) => {
                 <span>Step 3: Customer Purchase Order & Terms</span>
               </h4>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <FormField label="Customer PO Number" helpText="Buyer's purchase order reference">
                   <Input
                     placeholder="e.g. PO-2026-9901"
                     value={customerPoNumber}
                     onChange={(e) => setCustomerPoNumber(e.target.value)}
+                  />
+                </FormField>
+
+                <FormField label="Serial No. / Batch No.">
+                  <Input
+                    placeholder="e.g. SN-2026-001 / BATCH-01"
+                    value={serialBatchNumber}
+                    onChange={(e) => setSerialBatchNumber(e.target.value)}
                   />
                 </FormField>
 

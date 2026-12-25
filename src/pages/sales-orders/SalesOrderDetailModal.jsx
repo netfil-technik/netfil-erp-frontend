@@ -442,11 +442,17 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                 <h4 style={{ margin: '0 0 10px 0', fontSize: '13px', color: 'var(--neutral-800)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                   Customer PO & Delivery Terms
                 </h4>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', fontSize: '12px' }}>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 text-xs">
                   <div>
                     <div style={{ color: 'var(--neutral-500)' }}>Customer PO No</div>
                     <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
                       {salesOrder.customerPoNumber || 'N/A'}
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ color: 'var(--neutral-500)' }}>Serial No. / Batch No.</div>
+                    <strong style={{ color: 'var(--neutral-900)' }} className="font-mono">
+                      {salesOrder.serialBatchNumber || 'N/A'}
                     </strong>
                   </div>
                   <div>
@@ -637,131 +643,6 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
             </div>
           )}
 
-          {/* TAB 4: WORK ORDERS TAB */}
-          {activeTab === 'work-orders' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div className="flex justify-between items-center bg-slate-50 border border-slate-200 p-3 rounded-lg">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Wrench size={16} className="text-blue-600" />
-                    Work Orders for Sales Order {salesOrder.salesOrderNo}
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Customer PO Reference: <strong className="text-slate-700">{salesOrder.customerPoNumber || 'N/A'}</strong>
-                  </p>
-                </div>
-                {canCreateWO && salesOrder.status === 'confirmed' && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setIsCreateWOOpen(true)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                  >
-                    <Wrench size={14} className="mr-1.5" /> Create Work Order
-                  </Button>
-                )}
-              </div>
-
-              {workOrders.length === 0 ? (
-                <div className="py-12 px-4 text-center border-2 border-dashed border-slate-200 rounded-lg">
-                  <Wrench size={32} className="mx-auto text-slate-300 mb-2" />
-                  <div className="font-semibold text-slate-700 text-sm">No Work Orders Generated Yet</div>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">
-                    Create a direct Work Order from this Sales Order and customer PO reference without needing a BOM.
-                  </p>
-                  {canCreateWO && salesOrder.status === 'confirmed' && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => setIsCreateWOOpen(true)}
-                      className="bg-emerald-600 hover:bg-emerald-700"
-                    >
-                      <Wrench size={14} className="mr-1.5" /> Create First Work Order
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
-                      <tr>
-                        <th className="p-2.5">Work Order No</th>
-                        <th className="p-2.5">Date</th>
-                        <th className="p-2.5">Customer PO No</th>
-                        <th className="p-2.5 text-center">Items</th>
-                        <th className="p-2.5 text-center">Production Qty</th>
-                        <th className="p-2.5 text-center">Status</th>
-                        <th className="p-2.5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {workOrders.map((wo) => {
-                        const itemsCount = Array.isArray(wo.items) && wo.items.length > 0 ? wo.items.length : 1;
-                        return (
-                          <tr key={wo._id} className="hover:bg-slate-50 transition-colors">
-                            <td className="p-2.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedWOId(wo._id);
-                                  setIsWODetailOpen(true);
-                                }}
-                                className="font-mono font-bold text-blue-700 hover:underline flex items-center gap-1"
-                              >
-                                {wo.workOrderNo}
-                              </button>
-                            </td>
-                            <td className="p-2.5 text-slate-600">
-                              {new Date(wo.workOrderDate || wo.createdAt).toLocaleDateString('en-GB')}
-                            </td>
-                            <td className="p-2.5 font-semibold text-slate-800">
-                              {wo.customerPoNumber || salesOrder.customerPoNumber || '—'}
-                            </td>
-                            <td className="p-2.5 text-center">
-                              <span className="bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded text-[11px]">
-                                {itemsCount} {itemsCount === 1 ? 'item' : 'items'}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-center font-bold text-slate-900">
-                              {wo.productionQuantity} Nos
-                            </td>
-                            <td className="p-2.5 text-center">
-                              <StatusBadge status={wo.status} />
-                            </td>
-                            <td className="p-2.5 text-right whitespace-nowrap">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
-                                  onClick={() => printWorkOrderPdf(wo._id, wo.workOrderNo)}
-                                  title="Print Client-Format Work Order PDF"
-                                  className="text-blue-700 hover:bg-blue-50"
-                                >
-                                  <Printer size={13} className="mr-1" /> Print PDF
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="xs"
-                                  onClick={() => {
-                                    setSelectedWOId(wo._id);
-                                    setIsWODetailOpen(true);
-                                  }}
-                                  title="View Work Order Details"
-                                >
-                                  <Eye size={13} className="mr-1" /> View
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* TAB 2: DOCUMENTS & ATTACHMENTS */}
           {activeTab === 'attachments' && (
             <SalesOrderAttachmentsSection
@@ -917,6 +798,11 @@ const SalesOrderDetailModal = ({ isOpen, salesOrderId, onClose, onEdit, onStatus
                               >
                                 {wo.workOrderNo}
                               </button>
+                              {wo.ahuNo && (
+                                <div className="mt-0.5 text-[11px] font-mono font-semibold text-indigo-700">
+                                  {wo.ahuNo}
+                                </div>
+                              )}
                             </td>
                             <td className="p-2.5 text-slate-600">
                               {new Date(wo.workOrderDate || wo.createdAt).toLocaleDateString('en-GB')}

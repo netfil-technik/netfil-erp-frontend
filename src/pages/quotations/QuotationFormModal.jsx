@@ -30,7 +30,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { Input, Select, AsyncSelect } from '../../components/ui/FormField';
-import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw, Wrench, Briefcase } from 'lucide-react';
+import { Plus, Trash2, Calculator, Layers, Package, Maximize2, Shield, Wind, RotateCcw, SlidersHorizontal, ChevronDown, ChevronUp, Wrench, Briefcase } from 'lucide-react';
 import QuotationRateSuggestion from './QuotationRateSuggestion';
 import DrawingSelector from '../../components/drawing/DrawingSelector';
 import SparePartQuotationSection, { createEmptySparePartLine } from './components/SparePartQuotationSection';
@@ -142,6 +142,9 @@ export const createEmptyLineItem = ({ uomId = '', group = 'FILTER', category = '
     faceVelocity: '',
     remarks: '',
     filters: { ...DEFAULT_LINE_FILTERS },
+    filtersExpanded: false,
+    ahuComponentsExpanded: false,
+    ahuCoilsExpanded: false,
     guard: {
       hasGuard: false,
       material: 'SS304',
@@ -262,6 +265,142 @@ export const filterGroupRecords = ({ group, ahus = [], items = [], filters = {} 
   });
 };
 
+const AHU_COMP_DETAIL_KIND_BY_CODE = {
+  BLOWER: 'BLOWER_DETAIL',
+  REGENERATION_BLOWER: 'BLOWER_DETAIL',
+  MOTOR: 'MOTOR_DETAIL',
+  REGENERATION_MOTOR: 'MOTOR_DETAIL',
+  ELECTRIC_HEATER: 'ELECTRIC_HEATER_DETAIL',
+  PRE_FILTER: 'FILTER_DETAIL',
+  FINE_FILTER: 'FILTER_DETAIL',
+  HEPA_FILTER: 'FILTER_DETAIL',
+};
+
+const formatAhuDetailPairs = (pairs) =>
+  pairs
+    .filter(([, val]) => val !== null && val !== undefined && String(val).trim() !== '')
+    .map(([label, val]) => ({ label, value: String(val).trim() }));
+
+const extractAhuComponentDisplay = (assign, idx) => {
+  const comp = assign?.component || {};
+  const code = String(comp.componentCode || '').trim().toUpperCase();
+  const name = comp.componentName || code || 'Component';
+  const td = assign?.technicalDetail || null;
+  const detailKind = td?.detailKind || AHU_COMP_DETAIL_KIND_BY_CODE[code] || '';
+  let details = [];
+
+  if (td) {
+    if (detailKind === 'MOTOR_DETAIL') {
+      details = formatAhuDetailPairs([
+        ['Make', td.make],
+        ['Type', td.type],
+        ['Rated Output', td.ratedOutput],
+        ['RPM', td.rpm],
+        ['Supply Size', td.supplySize],
+      ]);
+    } else if (detailKind === 'BLOWER_DETAIL') {
+      details = formatAhuDetailPairs([
+        ['Make', td.make],
+        ['Model', td.model],
+        ['Capacity', td.capacity],
+        ['Static Pressure', td.staticPressure],
+        ['Efficiency', td.efficiency !== null && td.efficiency !== undefined && td.efficiency !== '' ? `${td.efficiency}%` : ''],
+      ]);
+    } else if (detailKind === 'ELECTRIC_HEATER_DETAIL') {
+      details = formatAhuDetailPairs([
+        ['Type', td.type],
+        ['Make', td.make],
+        ['Rating', td.rating],
+        ['Size', td.size],
+        ['MOC', td.moc],
+      ]);
+    } else if (detailKind === 'FILTER_DETAIL') {
+      const cat = td.catalogItem && typeof td.catalogItem === 'object' ? td.catalogItem : {};
+      const dims = [cat.outerLength, cat.outerWidth, cat.outerDepth]
+        .filter((d) => d !== null && d !== undefined && String(d).trim() !== '');
+      details = formatAhuDetailPairs([
+        ['Item', cat.itemName ? (cat.itemCode ? `${cat.itemName} (${cat.itemCode})` : cat.itemName) : ''],
+        ['Grade', cat.filterGrade?.filterGrade ? `${cat.filterGrade.filterGrade}${cat.filterGrade.eurovent ? ` (${cat.filterGrade.eurovent})` : ''}` : ''],
+        ['Type', cat.filterType || cat.constructionType],
+        ['MOC', cat.moc],
+        ['Size', dims.length === 3 ? `${dims.join(' × ')} mm` : ''],
+        ['CFM', cat.cfm],
+      ]);
+    }
+  }
+
+  return {
+    key: String(assign?._id || comp?._id || code || `comp-${idx}`),
+    name,
+    code,
+    details,
+  };
+};
+
+const extractAhuCoilDisplay = (coilAssign, idx) => {
+  const coilType = coilAssign?.coilType || {};
+  const code = String(coilType.code || '').trim().toUpperCase();
+  const name = coilAssign?.coilTypeLabel || getCoilDisplayLabel(coilType);
+  const td = coilAssign?.technicalDetail || null;
+  const details = td
+    ? formatAhuDetailPairs([
+        ['Type', td.type],
+        ['Make', td.make],
+        ['Size (mm)', td.coilSizeMm],
+        ['Size (Inch)', td.coilSizeInch],
+        ['No. of Fin', td.noOfFin],
+        ['Tube Material', td.tubeMaterial],
+        ['Fin Material', td.finMaterial],
+        ['Tube Dia', td.tubeDia],
+        ['Tube Expansion', td.tubeExpansion],
+        ['Coil Testing', td.coilTesting],
+      ])
+    : [];
+
+  return {
+    key: String(coilAssign?._id || coilType?._id || code || `coil-${idx}`),
+    name,
+    code,
+    details,
+  };
+};
+
+const resolveLineAhuAssignments = (line, ahuDetailsById) => {
+  const ahuId = String(line?.ahuId || line?.dimensions?.ahuId || '');
+  const hasEntry = Boolean(ahuId && Object.prototype.hasOwnProperty.call(ahuDetailsById, ahuId));
+  const liveAhu = hasEntry ? ahuDetailsById[ahuId] : null;
+
+  if (liveAhu && typeof liveAhu === 'object' && liveAhu._id) {
+    const components = (Array.isArray(liveAhu.componentAssignments) ? liveAhu.componentAssignments : [])
+      .filter((entry) => String(entry?.status || 'active').toLowerCase() !== 'inactive')
+      .map(extractAhuComponentDisplay);
+    const coils = (Array.isArray(liveAhu.coilAssignments) ? liveAhu.coilAssignments : [])
+      .filter((entry) => String(entry?.status || 'active').toLowerCase() !== 'inactive')
+      .map(extractAhuCoilDisplay);
+    return { components, coils, isLoading: false };
+  }
+
+  const isLoading = Boolean(hasEntry && ahuDetailsById[ahuId] === null);
+  const fallbackComponents = Array.isArray(line?.dimensions?.ahuComponents)
+    ? line.dimensions.ahuComponents.filter(Boolean).map((name, i) => ({
+        key: `fb-comp-${i}`,
+        name: String(name),
+        code: '',
+        details: [],
+      }))
+    : [];
+  const fallbackCoils = Array.isArray(line?.dimensions?.ahuCoils)
+    ? line.dimensions.ahuCoils.filter(Boolean).map((name, i) => ({
+        key: `fb-coil-${i}`,
+        name: String(name),
+        code: '',
+        details: [],
+      }))
+    : [];
+
+  return { components: fallbackComponents, coils: fallbackCoils, isLoading };
+};
+
 const QuotationFormModal = ({
   isOpen,
   onClose,
@@ -274,6 +413,8 @@ const QuotationFormModal = ({
   const isEdit = Boolean(quotation && quotation._id);
 
   const [error, setError] = useState('');
+  const [pendingCategorySwitch, setPendingCategorySwitch] = useState(null);
+  const [ahuDetailsById, setAhuDetailsById] = useState({});
 
   // RTK Query Master Data and Mutations
   const { data: requirementsData, isLoading: loadingReqs } = useGetRequirementsQuery(
@@ -721,6 +862,9 @@ const QuotationFormModal = ({
       faceVelocity: fpm,
       remarks: remarksText,
       filters: { ...DEFAULT_LINE_FILTERS },
+      filtersExpanded: false,
+      ahuComponentsExpanded: false,
+      ahuCoilsExpanded: false,
       guard: (reqItem.guard || reqItem.dimensions?.guard) ? {
         hasGuard: Boolean(reqItem.guard?.hasGuard ?? reqItem.dimensions?.guard?.hasGuard),
         material: reqItem.guard?.material || reqItem.dimensions?.guard?.material || 'SS304',
@@ -886,6 +1030,9 @@ const QuotationFormModal = ({
             faceVelocity: it.dimensions?.faceVelocity || '',
             remarks: it.remarks || '',
             filters: { ...DEFAULT_LINE_FILTERS },
+            filtersExpanded: false,
+            ahuComponentsExpanded: false,
+            ahuCoilsExpanded: false,
             guard: (it.guard || it.dimensions?.guard) ? {
               hasGuard: Boolean(it.guard?.hasGuard ?? it.dimensions?.guard?.hasGuard ?? it.guard?.enabled ?? it.dimensions?.guard?.enabled),
               material: it.guard?.material || it.dimensions?.guard?.material || 'SS304',
@@ -1022,6 +1169,47 @@ const QuotationFormModal = ({
       }));
     }
   }, [isOpen, isEdit, quotationDetailData, requirements, items, uoms, paymentTermsList, deliveryTermsList, leadTimeTermsList]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setAhuDetailsById((prev) => (Object.keys(prev).length > 0 ? {} : prev));
+      return;
+    }
+    const missingIds = Array.from(
+      new Set(
+        lineItems
+          .filter((ln) => ln.itemGroup === 'AHU' && (ln.ahuId || ln.dimensions?.ahuId))
+          .map((ln) => String(ln.ahuId || ln.dimensions?.ahuId))
+          .filter((id) => id && !Object.prototype.hasOwnProperty.call(ahuDetailsById, id))
+      )
+    );
+    if (missingIds.length === 0) return;
+
+    setAhuDetailsById((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const id of missingIds) {
+        if (!Object.prototype.hasOwnProperty.call(next, id)) {
+          next[id] = null;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    missingIds.forEach((id) => {
+      const req = triggerGetAhuById(id);
+      if (req && typeof req.unwrap === 'function') {
+        req.unwrap()
+          .then((res) => {
+            setAhuDetailsById((prev) => ({ ...prev, [id]: res?.ahu || false }));
+          })
+          .catch(() => {
+            setAhuDetailsById((prev) => ({ ...prev, [id]: false }));
+          });
+      }
+    });
+  }, [isOpen, lineItems, ahuDetailsById, triggerGetAhuById]);
 
   useEffect(() => {
     if (!isOpen || uoms.length === 0) return;
@@ -1334,12 +1522,14 @@ const QuotationFormModal = ({
       ].filter(Boolean).join(', ')
       : (source.singleSkinSpecification ? `Skin: ${formatSkinSpecLabel(source.singleSkinSpecification)}` : '');
 
-    const compNames = Array.isArray(fullAhuDoc?.componentAssignments)
-      ? fullAhuDoc.componentAssignments.map((c) => c?.component?.componentName).filter(Boolean)
+    const activeComps = Array.isArray(fullAhuDoc?.componentAssignments)
+      ? fullAhuDoc.componentAssignments.filter((c) => String(c?.status || 'active').toLowerCase() !== 'inactive')
       : [];
-    const coilNames = Array.isArray(fullAhuDoc?.coilAssignments)
-      ? fullAhuDoc.coilAssignments.map((c) => c?.coilTypeLabel || getCoilDisplayLabel(c?.coilType)).filter(Boolean)
+    const activeCoils = Array.isArray(fullAhuDoc?.coilAssignments)
+      ? fullAhuDoc.coilAssignments.filter((c) => String(c?.status || 'active').toLowerCase() !== 'inactive')
       : [];
+    const compNames = activeComps.map((c) => c?.component?.componentName).filter(Boolean);
+    const coilNames = activeCoils.map((c) => c?.coilTypeLabel || getCoilDisplayLabel(c?.coilType)).filter(Boolean);
 
     const specs = [
       source.ahuType ? { specificationCode: 'AHU_TYPE', name: 'AHU Type', value: getOptionLabel(AHU_TYPE_OPTIONS, source.ahuType) } : null,
@@ -1529,6 +1719,19 @@ const QuotationFormModal = ({
     });
   };
 
+  const handleToggleLineFlag = (index, flagName) => {
+    setLineItems((prev) => {
+      const next = [...prev];
+      const cur = next[index];
+      if (!cur) return prev;
+      next[index] = {
+        ...cur,
+        [flagName]: !cur[flagName],
+      };
+      return next;
+    });
+  };
+
   const handleAhuSelect = (index, ahuId) => {
     if (!ahuId) {
       setLineItems((prev) => {
@@ -1542,43 +1745,55 @@ const QuotationFormModal = ({
           itemCategory: '',
           specifications: [],
           dimensions: { itemGroupType: 'AHU' },
+          ahuComponentsExpanded: false,
+          ahuCoilsExpanded: false,
         };
         return next;
       });
       return;
     }
 
-    const ahuDoc = ahus.find((a) => String(a._id) === String(ahuId));
+    const ahuKey = String(ahuId);
+    setAhuDetailsById((prev) => (Object.prototype.hasOwnProperty.call(prev, ahuKey) ? prev : { ...prev, [ahuKey]: null }));
+
+    const ahuDoc = ahus.find((a) => String(a._id) === ahuKey);
     if (ahuDoc) {
       setLineItems((prev) => {
         const next = [...prev];
         const cur = next[index];
         if (!cur) return prev;
+        const isChanged = String(cur.ahuId || '') !== ahuKey;
         next[index] = {
           ...cur,
           ...buildAhuLinePatch(ahuDoc, null, cur),
+          ...(isChanged ? { ahuComponentsExpanded: false, ahuCoilsExpanded: false } : {}),
         };
         return next;
       });
     }
 
-    triggerGetAhuById(ahuId)
-      .unwrap()
-      .then((res) => {
-        const fullAhu = res?.ahu;
-        if (!fullAhu) return;
-        setLineItems((prev) => {
-          const cur = prev[index];
-          if (!cur || String(cur.ahuId) !== String(ahuId)) return prev;
-          const next = [...prev];
-          next[index] = {
-            ...cur,
-            ...buildAhuLinePatch(ahuDoc || fullAhu, fullAhu, cur),
-          };
-          return next;
+    const req = triggerGetAhuById(ahuId);
+    if (req && typeof req.unwrap === 'function') {
+      req.unwrap()
+        .then((res) => {
+          const fullAhu = res?.ahu;
+          setAhuDetailsById((prev) => ({ ...prev, [ahuKey]: fullAhu || false }));
+          if (!fullAhu) return;
+          setLineItems((prev) => {
+            const cur = prev[index];
+            if (!cur || String(cur.ahuId) !== ahuKey) return prev;
+            const next = [...prev];
+            next[index] = {
+              ...cur,
+              ...buildAhuLinePatch(ahuDoc || fullAhu, fullAhu, cur),
+            };
+            return next;
+          });
+        })
+        .catch(() => {
+          setAhuDetailsById((prev) => ({ ...prev, [ahuKey]: false }));
         });
-      })
-      .catch(() => { });
+    }
   };
 
   const handleAhuCmhOverride = (index, rawCmh) => {
@@ -2508,7 +2723,14 @@ const QuotationFormModal = ({
               {lineItems.map((line, idx) => {
                 const activeGroup = isServiceQuotation ? 'SERVICE' : (line.itemGroup || 'FILTER');
                 const lineFilters = line.filters || DEFAULT_LINE_FILTERS;
-                const hasActiveLineFilters = Object.values(lineFilters).some((v) => String(v || '').trim() !== '');
+                const activeFilterCount = Object.values(lineFilters).filter((v) => String(v || '').trim() !== '').length;
+                const hasActiveLineFilters = activeFilterCount > 0;
+                const isFiltersExpanded = Boolean(line.filtersExpanded);
+                const groupRecordLabel = activeGroup === 'AHU'
+                  ? 'AHU'
+                  : activeGroup === 'RAW_ITEM'
+                    ? 'Raw'
+                    : activeGroup.charAt(0) + activeGroup.slice(1).toLowerCase();
                 const filteredOptions = isServiceQuotation
                   ? []
                   : filterGroupRecords({ group: activeGroup, ahus, items, filters: lineFilters });
@@ -2518,6 +2740,9 @@ const QuotationFormModal = ({
                 const selectedCoilDetails = Array.isArray(selectedCoilItem?.coilDetails)
                   ? selectedCoilItem.coilDetails
                   : [];
+                const lineAhuAssignments = activeGroup === 'AHU'
+                  ? resolveLineAhuAssignments(line, ahuDetailsById)
+                  : { components: [], coils: [], isLoading: false };
 
                 return (
                   <div
@@ -2555,10 +2780,11 @@ const QuotationFormModal = ({
                                   type="button"
                                   aria-pressed={isSelected}
                                   onClick={() => handleLineGroupChange(idx, grp.value)}
-                                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${isSelected
+                                  className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-r border-slate-200 last:border-r-0 ${
+                                    isSelected
                                       ? 'bg-indigo-600 text-white'
                                       : 'bg-white text-slate-700 hover:bg-slate-100'
-                                    }`}
+                                  }`}
                                 >
                                   {grp.label}
                                 </button>
@@ -2583,23 +2809,38 @@ const QuotationFormModal = ({
 
                     {/* Group-specific Item Master Filters (Product Quotations Only) */}
                     {!isServiceQuotation && (
-                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-2.5 space-y-2">
+                      <div className={`bg-slate-50/80 border border-slate-200/80 rounded-lg transition-all ${isFiltersExpanded ? 'p-2.5 space-y-2' : 'px-2.5 py-1.5'}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold text-slate-700">
-                            {activeGroup === 'AHU' && 'AHU Catalog Filters'}
-                            {activeGroup === 'FILTER' && 'Filter Catalog Filters'}
-                            {activeGroup === 'COIL' && 'Coil Catalog Filters'}
-                            {activeGroup === 'RAW_ITEM' && 'Raw Item Catalog Filters'}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-expanded={isFiltersExpanded}
+                              onClick={() => handleToggleLineFlag(idx, 'filtersExpanded')}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-indigo-700 transition-colors cursor-pointer"
+                            >
+                              <SlidersHorizontal size={12} className="text-slate-500 shrink-0" />
+                              <span>Filters</span>
+                              {isFiltersExpanded ? (
+                                <ChevronUp size={13} className="text-slate-500 shrink-0" />
+                              ) : (
+                                <ChevronDown size={13} className="text-slate-500 shrink-0" />
+                              )}
+                            </button>
+                            {activeFilterCount > 0 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-100 text-indigo-700 border border-indigo-200">
+                                {`${activeFilterCount} active`}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] text-slate-500">
-                              {filteredOptions.length} matching {activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw' : activeGroup.charAt(0) + activeGroup.slice(1).toLowerCase()} record{filteredOptions.length === 1 ? '' : 's'}
+                              {filteredOptions.length} matching {groupRecordLabel} record{filteredOptions.length === 1 ? '' : 's'}
                             </span>
                             {hasActiveLineFilters && (
                               <button
                                 type="button"
                                 onClick={() => handleLineFilterReset(idx)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white text-[10px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
                               >
                                 <RotateCcw size={10} />
                                 <span>Reset</span>
@@ -2608,187 +2849,189 @@ const QuotationFormModal = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
-                          <Input
-                            type="text"
-                            placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
-                            value={lineFilters.search}
-                            onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
-                            className="text-xs bg-white"
-                          />
+                        {isFiltersExpanded && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 pt-1.5 border-t border-slate-200/70">
+                            <Input
+                              type="text"
+                              placeholder={`Search ${activeGroup === 'AHU' ? 'AHU' : activeGroup === 'RAW_ITEM' ? 'Raw item' : activeGroup.toLowerCase()}...`}
+                              value={lineFilters.search}
+                              onChange={(e) => handleLineFilterChange(idx, 'search', e.target.value)}
+                              className="text-xs bg-white"
+                            />
 
-                          {activeGroup === 'AHU' && (
-                            <>
-                              <Select
-                                value={lineFilters.ahuType}
-                                onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="AHU Type Filter"
-                              >
-                                <option value="">All AHU Types</option>
-                                {ahuTypeFilterOptions.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.constructionType}
-                                onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="AHU Construction Filter"
-                              >
-                                <option value="">All Construction</option>
-                                {ahuConstructionFilterOptions.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.insulationType}
-                                onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="AHU Insulation Filter"
-                              >
-                                <option value="">All Insulation</option>
-                                {ahuInsulationFilterOptions.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.uom}
-                                onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="AHU UOM Filter"
-                              >
-                                <option value="">All UOMs</option>
-                                {uoms.map((u) => (
-                                  <option key={u._id} value={u._id}>{u.uomCode}</option>
-                                ))}
-                              </Select>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  placeholder="CMH"
-                                  value={lineFilters.cmh}
-                                  onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
+                            {activeGroup === 'AHU' && (
+                              <>
+                                <Select
+                                  value={lineFilters.ahuType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'ahuType', e.target.value)}
                                   className="text-xs bg-white"
-                                />
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  placeholder="CFM"
-                                  value={lineFilters.cfm}
-                                  onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
+                                  aria-label="AHU Type Filter"
+                                >
+                                  <option value="">All AHU Types</option>
+                                  {ahuTypeFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.constructionType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
                                   className="text-xs bg-white"
-                                />
-                              </div>
-                            </>
-                          )}
+                                  aria-label="AHU Construction Filter"
+                                >
+                                  <option value="">All Construction</option>
+                                  {ahuConstructionFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.insulationType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'insulationType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU Insulation Filter"
+                                >
+                                  <option value="">All Insulation</option>
+                                  {ahuInsulationFilterOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.uom}
+                                  onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="AHU UOM Filter"
+                                >
+                                  <option value="">All UOMs</option>
+                                  {uoms.map((u) => (
+                                    <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                  ))}
+                                </Select>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    placeholder="CMH"
+                                    value={lineFilters.cmh}
+                                    onChange={(e) => handleLineFilterChange(idx, 'cmh', e.target.value)}
+                                    className="text-xs bg-white"
+                                  />
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    placeholder="CFM"
+                                    value={lineFilters.cfm}
+                                    onChange={(e) => handleLineFilterChange(idx, 'cfm', e.target.value)}
+                                    className="text-xs bg-white"
+                                  />
+                                </div>
+                              </>
+                            )}
 
-                          {activeGroup === 'FILTER' && (
-                            <>
+                            {activeGroup === 'FILTER' && (
+                              <>
+                                <Select
+                                  value={lineFilters.filterGrade}
+                                  onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Grade Filter"
+                                >
+                                  <option value="">All Grades</option>
+                                  {(filterMasterOptions.grades || []).map((g) => (
+                                    <option key={g._id} value={g._id}>
+                                      {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
+                                    </option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.constructionType}
+                                  onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Construction Filter"
+                                >
+                                  <option value="">All Construction</option>
+                                  {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
+                                    <option key={ct} value={ct}>{ct}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.moc}
+                                  onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter MOC Filter"
+                                >
+                                  <option value="">All MOC</option>
+                                  {(filterMasterOptions.mocOptions || []).map((m) => (
+                                    <option key={m} value={m}>{m}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.temperatureRange}
+                                  onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Filter Temperature Filter"
+                                >
+                                  <option value="">All Temperatures</option>
+                                  {(filterMasterOptions.temperatureOptions || []).map((t) => (
+                                    <option key={t} value={t}>{t}</option>
+                                  ))}
+                                </Select>
+                              </>
+                            )}
+
+                            {activeGroup === 'COIL' && (
                               <Select
-                                value={lineFilters.filterGrade}
-                                onChange={(e) => handleLineFilterChange(idx, 'filterGrade', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Filter Grade Filter"
+                                value={lineFilters.coilType}
+                                onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
+                                className="text-xs bg-white col-span-2"
+                                aria-label="Coil Type Filter"
                               >
-                                <option value="">All Grades</option>
-                                {(filterMasterOptions.grades || []).map((g) => (
-                                  <option key={g._id} value={g._id}>
-                                    {g.filterGrade}{g.eurovent ? ` (${g.eurovent})` : ''}
+                                <option value="">All Coil Types</option>
+                                {coilTypesList.map((ct) => (
+                                  <option key={ct._id || ct.code} value={ct._id || ct.code}>
+                                    {ct.name || ct.displayName || ct.code} ({ct.code})
                                   </option>
                                 ))}
                               </Select>
-                              <Select
-                                value={lineFilters.constructionType}
-                                onChange={(e) => handleLineFilterChange(idx, 'constructionType', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Filter Construction Filter"
-                              >
-                                <option value="">All Construction</option>
-                                {(filterMasterOptions.constructionTypes || ['BOX', 'FLANGE']).map((ct) => (
-                                  <option key={ct} value={ct}>{ct}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.moc}
-                                onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Filter MOC Filter"
-                              >
-                                <option value="">All MOC</option>
-                                {(filterMasterOptions.mocOptions || []).map((m) => (
-                                  <option key={m} value={m}>{m}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.temperatureRange}
-                                onChange={(e) => handleLineFilterChange(idx, 'temperatureRange', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Filter Temperature Filter"
-                              >
-                                <option value="">All Temperatures</option>
-                                {(filterMasterOptions.temperatureOptions || []).map((t) => (
-                                  <option key={t} value={t}>{t}</option>
-                                ))}
-                              </Select>
-                            </>
-                          )}
+                            )}
 
-                          {activeGroup === 'COIL' && (
-                            <Select
-                              value={lineFilters.coilType}
-                              onChange={(e) => handleLineFilterChange(idx, 'coilType', e.target.value)}
-                              className="text-xs bg-white col-span-2"
-                              aria-label="Coil Type Filter"
-                            >
-                              <option value="">All Coil Types</option>
-                              {coilTypesList.map((ct) => (
-                                <option key={ct._id || ct.code} value={ct._id || ct.code}>
-                                  {ct.name || ct.displayName || ct.code} ({ct.code})
-                                </option>
-                              ))}
-                            </Select>
-                          )}
-
-                          {activeGroup === 'RAW_ITEM' && (
-                            <>
-                              <Select
-                                value={lineFilters.itemCategory}
-                                onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Raw Category Filter"
-                              >
-                                <option value="">All Categories</option>
-                                {rawMaterialOptions.categories.map((c) => (
-                                  <option key={c._id} value={c._id}>{c.categoryName}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.moc}
-                                onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Raw MOC Filter"
-                              >
-                                <option value="">All MOC</option>
-                                {rawMaterialOptions.mocs.map((m) => (
-                                  <option key={m} value={m}>{m}</option>
-                                ))}
-                              </Select>
-                              <Select
-                                value={lineFilters.uom}
-                                onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
-                                className="text-xs bg-white"
-                                aria-label="Raw UOM Filter"
-                              >
-                                <option value="">All UOMs</option>
-                                {(filterMasterOptions.uoms || uoms).map((u) => (
-                                  <option key={u._id} value={u._id}>{u.uomCode}</option>
-                                ))}
-                              </Select>
-                            </>
-                          )}
-                        </div>
+                            {activeGroup === 'RAW_ITEM' && (
+                              <>
+                                <Select
+                                  value={lineFilters.itemCategory}
+                                  onChange={(e) => handleLineFilterChange(idx, 'itemCategory', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw Category Filter"
+                                >
+                                  <option value="">All Categories</option>
+                                  {rawMaterialOptions.categories.map((c) => (
+                                    <option key={c._id} value={c._id}>{c.categoryName}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.moc}
+                                  onChange={(e) => handleLineFilterChange(idx, 'moc', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw MOC Filter"
+                                >
+                                  <option value="">All MOC</option>
+                                  {rawMaterialOptions.mocs.map((m) => (
+                                    <option key={m} value={m}>{m}</option>
+                                  ))}
+                                </Select>
+                                <Select
+                                  value={lineFilters.uom}
+                                  onChange={(e) => handleLineFilterChange(idx, 'uom', e.target.value)}
+                                  className="text-xs bg-white"
+                                  aria-label="Raw UOM Filter"
+                                >
+                                  <option value="">All UOMs</option>
+                                  {(filterMasterOptions.uoms || uoms).map((u) => (
+                                    <option key={u._id} value={u._id}>{u.uomCode}</option>
+                                  ))}
+                                </Select>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -3024,7 +3267,7 @@ const QuotationFormModal = ({
                               </div>
                             </div>
                           </div>
-                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.singleSkinSpecification || (line.dimensions?.ahuComponents?.length > 0) || (line.dimensions?.ahuCoils?.length > 0)) && (
+                          {(line.dimensions?.outerSkinSpecification || line.dimensions?.innerSkinSpecification || line.dimensions?.singleSkinSpecification) && (
                             <div className="pt-1.5 border-t border-blue-200/70 flex flex-wrap gap-3 text-[11px] text-slate-700">
                               {line.dimensions?.outerSkinSpecification && (
                                 <span>Outer Skin: <strong>{formatSkinSpecLabel(line.dimensions.outerSkinSpecification)}</strong></span>
@@ -3035,12 +3278,101 @@ const QuotationFormModal = ({
                               {line.dimensions?.singleSkinSpecification && (
                                 <span>Skin: <strong>{formatSkinSpecLabel(line.dimensions.singleSkinSpecification)}</strong></span>
                               )}
-                              {line.dimensions?.ahuComponents?.length > 0 && (
-                                <span>Components: <strong>{line.dimensions.ahuComponents.join(', ')}</strong></span>
-                              )}
-                              {line.dimensions?.ahuCoils?.length > 0 && (
-                                <span>Coils: <strong>{line.dimensions.ahuCoils.join(', ')}</strong></span>
-                              )}
+                            </div>
+                          )}
+
+                          {lineAhuAssignments.isLoading && lineAhuAssignments.components.length === 0 && lineAhuAssignments.coils.length === 0 && (
+                            <div className="pt-1.5 border-t border-blue-200/70 text-[11px] text-blue-700">
+                              Loading assigned components &amp; coils...
+                            </div>
+                          )}
+
+                          {(lineAhuAssignments.components.length > 0 || lineAhuAssignments.coils.length > 0) && (
+                            <div className="pt-1.5 border-t border-blue-200/70 space-y-1.5">
+                              {[
+                                {
+                                  key: 'components',
+                                  title: 'Components',
+                                  items: lineAhuAssignments.components,
+                                  expanded: Boolean(line.ahuComponentsExpanded),
+                                  flagName: 'ahuComponentsExpanded',
+                                },
+                                {
+                                  key: 'coils',
+                                  title: 'Coils',
+                                  items: lineAhuAssignments.coils,
+                                  expanded: Boolean(line.ahuCoilsExpanded),
+                                  flagName: 'ahuCoilsExpanded',
+                                },
+                              ]
+                                .filter((sec) => sec.items.length > 0)
+                                .map((sec) => (
+                                  <div key={sec.key} className="rounded-md border border-blue-200/80 bg-white/80 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      aria-expanded={sec.expanded}
+                                      onClick={() => handleToggleLineFlag(idx, sec.flagName)}
+                                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-blue-50/60 transition-colors cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {sec.expanded ? (
+                                          <ChevronUp size={13} className="text-blue-700 shrink-0" />
+                                        ) : (
+                                          <ChevronDown size={13} className="text-blue-700 shrink-0" />
+                                        )}
+                                        <span className="text-[11px] font-semibold text-slate-800 shrink-0">
+                                          {`${sec.title} (${sec.items.length})`}
+                                        </span>
+                                        {!sec.expanded && (
+                                          <span className="text-[11px] text-slate-600 truncate">
+                                            — {sec.items.map((it) => it.name).join(', ')}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] font-medium text-blue-700 shrink-0">
+                                        {sec.expanded ? 'Hide' : 'Details'}
+                                      </span>
+                                    </button>
+
+                                    {sec.expanded && (
+                                      <div className="px-2.5 pb-2.5 pt-1.5 border-t border-blue-100 space-y-2 bg-white">
+                                        {sec.items.map((entry) => (
+                                          <div
+                                            key={entry.key}
+                                            className="p-2 rounded border border-slate-200/90 bg-slate-50/70 space-y-1"
+                                          >
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="text-[11px] font-semibold text-slate-900">
+                                                {entry.name}
+                                              </span>
+                                              {entry.code && (
+                                                <span className="text-[10px] font-mono text-slate-500">
+                                                  {entry.code}
+                                                </span>
+                                              )}
+                                            </div>
+                                            {entry.details.length > 0 ? (
+                                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[11px]">
+                                                {entry.details.map((d) => (
+                                                  <div key={d.label}>
+                                                    <span className="text-slate-500 block text-[10px]">{d.label}</span>
+                                                    <strong className="text-slate-900 font-semibold break-words">
+                                                      {d.value}
+                                                    </strong>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            ) : (
+                                              <div className="text-[10px] text-slate-500 italic">
+                                                No basic details configured.
+                                              </div>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
                             </div>
                           )}
                         </div>

@@ -56,6 +56,9 @@ import {
   ArrowRightLeft,
   Activity,
   IndianRupee,
+  Wind,
+  Sliders,
+  Filter,
   Award,
 } from 'lucide-react';
 import { CERTIFICATE_TYPES, CERTIFICATE_TYPE_BY_SLUG } from '../constants/certificateTypes';
@@ -169,8 +172,11 @@ const MainLayout = () => {
   // Auto-expand parent group on route change
   useEffect(() => {
     const path = location.pathname;
-    const itemMasterPaths = ['/uoms', '/items', '/filters', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master', '/ahus', '/ahu-components'];
+    const itemMasterPaths = ['/uoms', '/items', '/filters', '/item-groups', '/item-categories', '/specifications', '/filter-grades', '/face-velocity-master', '/face-velocities', '/flange-designs', '/drawing-master'];
     const isItemMasterChild = itemMasterPaths.some((p) => path.startsWith(p));
+
+    const ahuMasterPaths = ['/ahus', '/ahu-components'];
+    const isAhuMasterChild = ahuMasterPaths.some((p) => path.startsWith(p));
 
     const partyMasterPaths = ['/clients', '/parties', '/terms'];
     const isPartyMasterChild = partyMasterPaths.some((p) => path.startsWith(p));
@@ -196,6 +202,10 @@ const MainLayout = () => {
     if (isItemMasterChild) {
       updates['master-module'] = true;
       updates['item-master'] = true;
+    }
+    if (isAhuMasterChild) {
+      updates['master-module'] = true;
+      updates['ahu-master'] = true;
     }
     if (isPartyMasterChild) {
       updates['master-module'] = true;
@@ -359,12 +369,12 @@ const MainLayout = () => {
       '/quality-inspections': [{ label: 'Purchase & Procurement' }, { label: 'Quality Inspections (QA)' }],
       '/admin/approvals': [{ label: 'Administration' }, { label: 'Master Approvals' }],
       '/raw-material-price-approvals': [{ label: 'Administration' }, { label: 'Raw Material Price Approvals' }],
-      '/ahus': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Catalog' }],
-      '/ahu-components': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Components' }],
+      '/ahus': [{ label: 'Master' }, { label: 'AHU Master' }],
+      '/ahu-components': [{ label: 'Master' }, { label: 'AHU Master' }, { label: 'AHU Components' }],
       '/filters': [{ label: 'Master' }, { label: 'Item Master' }, { label: 'Filter Master' }],
     };
     if (path.startsWith('/ahus/')) {
-      return [{ label: 'Master' }, { label: 'Item Master' }, { label: 'AHU Details' }];
+      return [{ label: 'Master' }, { label: 'AHU Master' }, { label: 'AHU Details' }];
     }
     if (path.startsWith('/certificates')) {
       const slug = path.replace('/certificates/', '').split('/')[0];
@@ -458,6 +468,18 @@ const MainLayout = () => {
                 { label: 'Units of Measure', path: '/uoms', icon: Layers, permission: 'UOM_VIEW' },
               ],
             },
+            {
+              id: 'ahu-master',
+              label: 'AHU Master',
+              path: '/ahus',
+              icon: Wind,
+              permission: 'AHU_VIEW',
+              isGroup: true,
+              children: [
+                { label: 'AHU Components', path: '/ahu-components', icon: Sliders, permission: ['AHU_COMPONENT_VIEW', 'AHU_VIEW'] },
+              ],
+            },
+            { label: 'Filter Master', path: '/filters', icon: Filter, permission: 'ITEM_VIEW' },
             { label: 'Party Master', path: '/clients', icon: Users, permission: ['PARTY_VIEW', 'CLIENT_VIEW'] },
             { label: 'Terms Master', path: '/terms', icon: FileText, permission: ['TERM_VIEW', 'TERMS_VIEW', 'QUOTATION_VIEW'] },
           ],
@@ -559,8 +581,14 @@ const filterMenuItem = (navItem) => {
     const visibleChildren = navItem.children
       .map((child) => filterMenuItem(child))
       .filter(Boolean);
-    if (visibleChildren.length === 0) return null;
-    return { ...navItem, children: visibleChildren };
+    const hasOwnPermission = !navItem.permission || (Array.isArray(navItem.permission) ? navItem.permission.some((p) => hasPermission(p)) : hasPermission(navItem.permission));
+    const canViewOwnPath = Boolean(navItem.path) && hasOwnPermission;
+    if (visibleChildren.length === 0 && !canViewOwnPath) return null;
+    return {
+      ...navItem,
+      path: canViewOwnPath ? navItem.path : undefined,
+      children: visibleChildren,
+    };
   }
   if (navItem.adminOnly && !isAdmin) {
     return null;
@@ -574,7 +602,9 @@ const filterMenuItem = (navItem) => {
 // Helper to determine if a menu item or any of its nested children are active
 const isItemActive = (navItem) => {
   if (navItem.isGroup) {
-    return navItem.children?.some((child) => isItemActive(child));
+    const childActive = navItem.children?.some((child) => isItemActive(child));
+    const ownActive = navItem.path ? location.pathname.startsWith(navItem.path) : false;
+    return Boolean(ownActive || childActive);
   }
   if (navItem.path === '/clients') {
     return location.pathname.startsWith('/clients') || location.pathname.startsWith('/parties');
@@ -727,34 +757,72 @@ return (
                         {item.children.map((child) => {
                           if (child.isGroup) {
                             const isSubExpanded = !!expandedGroups[child.id];
-                            const isSubActive = isItemActive(child);
+                            const isSubChildActive = child.children?.some((subChild) => isItemActive(subChild));
+                            const isSubOwnActive = child.path ? location.pathname.startsWith(child.path) : false;
+                            const isSubActive = isSubOwnActive || isSubChildActive;
                             const SubGroupIcon = child.icon;
 
                             return (
                               <div key={child.id} className="space-y-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleGroup(child.id)}
-                                  title={child.label}
-                                  className={`
-                                      w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] font-medium
-                                      transition-all duration-200 group cursor-pointer overflow-hidden
-                                      ${isSubActive ? 'text-blue-400 font-semibold bg-slate-800/80 shadow-xs' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'}
-                                    `}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <SubGroupIcon size={14} className={`shrink-0 transition-colors ${isSubActive ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
-                                    <span className="truncate">{child.label}</span>
-                                  </div>
-                                  <div
+                                {child.path ? (
+                                  <NavLink
+                                    to={child.path}
+                                    title={child.label}
+                                    onClick={(e) => {
+                                      if (location.pathname === child.path) {
+                                        e.preventDefault();
+                                        toggleGroup(child.id);
+                                      } else {
+                                        dispatch(setNavGroups({ [child.id]: true }));
+                                        handleNavLinkClick();
+                                      }
+                                    }}
                                     className={`
-                                        transition-transform duration-[180ms] ease-out motion-reduce:transition-none shrink-0
-                                        ${isSubExpanded ? 'rotate-180 text-blue-400' : 'text-slate-500'}
+                                        w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] font-medium
+                                        transition-all duration-200 group cursor-pointer overflow-hidden
+                                        ${isSubOwnActive
+                                        ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                                        : (isSubActive ? 'text-blue-400 font-semibold bg-slate-800/80 shadow-xs' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white')}
                                       `}
                                   >
-                                    <ChevronDown size={13} />
-                                  </div>
-                                </button>
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <SubGroupIcon size={14} className={`shrink-0 transition-colors ${isSubOwnActive ? 'text-white' : (isSubActive ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200')}`} />
+                                      <span className="truncate">{child.label}</span>
+                                    </div>
+                                    <div
+                                      className={`
+                                          transition-transform duration-[180ms] ease-out motion-reduce:transition-none shrink-0
+                                          ${isSubExpanded ? (isSubOwnActive ? 'rotate-180 text-white' : 'rotate-180 text-blue-400') : (isSubOwnActive ? 'text-white/80' : 'text-slate-500')}
+                                        `}
+                                    >
+                                      <ChevronDown size={13} />
+                                    </div>
+                                  </NavLink>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleGroup(child.id)}
+                                    title={child.label}
+                                    className={`
+                                        w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] font-medium
+                                        transition-all duration-200 group cursor-pointer overflow-hidden
+                                        ${isSubActive ? 'text-blue-400 font-semibold bg-slate-800/80 shadow-xs' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'}
+                                      `}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <SubGroupIcon size={14} className={`shrink-0 transition-colors ${isSubActive ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'}`} />
+                                      <span className="truncate">{child.label}</span>
+                                    </div>
+                                    <div
+                                      className={`
+                                          transition-transform duration-[180ms] ease-out motion-reduce:transition-none shrink-0
+                                          ${isSubExpanded ? 'rotate-180 text-blue-400' : 'text-slate-500'}
+                                        `}
+                                    >
+                                      <ChevronDown size={13} />
+                                    </div>
+                                  </button>
+                                )}
 
                                 {/* Nested Submenu */}
                                 <div
