@@ -244,6 +244,7 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
         if (id === "../../../components/ui/Modal") return modalMock;
         if (id === "../../../components/ui/Button") return buttonMock;
         if (id === "../../../components/ui/Alert") return () => null;
+        if (id === "./AhuComponentSection") return () => null;
         if (id === "./AhuCoilSection") return () => null;
         if (id === "lucide-react") return iconStub;
         throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
@@ -285,6 +286,7 @@ describe("Items Catalog All Product Types Reflection - Frontend", () => {
           AsyncSelect: (p) => hooks.React.createElement("div", { "data-async": p.name, onSelectMock: p.onChange }),
         };
       }
+      if (id === "./components/AhuComponentSection") return () => null;
       if (id === "./components/AhuCoilSection") return () => null;
       if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "./ahuConstants") return ahuConstants;

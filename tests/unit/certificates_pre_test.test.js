@@ -125,11 +125,11 @@ const iconStub = new Proxy({}, {
 });
 
 describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () => {
-  test("1. Navigation registry defines Certificates parent tab with 7 sub-tabs (only Pre-Test active) & RBAC gating in MainLayout", async () => {
-    assert.equal(certificateTypes.CERTIFICATE_TYPES.length, 7);
+  test("1. Navigation registry defines Certificates parent tab sub-tabs & RBAC gating in MainLayout", async () => {
+    assert.equal(certificateTypes.CERTIFICATE_TYPES.length, 6);
     assert.deepEqual(
       certificateTypes.CERTIFICATE_TYPES.filter((t) => t.isImplemented).map((t) => t.code),
-      ["PRE_TEST", "PAO_LEAK_TEST"]
+      ["PRE_TEST", "PAO_LEAK_TEST", "COIL_TEST_CERTIFICATE"]
     );
 
     const hooks = createHooks();
@@ -203,15 +203,26 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     assert.match(grantedText, /Pre-Test Certificate/);
     assert.match(grantedText, /AHU Leakage Test Certificate/);
     assert.match(grantedText, /PAO Leak Test/);
-    assert.match(grantedText, /Water Coil Test Certificate/);
-    assert.match(grantedText, /Steam Coil Test Certificate/);
+    assert.match(grantedText, /Coil Test Certificate/);
+    assert.doesNotMatch(grantedText, /Water Coil Test Certificate/);
+    assert.doesNotMatch(grantedText, /Steam Coil Test Certificate/);
+    assert.doesNotMatch(grantedText, /Certificate Inspections/);
+
+    allowedPerms = ["QC_CERTIFICATE_VIEW"];
+    hooks.reset();
+    const qcGrantedTree = MainLayout({});
+    const qcAside = collectNodes(qcGrantedTree, (n) => n.type === "aside")[0];
+    assert.match(textContent(qcAside), /Quality Control/);
+    assert.match(textContent(qcAside), /Certificate Inspections/);
   });
 
-  test("2. PreTestCertificateList & PreTestCertificateModal enforce read-only auto MMYY/000001 serial, auto-populate specs, preserve entries on error & submit", async () => {
+  test("2. PreTestCertificateList & PreTestCertificateModal enforce Certificate Team Spec->SendToQC->Generate split & locked serial", async () => {
     const hooks = createHooks();
     const { React } = hooks;
-    let submittedPayload = null;
-    let shouldFailFirstSubmit = true;
+    let sendToQcPayload = null;
+    let generatedPayload = null;
+    let shouldFailFirstSend = true;
+    let mockPrefillWorkflow = null;
 
     const listMod = await compileJsxModule("src/pages/certificates/PreTestCertificateList.jsx", (id) => {
       if (id === "react") return { ...React, default: React };
@@ -238,8 +249,30 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
                   uomCode: "Nos",
                   isSerialized: false,
                   isEligible: true,
+                  canPrepareSpec: true,
+                  canGenerate: false,
+                  certificateStatus: "NOT_GENERATED",
+                  serialPreviewFormat: "1226/XXXXXX",
+                  serialStatuses: [],
+                  activeCertificates: [],
+                },
+                {
+                  workOrderId: "wo1",
+                  workOrderItemId: "woi1b",
+                  workOrderNo: "WO-000102",
+                  customerName: "Apex Cleanrooms Pvt Ltd",
+                  poNumber: "PO-APX-902",
+                  itemName: "HEPA-H14-610X610",
+                  partCode: "NFB-0002",
+                  size: "610 × 610 × 300 mm",
+                  quantity: 1,
+                  uomCode: "Nos",
+                  isSerialized: false,
+                  isEligible: true,
+                  canPrepareSpec: false,
                   canGenerate: true,
                   certificateStatus: "NOT_GENERATED",
+                  inspectionWorkflow: { status: "READY_FOR_CERTIFICATE", overallQcResult: "PASSED", requestNumber: "QC-PT-000001" },
                   serialPreviewFormat: "1226/XXXXXX",
                   serialStatuses: [],
                   activeCertificates: [],
@@ -295,7 +328,9 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     assert.match(listTxt, /WO-000101/);
     assert.match(listTxt, /SUPER-H13-610X610X300/);
     assert.match(listTxt, /Auto\s*\(\s*1226\/XXXXXX\s*\)/);
-    assert.match(listTxt, /Not Generated/);
+    assert.match(listTxt, /Spec Not Started/);
+    assert.match(listTxt, /Prepare Spec \/ Send to QC/);
+    assert.match(listTxt, /Generate Certificate/);
     assert.match(listTxt, /Not Applicable/);
 
     // PreTestCertificateModal verification
@@ -304,6 +339,8 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     const modalMod = await compileJsxModule("src/pages/certificates/PreTestCertificateModal.jsx", (id) => {
       if (id === "react") return { ...MReact, default: MReact };
       if (id === "lucide-react") return iconStub;
+      if (id.includes("AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id.includes("StatusBadge")) return ({ label, status }) => MReact.createElement("span", {}, label || status);
       if (id.includes("certificateTypes")) return certificateTypes;
       if (id.includes("certificatesApi")) {
         return {
@@ -341,19 +378,39 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
                 serialPreviewFormat: "1226/XXXXXX",
                 missingCriticalFields: [],
                 missingSpecFields: [],
+                inspectionRequest: mockPrefillWorkflow,
+                coilWorkflow: mockPrefillWorkflow,
               },
             },
             isLoading: false,
             error: null,
+            refetch: () => {},
           }),
+          useSaveCoilInspectionDraftMutation: () => [
+            (payload) => ({
+              unwrap: async () => {
+                if (shouldFailFirstSend) {
+                  shouldFailFirstSend = false;
+                  throw { data: { message: "Temporary network issue" } };
+                }
+                return { inspectionRequest: { _id: "req-pt-1", status: "DRAFT" }, message: "Draft saved" };
+              },
+            }),
+            { isLoading: false },
+          ],
+          useSendCoilInspectionToQcMutation: () => [
+            (payload) => ({
+              unwrap: async () => {
+                sendToQcPayload = payload;
+                return { inspectionRequest: { _id: "req-pt-1", status: "PENDING_QC" }, message: "Sent to QC" };
+              },
+            }),
+            { isLoading: false },
+          ],
           useGenerateCertificateMutation: () => [
             (payload) => ({
               unwrap: async () => {
-                if (shouldFailFirstSubmit) {
-                  shouldFailFirstSubmit = false;
-                  throw { data: { message: "Temporary network issue" } };
-                }
-                submittedPayload = payload;
+                generatedPayload = payload;
                 return { certificate: { _id: "cert1", serialNumber: "1226/000001", certificateNumber: "CERT-PT-000001" } };
               },
             }),
@@ -394,7 +451,10 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     assert.match(modalTxt, /610 × 610 × 300 mm/);
     assert.match(modalTxt, /Sub Micronic Fiber Glass/);
     assert.match(modalTxt, /Filter Master Reference/);
-    assert.match(modalTxt, /Filter Cleaning \(Auto-Fetched\)/);
+    assert.match(modalTxt, /Measured Test Results/);
+    assert.match(modalTxt, /Entered by QC/);
+    // Certificate Team cannot enter QC measurements (no editable Init ΔP input in spec mode)
+    assert.equal(collectNodes(modalTree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("Init ΔP")).length, 0);
 
     // Serial Number input is strictly read-only/disabled and displays auto-generated format
     const serialInput = collectNodes(modalTree, (n) => n.type === "input" && n.props?.["aria-label"] === "Certificate Serial Number")[0];
@@ -403,39 +463,46 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     assert.equal(serialInput.props.disabled, true);
     assert.match(serialInput.props.value, /1226\/XXXXXX/);
 
-    // Reference Init ΔP (25 mm WC) MUST NOT be pre-filled into measured input
-    const inputs = collectNodes(modalTree, (n) => n.type === "input");
-    const initPdInput = inputs.find((n) => String(n.props?.placeholder || "").includes("Init ΔP"));
-    assert.equal(initPdInput.props.value, "");
-
-    const fillByPlaceholder = (ph, val) => {
-      const el = collectNodes(modalTree, (n) => n.type === "input").find((n) => String(n.props?.placeholder || "").includes(ph));
-      assert.ok(el, `Missing input with placeholder ${ph}`);
-      el.props.onChange({ target: { value: val } });
-    };
-    fillByPlaceholder("Init ΔP", "24 mm WC");
-    fillByPlaceholder("Final ΔP", "68 mm WC");
-    fillByPlaceholder("measured temp", "28 °C");
-    fillByPlaceholder("max operating temp", "120 °C");
-
-    // 1st submit fails cleanly -> form error shown & entered measurements MUST be preserved
-    modalTree = renderModal();
-    await collectNodes(modalTree, (n) => n.type === "form")[0].props.onSubmit({ preventDefault: () => {} });
+    // 1st Send to QC fails cleanly -> error shown & entered testedDate preserved
+    const sendBtn1 = collectNodes(modalTree, (n) => n.type === "button" && textContent(n).includes("Send to QC"))[0];
+    await sendBtn1.props.onClick();
     modalTree = renderModal();
     assert.match(textContent(modalTree), /Temporary network issue/);
-    assert.equal(
-      collectNodes(modalTree, (n) => n.type === "input").find((n) => String(n.props?.placeholder || "").includes("Init ΔP")).props.value,
-      "24 mm WC"
-    );
 
-    // Retry submit succeeds cleanly without sending any manual serialNumber override
-    await collectNodes(modalTree, (n) => n.type === "form")[0].props.onSubmit({ preventDefault: () => {} });
-    assert.ok(submittedPayload);
-    assert.equal(submittedPayload.certificateType, "PRE_TEST");
-    assert.equal(submittedPayload.serialNumber, undefined);
-    assert.equal(submittedPayload.testResults.initialPressureDrop, "24 mm WC");
-    assert.equal(submittedPayload.testResults.filterCleaning, "Non-Cleanable");
-    assert.equal(submittedPayload.testResults.testedAsPer, "EN 1822");
+    // Retry Send to QC succeeds with PRE_TEST workflow
+    const sendBtn2 = collectNodes(modalTree, (n) => n.type === "button" && textContent(n).includes("Send to QC"))[0];
+    await sendBtn2.props.onClick();
+    assert.ok(sendToQcPayload);
+    assert.equal(sendToQcPayload.requestId, "req-pt-1");
+
+    // Stage 3: Ready for Certificate after QC PASS renders read-only QC measurements & allows Generate Certificate
+    mockPrefillWorkflow = {
+      _id: "req-pt-1",
+      requestNumber: "QC-PT-000001",
+      status: "READY_FOR_CERTIFICATE",
+      specificationSnapshot: { testedDate: "2026-12-22" },
+      qcResults: {
+        initialPressureDrop: "24 mm WC",
+        finalPressureDrop: "68 mm WC",
+        operatingTemperature: "30 °C",
+        maximumOperatingTemperature: "120 °C",
+        preTestResult: "OK",
+        overallQcResult: "PASSED",
+        comments: "Tested OK at 1800 CFM",
+      },
+    };
+    renderModal();
+    const reviewTree = renderModal();
+    const reviewTxt = textContent(reviewTree);
+    assert.match(reviewTxt, /24 mm WC/);
+    assert.match(reviewTxt, /Tested OK at 1800 CFM/);
+    const genBtn = collectNodes(reviewTree, (n) => n.type === "button" && textContent(n).includes("Generate Certificate"))[0];
+    assert.ok(genBtn);
+    await genBtn.props.onClick();
+    assert.ok(generatedPayload);
+    assert.equal(generatedPayload.certificateType, "PRE_TEST");
+    assert.equal(generatedPayload.coilInspectionRequestId, "req-pt-1");
+    assert.equal(generatedPayload.testResults, undefined);
   });
 
   test("3. WorkOrderDetailModal integrates Test Certificates Overview showing generated MMYY/000001 serial numbers", async () => {
@@ -636,5 +703,138 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
     hooks.reset();
     PreTestCertificateList({});
     assert.equal(seenParams[seenParams.length - 1].search, "SUPER");
+  });
+
+  test("5. Phase 1 perf optimizations: AbortSignal forwarding, cancelled error suppression, prefill cache tags, and DataTable fetching UI", async () => {
+    // A. axiosBaseQuery forwards signal and maps AbortError/CanceledError cleanly
+    let capturedConfig = null;
+    const baseQueryMod = await compileJsxModule("src/services/baseQuery.js", (id) => {
+      if (id === "./api" || id.endsWith("/api")) {
+        return {
+          __esModule: true,
+          default: async (cfg) => {
+            capturedConfig = cfg;
+            const err = new Error("canceled");
+            err.name = "CanceledError";
+            err.code = "ERR_CANCELED";
+            throw err;
+          },
+        };
+      }
+      return {};
+    });
+
+    const controller = new AbortController();
+    const bq = baseQueryMod.axiosBaseQuery({ baseUrl: "" });
+    const cancelledResult = await bq({ url: "/certificates/eligible-items", params: { page: 1 } }, { signal: controller.signal });
+    assert.equal(capturedConfig.signal, controller.signal);
+    assert.equal(cancelledResult.error?.status, "CANCELED");
+    assert.equal(cancelledResult.error?.isCancelled, true);
+    assert.equal(cancelledResult.error?.message, "");
+
+    // B. certificatesApi getCertificatePrefill providesTags & QC/cert mutations invalidate WO_PREFILL_<woId>
+    let apiEndpoints = null;
+    await compileJsxModule("src/features/certificates/certificatesApi.js", (id) => {
+      if (id.includes("apiSlice")) {
+        return {
+          apiSlice: {
+            injectEndpoints: ({ endpoints }) => {
+              apiEndpoints = endpoints({
+                query: (cfg) => cfg,
+                mutation: (cfg) => cfg,
+              });
+              return {};
+            },
+          },
+        };
+      }
+      return {};
+    });
+
+    const prefillTags = apiEndpoints.getCertificatePrefill.providesTags(null, null, {
+      workOrderId: "wo55",
+      workOrderItemId: "item7",
+      certificateType: "COIL_TEST_CERTIFICATE",
+      ahuCoilAssignmentId: "assign9",
+    });
+    assert.ok(prefillTags.some((t) => t.type === "Certificates" && t.id === "PREFILL_wo55_item7_COIL_TEST_CERTIFICATE_assign9"));
+    assert.ok(prefillTags.some((t) => t.type === "Certificates" && t.id === "WO_PREFILL_wo55"));
+
+    for (const mutName of ["startCoilQcInspection", "submitCoilQcInspection", "returnCoilQcInspection"]) {
+      const tags = apiEndpoints[mutName].invalidatesTags(
+        { inspectionRequest: { _id: "req1", workOrder: "wo55" } },
+        null,
+        { requestId: "req1" }
+      );
+      assert.ok(tags.some((t) => t.type === "Certificates" && t.id === "WO_PREFILL_wo55"), `${mutName} must invalidate WO_PREFILL_wo55`);
+      assert.ok(tags.some((t) => t.type === "Certificates" && t.id === "WO_wo55"), `${mutName} must invalidate WO_wo55`);
+      assert.ok(!tags.some((t) => t.type === "WorkOrders" && t.id === "LIST"), `${mutName} must avoid blanket WorkOrders LIST invalidation`);
+    }
+
+    const genTags = apiEndpoints.generateCertificate.invalidatesTags(
+      { certificate: { _id: "cert1", workOrder: "wo55" } },
+      null,
+      { workOrderId: "wo55" }
+    );
+    assert.ok(genTags.some((t) => t.type === "Certificates" && t.id === "WO_PREFILL_wo55"));
+
+    // C. DataTable keeps rows visible during fetching={true} and PreTestCertificateList suppresses cancelled errors
+    const { React } = createHooks();
+    const dtMod = await compileJsxModule("src/components/ui/DataTable.jsx", (id) => {
+      if (id === "react") return { ...React, default: React };
+      if (id === "lucide-react") return iconStub;
+      if (id.includes("EmptyState")) return () => null;
+      if (id.includes("Alert")) return ({ message }) => React.createElement("div", {}, message);
+      if (id.includes("Button")) return ({ children, ...p }) => React.createElement("button", p, children);
+      return () => null;
+    });
+
+    const dtTree = dtMod.default({
+      columns: [{ key: "workOrderNo", header: "Work Order" }],
+      data: [{ _id: "1", workOrderNo: "WO-000099" }],
+      loading: false,
+      fetching: true,
+      error: "",
+    });
+    const dtText = textContent(dtTree);
+    assert.match(dtText, /Updating records\.\.\./);
+    assert.match(dtText, /WO-000099/);
+
+    const listHooks = createHooks();
+    const listMod2 = await compileJsxModule("src/pages/certificates/PreTestCertificateList.jsx", (id) => {
+      if (id === "react") return { ...listHooks.React, default: listHooks.React };
+      if (id === "lucide-react") return iconStub;
+      if (id === "react-router-dom") return { Link: ({ children, to }) => listHooks.React.createElement("a", { href: to }, children) };
+      if (id.includes("AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id.includes("certificateTypes")) return certificateTypes;
+      if (id.includes("certificateService")) return { downloadCertificatePdf: async () => {} };
+      if (id.includes("certificatesApi")) {
+        return {
+          useGetEligibleCertificateItemsQuery: () => ({
+            data: { items: [{ workOrderId: "wo1", workOrderItemId: "i1", workOrderNo: "WO-1", customerName: "Acme", itemName: "Filter", quantity: 1, certificateStatus: "NOT_GENERATED" }], total: 1, totalPages: 1, summary: {} },
+            isLoading: false,
+            isFetching: true,
+            error: { status: "CANCELED", isCancelled: true, message: "" },
+            refetch: () => {},
+          }),
+        };
+      }
+      if (id.includes("DataTable")) return ({ error, loading, fetching, data }) => listHooks.React.createElement("div", { "data-err": error, "data-fetching": String(fetching), "data-rows": String(data.length) }, `err=${error || "none"} fetching=${fetching}`);
+      if (id.includes("StatusBadge")) return () => null;
+      if (id.includes("Button")) return ({ children, ...p }) => listHooks.React.createElement("button", p, children);
+      if (id.includes("FormField")) {
+        return {
+          Input: (p) => listHooks.React.createElement("input", p),
+          Select: ({ children, ...p }) => listHooks.React.createElement("select", p, children),
+        };
+      }
+      if (id.includes("PreTestCertificateModal")) return () => null;
+      if (id.includes("CertificateDetailModal")) return () => null;
+      return ({ children }) => listHooks.React.createElement("div", {}, children);
+    });
+    const listTree2 = listMod2.default({});
+    const listText2 = textContent(listTree2);
+    assert.match(listText2, /err=none/);
+    assert.match(listText2, /fetching=true/);
   });
 });

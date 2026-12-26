@@ -287,3 +287,235 @@ export function buildCoilTechnicalPayload(values = {}) {
   }
   return payload;
 }
+
+// --- AHU Component Technical Helpers (Shared between Draft Step-2 Create, Edit Modal, and Detail View) ---
+
+function parseComponentOptionalNumber(raw, label, { max = Infinity } = {}) {
+  const trimmed = String(raw ?? '').trim();
+  if (trimmed === '') return { value: null };
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || Number.isNaN(num)) {
+    return { error: `${label} must be a valid number.` };
+  }
+  if (num < 0) {
+    return { error: `${label} cannot be negative.` };
+  }
+  if (num > max) {
+    return { error: `${label} cannot exceed ${max}.` };
+  }
+  return { value: num };
+}
+
+export function formatFilterCatalogOption(item) {
+  if (!item || typeof item !== 'object') {
+    return { value: '', label: '', secondaryLabel: '', rawItem: null };
+  }
+  const gradeName = item.filterGrade?.filterGrade || '';
+  const standard = item.filterGrade?.eurovent || item.filterGrade?.iso || '';
+  const dims =
+    item.outerLength && item.outerWidth && item.outerDepth
+      ? `${item.outerLength}×${item.outerWidth}×${item.outerDepth}`
+      : '';
+  const metaParts = [
+    item.resolvedFilterCategoryLabel || FILTER_STAGE_LABELS[item.filterCategory] || '',
+    gradeName ? `Grade: ${gradeName}${standard ? ` (${standard})` : ''}` : '',
+    item.filterType || item.constructionType || '',
+    item.moc || '',
+    dims ? `${dims} mm` : '',
+    item.cfm ? `${item.cfm} CFM` : '',
+  ].filter(Boolean);
+
+  return {
+    value: String(item._id || ''),
+    label: item.itemCode ? `${item.itemCode} — ${item.itemName}` : item.itemName || '',
+    secondaryLabel: metaParts.join(' • '),
+    rawItem: item,
+  };
+}
+
+export function buildInitialComponentTechnicalState(componentCode, existingDetail = null) {
+  const detailKind = getDetailKindForComponentCode(componentCode);
+  const det = existingDetail && typeof existingDetail === 'object' ? existingDetail : {};
+
+  if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
+    return {
+      make: det.make || '',
+      model: det.model || '',
+      staticPressure: det.staticPressure !== null && det.staticPressure !== undefined ? String(det.staticPressure) : '',
+      efficiency: det.efficiency !== null && det.efficiency !== undefined ? String(det.efficiency) : '',
+      capacity: det.capacity !== null && det.capacity !== undefined ? String(det.capacity) : '',
+    };
+  }
+  if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
+    return {
+      make: det.make || '',
+      type: det.type || '',
+      ratedOutput: det.ratedOutput !== null && det.ratedOutput !== undefined ? String(det.ratedOutput) : '',
+      rpm: det.rpm !== null && det.rpm !== undefined ? String(det.rpm) : '',
+      supplySize: det.supplySize || '',
+    };
+  }
+  if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
+    return {
+      type: det.type || '',
+      make: det.make || '',
+      size: det.size || '',
+      moc: det.moc || '',
+      rating: det.rating !== null && det.rating !== undefined ? String(det.rating) : '',
+    };
+  }
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    const catItem = det.catalogItem && typeof det.catalogItem === 'object' ? det.catalogItem : null;
+    const catId = catItem?._id ? String(catItem._id) : String(det.catalogItem || '');
+    if (catItem) {
+      const formatted = formatFilterCatalogOption({
+        ...catItem,
+        resolvedFilterCategoryLabel: FILTER_STAGE_LABELS[det.filterCategory] || '',
+      });
+      return {
+        catalogItem: catId,
+        filterLabel: formatted.label,
+        filterSecondaryLabel: formatted.secondaryLabel,
+        catalogItemDoc: catItem,
+      };
+    }
+    return {
+      catalogItem: catId,
+      filterLabel: det.filterLabel || '',
+      filterSecondaryLabel: det.filterSecondaryLabel || '',
+      catalogItemDoc: det.catalogItemDoc || null,
+    };
+  }
+  return {};
+}
+
+export function hasComponentTechnicalInput(componentCode, values = {}) {
+  const detailKind = getDetailKindForComponentCode(componentCode);
+  if (!detailKind || !values || typeof values !== 'object') return false;
+
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    return Boolean(String(values.catalogItem || '').trim());
+  }
+
+  const keysByKind = {
+    [AHU_DETAIL_KINDS.BLOWER]: ['make', 'model', 'staticPressure', 'efficiency', 'capacity'],
+    [AHU_DETAIL_KINDS.MOTOR]: ['make', 'type', 'ratedOutput', 'rpm', 'supplySize'],
+    [AHU_DETAIL_KINDS.ELECTRIC_HEATER]: ['type', 'make', 'size', 'moc', 'rating'],
+  };
+  return (keysByKind[detailKind] || []).some((k) => String(values[k] ?? '').trim() !== '');
+}
+
+export function validateAndBuildComponentTechnicalPayload(
+  componentCode,
+  values = {},
+  { componentName = 'Component', existingCatalogId = '' } = {}
+) {
+  const detailKind = getDetailKindForComponentCode(componentCode);
+  if (!detailKind) return { payload: {} };
+
+  if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
+    const make = String(values.make || '').trim();
+    const model = String(values.model || '').trim();
+    if (!make) return { error: `${componentName}: Make is required.` };
+    if (!model) return { error: `${componentName}: Model is required.` };
+
+    const sp = parseComponentOptionalNumber(values.staticPressure, `${componentName} Static Pressure`);
+    if (sp.error) return { error: sp.error };
+    const eff = parseComponentOptionalNumber(values.efficiency, `${componentName} Efficiency`, { max: 100 });
+    if (eff.error) return { error: eff.error };
+    const cap = parseComponentOptionalNumber(values.capacity, `${componentName} Capacity`);
+    if (cap.error) return { error: cap.error };
+
+    return {
+      payload: {
+        make,
+        model,
+        staticPressure: sp.value,
+        efficiency: eff.value,
+        capacity: cap.value,
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
+    const make = String(values.make || '').trim();
+    const type = String(values.type || '').trim();
+    if (!make) return { error: `${componentName}: Make is required.` };
+    if (!type) return { error: `${componentName}: Type is required.` };
+
+    const rated = parseComponentOptionalNumber(values.ratedOutput, `${componentName} Rated Output`);
+    if (rated.error) return { error: rated.error };
+    const rpm = parseComponentOptionalNumber(values.rpm, `${componentName} RPM`);
+    if (rpm.error) return { error: rpm.error };
+
+    return {
+      payload: {
+        make,
+        type,
+        ratedOutput: rated.value,
+        rpm: rpm.value,
+        supplySize: String(values.supplySize || '').trim(),
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
+    const type = String(values.type || '').trim();
+    const make = String(values.make || '').trim();
+    if (!type) return { error: `${componentName}: Type is required.` };
+    if (!make) return { error: `${componentName}: Make is required.` };
+
+    const rating = parseComponentOptionalNumber(values.rating, `${componentName} Rating`);
+    if (rating.error) return { error: rating.error };
+
+    return {
+      payload: {
+        type,
+        make,
+        size: String(values.size || '').trim(),
+        moc: String(values.moc || '').trim(),
+        rating: rating.value,
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    const catalogItem = String(values.catalogItem || '').trim();
+    if (!catalogItem) {
+      return { error: `Please select an active ${componentName} item from the Item Catalog.` };
+    }
+    const isChangingSelection = catalogItem !== String(existingCatalogId || '');
+    if (isChangingSelection && values.catalogItemDoc) {
+      if (!isStrictFilterItemCompatible(values.catalogItemDoc, componentCode)) {
+        return { error: `Selected filter item is not strictly compatible with ${componentName}.` };
+      }
+    }
+    return { payload: { catalogItem } };
+  }
+
+  return { payload: {} };
+}
+
+export function getComponentTechnicalSummary(componentCode, detailObj = null) {
+  if (!detailObj || typeof detailObj !== 'object') return '';
+  const detailKind = getDetailKindForComponentCode(componentCode);
+  if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
+    const parts = [detailObj.make, detailObj.model].filter(Boolean);
+    return parts.length > 0 ? `Make: ${parts.join(' • ')}` : '';
+  }
+  if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
+    const parts = [detailObj.make, detailObj.type].filter(Boolean);
+    return parts.length > 0 ? `Make: ${parts.join(' • ')}` : '';
+  }
+  if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
+    const parts = [detailObj.make, detailObj.type].filter(Boolean);
+    return parts.length > 0 ? `Make: ${parts.join(' • ')}` : '';
+  }
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    const itemName = detailObj.catalogItem?.itemCode
+      ? `${detailObj.catalogItem.itemCode} — ${detailObj.catalogItem.itemName}`
+      : detailObj.catalogItem?.itemName || detailObj.filterLabel || '';
+    return itemName ? `Item: ${itemName}` : '';
+  }
+  return '';
+}

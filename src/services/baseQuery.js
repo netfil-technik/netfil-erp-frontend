@@ -7,7 +7,7 @@ import api from './api';
  */
 export const axiosBaseQuery =
   ({ baseUrl } = { baseUrl: '' }) =>
-  async ({ url, method = 'get', data, params, headers }) => {
+  async ({ url, method = 'get', data, params, headers }, { signal } = {}) => {
     try {
       const result = await api({
         url: baseUrl + url,
@@ -15,10 +15,28 @@ export const axiosBaseQuery =
         data,
         params,
         headers,
+        ...(signal ? { signal } : {}),
       });
       return { data: result.data };
     } catch (axiosError) {
       const err = axiosError;
+      const isCancelled = Boolean(
+        err?.isCancelled ||
+        err?.code === 'ERR_CANCELED' ||
+        err?.name === 'CanceledError' ||
+        err?.name === 'AbortError' ||
+        signal?.aborted
+      );
+      if (isCancelled) {
+        return {
+          error: {
+            status: 'CANCELED',
+            isCancelled: true,
+            data: null,
+            message: '',
+          },
+        };
+      }
       const status = err.response?.status;
       let message = err.response?.data?.message || err.message;
       if (status === 413) {

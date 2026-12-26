@@ -2,17 +2,31 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
+import StatusBadge from '../../components/ui/StatusBadge';
 import { FormField, Input, Select, Textarea } from '../../components/ui/FormField';
 import {
   useGetCertificatePrefillQuery,
   useGenerateCertificateMutation,
   useReissueCertificateMutation,
+  useSaveCoilInspectionDraftMutation,
+  useSendCoilInspectionToQcMutation,
 } from '../../features/certificates/certificatesApi';
 import {
   PAO_LEAK_TEST_TEMPLATE,
+  formatCertDateDisplay,
   formatCertDateInput,
+  getCoilWorkflowBadgeMeta,
 } from '../../constants/certificateTypes';
-import { Award, CheckCircle2, FileCheck2, Lock, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import {
+  Award,
+  CheckCircle2,
+  FileCheck2,
+  Lock,
+  Save,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
 
 const SourceSpecRow = ({ label, value, mono = false }) => (
   <div className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5">
@@ -37,20 +51,25 @@ const PaoLeakTestCertificateModal = ({
   reissueCertificateData = null,
   onSuccess,
 }) => {
+  const { hasPermission } = useAuth();
+  const canCreateCert = hasPermission('CERTIFICATE_CREATE');
   const isReissue = Boolean(reissueCertificateData?._id);
 
   const {
     data: prefillResponse,
     isLoading: loadingPrefill,
     error: prefillError,
+    refetch: refetchPrefill,
   } = useGetCertificatePrefillQuery(
     { workOrderId, workOrderItemId, certificateType: 'PAO_LEAK_TEST' },
     { skip: !isOpen || isReissue || !workOrderId || !workOrderItemId }
   );
 
+  const [saveDraftMutation, { isLoading: savingDraft }] = useSaveCoilInspectionDraftMutation();
+  const [sendToQcMutation, { isLoading: sendingToQc }] = useSendCoilInspectionToQcMutation();
   const [generateCertificate, { isLoading: generating }] = useGenerateCertificateMutation();
   const [reissueCertificate, { isLoading: reissuing }] = useReissueCertificateMutation();
-  const submitting = generating || reissuing;
+  const submitting = savingDraft || sendingToQc || generating || reissuing;
 
   const source = useMemo(() => {
     if (isReissue && reissueCertificateData) {
@@ -85,10 +104,30 @@ const PaoLeakTestCertificateModal = ({
         serialPreviewFormat: reissueCertificateData.serialNumber || '',
         missingCriticalFields: [],
         missingSpecFields: [],
+        inspectionRequest: null,
       };
     }
     return prefillResponse?.prefill || null;
   }, [isReissue, reissueCertificateData, prefillResponse]);
+
+  const activeRequest = source?.inspectionRequest || null;
+  const workflowStatus = activeRequest?.status || '';
+  const qcOutcome = activeRequest?.qcResults?.overallQcResult || 'PENDING';
+  const isSpecEditable =
+    !isReissue &&
+    canCreateCert &&
+    (!activeRequest || workflowStatus === 'DRAFT' || workflowStatus === 'RETURNED_FOR_CORRECTION');
+  const isReviewMode =
+    !isReissue &&
+    Boolean(activeRequest) &&
+    ['PENDING_QC', 'QC_IN_PROGRESS', 'QC_SUBMITTED', 'READY_FOR_CERTIFICATE', 'GENERATED'].includes(workflowStatus);
+  const canGenerateFinal = Boolean(
+    !isReissue &&
+      canCreateCert &&
+      activeRequest &&
+      workflowStatus === 'READY_FOR_CERTIFICATE' &&
+      qcOutcome === 'PASSED'
+  );
 
   const [testedDate, setTestedDate] = useState(formatCertDateInput());
   const [sourceUnitRef, setSourceUnitRef] = useState('');
@@ -110,11 +149,14 @@ const PaoLeakTestCertificateModal = ({
       return;
     }
 
+    const reqKey = activeRequest
+      ? `${activeRequest._id}:${activeRequest.status}:${activeRequest.updatedAt || activeRequest.specRevisionCount || 0}`
+      : 'new';
     const initKey =
       isReissue && reissueCertificateData?._id
         ? `reissue:${reissueCertificateData._id}:${reissueCertificateData.revisionNumber || 0}`
         : source
-          ? `create:${source.workOrderId}:${source.workOrderItemId}`
+          ? `create:${source.workOrderId}:${source.workOrderItemId}:${reqKey}`
           : '';
 
     if (!initKey || lastInitKeyRef.current === initKey) {
@@ -138,6 +180,19 @@ const PaoLeakTestCertificateModal = ({
       setRemark(tr.remark || '');
       setWitnessedBy(tr.witnessedBy || '');
       setComments(reissueCertificateData.comments || '');
+    } else if (activeRequest) {
+      const sp = activeRequest.specificationSnapshot || {};
+      const qc = activeRequest.qcResults || {};
+      setTestedDate(formatCertDateInput(sp.testedDate));
+      setSourceUnitRef(activeRequest.sourceUnitRef || (source?.isSerialized ? (source?.availableSourceUnits?.[0] || '') : ''));
+      setBatchNo(sp.batchNo || source?.batchNo || source?.workOrderNo || '');
+      setEquipmentCodeArea(source?.equipmentCodeArea || sp.equipmentCodeArea || '');
+      setUpstreamConcentration(qc.upstreamConcentration || '');
+      setLeakagePercentage(qc.leakagePercentage || '');
+      setPaoTestResult(qc.paoTestResult || '');
+      setRemark(qc.remark || '');
+      setWitnessedBy(qc.witnessedBy || '');
+      setComments(qc.comments || qc.qcNotes || '');
     } else if (source) {
       setTestedDate(formatCertDateInput());
       setSourceUnitRef(source.isSerialized ? (source.availableSourceUnits?.[0] || '') : '');
@@ -150,9 +205,108 @@ const PaoLeakTestCertificateModal = ({
       setWitnessedBy('');
       setComments('');
     }
-  }, [isOpen, isReissue, reissueCertificateData, source]);
+  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest]);
 
   const hasErpEquipmentArea = Boolean(source?.equipmentCodeArea && String(source.equipmentCodeArea).trim());
+
+  const handleSaveDraft = async () => {
+    if (submitting || !isSpecEditable || !source) return;
+    setFormError('');
+    if (!testedDate) {
+      setFormError('Testing Date is required.');
+      return;
+    }
+    if (source.isSerialized && !activeRequest && !sourceUnitRef) {
+      setFormError('Please select the Work Order unit reference.');
+      return;
+    }
+    try {
+      const res = await saveDraftMutation({
+        ...(activeRequest?._id ? { requestId: activeRequest._id } : {}),
+        certificateType: 'PAO_LEAK_TEST',
+        workOrderId: source.workOrderId,
+        workOrderItemId: source.workOrderItemId,
+        ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
+        testedDate,
+        batchNo: batchNo.trim(),
+        equipmentCodeArea: equipmentCodeArea.trim(),
+      }).unwrap();
+      refetchPrefill();
+      if (onSuccess) onSuccess(null, res?.message || 'PAO Leak Test request draft saved.');
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to save PAO draft.');
+    }
+  };
+
+  const handleSendToQc = async () => {
+    if (submitting || !isSpecEditable || !source) return;
+    setFormError('');
+    if (source.missingCriticalFields?.length > 0) {
+      setFormError(`Missing required ERP source data: ${source.missingCriticalFields.join(', ')}`);
+      return;
+    }
+    if (!testedDate) {
+      setFormError('Testing Date is required.');
+      return;
+    }
+    if (source.isSerialized && !activeRequest && !sourceUnitRef) {
+      setFormError('Please select the Work Order unit reference.');
+      return;
+    }
+
+    try {
+      let targetReqId = activeRequest?._id;
+      if (!targetReqId) {
+        const draftRes = await saveDraftMutation({
+          certificateType: 'PAO_LEAK_TEST',
+          workOrderId: source.workOrderId,
+          workOrderItemId: source.workOrderItemId,
+          ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
+          testedDate,
+          batchNo: batchNo.trim(),
+          equipmentCodeArea: equipmentCodeArea.trim(),
+        }).unwrap();
+        targetReqId = draftRes?.inspectionRequest?._id;
+      }
+      if (!targetReqId) {
+        setFormError('Unable to initialize PAO inspection request.');
+        return;
+      }
+      const qcRes = await sendToQcMutation({
+        requestId: targetReqId,
+        workOrderId: source.workOrderId,
+        testedDate,
+        batchNo: batchNo.trim(),
+        equipmentCodeArea: equipmentCodeArea.trim(),
+      }).unwrap();
+      if (onSuccess) {
+        onSuccess(null, qcRes?.message || 'PAO Leak Test request sent to Quality Control (PENDING_QC).');
+      }
+      onClose();
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to send PAO request to QC.');
+    }
+  };
+
+  const handleGenerateFinalCertificate = async () => {
+    if (submitting || !canGenerateFinal || !source || !activeRequest) return;
+    setFormError('');
+    try {
+      const result = await generateCertificate({
+        workOrderId: source.workOrderId,
+        workOrderItemId: source.workOrderItemId,
+        certificateType: 'PAO_LEAK_TEST',
+        coilInspectionRequestId: activeRequest._id,
+        ...(activeRequest.sourceUnitRef ? { sourceUnitRef: activeRequest.sourceUnitRef } : {}),
+      }).unwrap();
+      if (onSuccess) {
+        onSuccess(result?.certificate, `PAO Leak Test Certificate ${result?.certificate?.certificateNumber || ''} generated.`);
+      }
+      onClose();
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to generate PAO Leak Test Certificate.');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -164,26 +318,27 @@ const PaoLeakTestCertificateModal = ({
       return;
     }
 
+    if (!isReissue) {
+      if (canGenerateFinal) {
+        await handleGenerateFinalCertificate();
+      } else if (isSpecEditable) {
+        await handleSendToQc();
+      }
+      return;
+    }
+
     if (source.missingCriticalFields?.length > 0) {
       setFormError(`Missing required ERP source data: ${source.missingCriticalFields.join(', ')}`);
       return;
     }
-
     if (!testedDate) {
       setFormError('Testing Date is required.');
       return;
     }
-
-    if (source.isSerialized && !isReissue && !sourceUnitRef) {
-      setFormError('Please select the Work Order unit reference to certify.');
-      return;
-    }
-
     if (!upstreamConcentration.trim() || !leakagePercentage.trim() || !paoTestResult.trim()) {
       setFormError('Please enter measured Upstream Concentration (%), Leakage (%), and PAO Test Result.');
       return;
     }
-
     const leakNumMatch = leakagePercentage.trim().match(/^(\d+(?:\.\d+)?)\s*%?$/);
     if (!leakNumMatch) {
       setFormError('Leakage (%) must be a valid percentage value (e.g. 0.000%).');
@@ -197,14 +352,15 @@ const PaoLeakTestCertificateModal = ({
       );
       return;
     }
-
-    if (isReissue && !revisionReason.trim()) {
+    if (!revisionReason.trim()) {
       setFormError('Please provide a reason for reissuing this PAO Leak Test Certificate.');
       return;
     }
 
     try {
-      const payload = {
+      const result = await reissueCertificate({
+        certificateId: reissueCertificateData._id,
+        workOrderId: reissueCertificateData.workOrder?._id || reissueCertificateData.workOrder,
         testedDate,
         testResults: {
           upstreamConcentration: upstreamConcentration.trim(),
@@ -216,36 +372,19 @@ const PaoLeakTestCertificateModal = ({
           batchNo: batchNo.trim(),
         },
         comments: comments.trim(),
-      };
-
-      let result;
-      if (isReissue) {
-        result = await reissueCertificate({
-          certificateId: reissueCertificateData._id,
-          workOrderId: reissueCertificateData.workOrder?._id || reissueCertificateData.workOrder,
-          ...payload,
-          revisionReason: revisionReason.trim(),
-        }).unwrap();
-      } else {
-        result = await generateCertificate({
-          workOrderId: source.workOrderId,
-          workOrderItemId: source.workOrderItemId,
-          certificateType: 'PAO_LEAK_TEST',
-          ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
-          ...payload,
-        }).unwrap();
-      }
+        revisionReason: revisionReason.trim(),
+      }).unwrap();
 
       if (onSuccess) {
         onSuccess(result?.certificate);
       }
       onClose();
     } catch (err) {
-      setFormError(err?.data?.message || err?.message || 'Failed to save PAO Leak Test Certificate.');
+      setFormError(err?.data?.message || err?.message || 'Failed to reissue PAO Leak Test Certificate.');
     }
   };
 
-  const prefillErrMsg = prefillError
+  const prefillErrMsg = (prefillError && !prefillError?.isCancelled)
     ? prefillError?.data?.message || prefillError?.message || 'Failed to fetch Work Order details'
     : '';
 
@@ -257,11 +396,13 @@ const PaoLeakTestCertificateModal = ({
 
   const readOnlySerialDisplay = isReissue
     ? (reissueCertificateData?.serialNumber || '—')
-    : `Auto-generated on save (${source?.serialPreviewFormat || 'MMYY/000001'})`;
+    : `Auto-generated on final PDF (${source?.serialPreviewFormat || 'MMYY/000001'})`;
 
   const filterCodeSummary = [source?.filterGradeCode || source?.euGrade, source?.filterItemCode || source?.partCode]
     .filter(Boolean)
     .join(' | ');
+
+  const wfBadgeMeta = getCoilWorkflowBadgeMeta(workflowStatus, qcOutcome);
 
   return (
     <Modal
@@ -270,30 +411,63 @@ const PaoLeakTestCertificateModal = ({
       title={
         isReissue
           ? `Reissue PAO Leak Test Certificate: ${reissueCertificateData?.certificateNumber}`
-          : 'Generate PAO Leak Test Certificate'
+          : isReviewMode
+            ? `PAO Inspection Review${activeRequest?.requestNumber ? ` — ${activeRequest.requestNumber}` : ''}`
+            : 'PAO Leak Test — Prepare & Send to QC'
       }
       maxWidth="900px"
       footer={
-        <div className="flex items-center justify-between w-full gap-2">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2">
           <div className="text-[11px] text-slate-500">
-            ISO-14644-1 PAO Leak Test snapshots dynamic ERP data & equipment calibration on generation.
+            ISO-14644-1 PAO Leak Test • Certificate Team sets metadata; QC Team records leakage & test outcome.
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onClose} disabled={submitting}>
-              Cancel
+              Close
             </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmit}
-              disabled={submitting || loadingPrefill || !source || (source?.missingCriticalFields?.length > 0)}
-            >
-              <Award size={15} className="mr-1.5" />
-              {submitting
-                ? 'Saving...'
-                : isReissue
-                  ? 'Confirm Reissue & Save'
-                  : 'Generate PAO Certificate'}
-            </Button>
+            {isReissue && (
+              <Button
+                variant="primary"
+                onClick={handleSubmit}
+                disabled={submitting || loadingPrefill || !source}
+              >
+                <Award size={15} className="mr-1.5" />
+                {submitting ? 'Saving...' : 'Confirm Reissue & Save'}
+              </Button>
+            )}
+            {isSpecEditable && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSaveDraft}
+                  loading={savingDraft}
+                  disabled={submitting || loadingPrefill || !source}
+                >
+                  <Save size={14} className="mr-1.5" /> Save Draft
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={handleSendToQc}
+                  loading={sendingToQc}
+                  disabled={submitting || loadingPrefill || !source || (source?.missingCriticalFields?.length > 0)}
+                >
+                  <Send size={14} className="mr-1.5" /> Send to QC
+                </Button>
+              </>
+            )}
+            {canGenerateFinal && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={handleGenerateFinalCertificate}
+                loading={generating}
+                disabled={submitting || loadingPrefill || !source}
+              >
+                <Award size={15} className="mr-1.5" /> Generate PAO Certificate PDF
+              </Button>
+            )}
           </div>
         </div>
       }
@@ -311,7 +485,62 @@ const PaoLeakTestCertificateModal = ({
           {source.missingCriticalFields?.length > 0 && (
             <Alert
               type="danger"
-              message={`Cannot generate PAO Certificate. Missing required ERP source fields: ${source.missingCriticalFields.join(', ')}`}
+              message={`Cannot proceed. Missing required ERP source fields: ${source.missingCriticalFields.join(', ')}`}
+            />
+          )}
+
+          {!isReissue && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeRequest?.requestNumber && (
+                    <span className="font-mono text-xs font-bold text-slate-900">{activeRequest.requestNumber}</span>
+                  )}
+                  <StatusBadge status={wfBadgeMeta.status} label={wfBadgeMeta.label} />
+                  {qcOutcome !== 'PENDING' && (
+                    <StatusBadge
+                      status={qcOutcome === 'PASSED' ? 'active' : 'rejected'}
+                      label={`QC Result: ${qcOutcome}`}
+                    />
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isSpecEditable
+                    ? 'Step 1 (Certificate Team): Verify metadata & Send to QC.'
+                    : workflowStatus === 'READY_FOR_CERTIFICATE'
+                      ? 'QC Passed: Review leakage measurements and generate PAO Certificate PDF.'
+                      : 'Read-only status view.'}
+                </div>
+              </div>
+              {activeRequest?.specSubmittedAt && (
+                <div className="text-[11px] text-slate-600">
+                  Sent to QC by <strong>{activeRequest.specSubmittedBy?.fullName || activeRequest.specSubmittedBy?.username || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
+                  {activeRequest.qcSubmittedAt && (
+                    <> • QC Completed by <strong>{activeRequest.qcSubmittedBy?.fullName || activeRequest.qcSubmittedBy?.username || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})</>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isReissue && workflowStatus === 'RETURNED_FOR_CORRECTION' && activeRequest?.returnReason && (
+            <Alert
+              type="warning"
+              message={`Returned by QC (${activeRequest.returnedBy?.fullName || activeRequest.returnedBy?.username || 'QC'}): ${activeRequest.returnReason}. Review & Send to QC again.`}
+            />
+          )}
+
+          {!isReissue && (workflowStatus === 'PENDING_QC' || workflowStatus === 'QC_IN_PROGRESS') && (
+            <Alert
+              type="info"
+              message="PAO inspection request is currently with Quality Control. Leakage measurements and PAO Test Result must be submitted by QC before PDF generation is enabled."
+            />
+          )}
+
+          {!isReissue && qcOutcome === 'FAILED' && (
+            <Alert
+              type="danger"
+              message="QC inspection reported FAILED PAO Leak Test result. Final Certificate PDF claiming passing compliance cannot be generated."
             />
           )}
 
@@ -349,6 +578,8 @@ const PaoLeakTestCertificateModal = ({
                 type="date"
                 value={testedDate}
                 onChange={(e) => setTestedDate(e.target.value)}
+                disabled={isReviewMode}
+                readOnly={isReviewMode}
                 required
               />
             </FormField>
@@ -358,7 +589,7 @@ const PaoLeakTestCertificateModal = ({
               helper={
                 isReissue
                   ? 'Original serial number preserved across PAO revisions.'
-                  : 'Consecutive MMYY/000001 sequence assigned atomically on save.'
+                  : 'Consecutive MMYY/000001 sequence assigned atomically on final generation.'
               }
             >
               <Input
@@ -374,8 +605,8 @@ const PaoLeakTestCertificateModal = ({
               <Input
                 value={batchNo}
                 onChange={(e) => setBatchNo(e.target.value)}
-                readOnly={isReissue}
-                disabled={isReissue}
+                readOnly={isReissue || isReviewMode}
+                disabled={isReissue || isReviewMode}
                 placeholder="e.g. XC061 or WO No."
               />
             </FormField>
@@ -386,14 +617,14 @@ const PaoLeakTestCertificateModal = ({
               <Input
                 value={equipmentCodeArea}
                 onChange={(e) => setEquipmentCodeArea(e.target.value)}
-                readOnly={hasErpEquipmentArea || isReissue}
-                disabled={hasErpEquipmentArea || isReissue}
-                className={hasErpEquipmentArea || isReissue ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''}
+                readOnly={hasErpEquipmentArea || isReissue || isReviewMode}
+                disabled={hasErpEquipmentArea || isReissue || isReviewMode}
+                className={hasErpEquipmentArea || isReissue || isReviewMode ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''}
                 placeholder="e.g. AHU FILTER / Room Area (if applicable)"
               />
             </FormField>
 
-            {source.isSerialized && !isReissue && source.serialNumbers?.length > 0 && (
+            {source.isSerialized && !isReissue && !activeRequest && source.serialNumbers?.length > 0 && (
               <div className="md:col-span-2">
                 <FormField
                   label="Work Order Unit Reference"
@@ -421,7 +652,7 @@ const PaoLeakTestCertificateModal = ({
             )}
           </div>
 
-          {/* Section C: Fixed Acceptance Criteria + Verified PAO Measurements */}
+          {/* Section C: Acceptance Criteria + QC Results (Locked Read-Only on Create/Review; Editable ONLY on Reissue) */}
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
             <div className="flex items-start gap-2 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs text-slate-800">
               <ShieldCheck size={15} className="shrink-0 mt-0.5 text-slate-700" />
@@ -430,79 +661,59 @@ const PaoLeakTestCertificateModal = ({
               </div>
             </div>
 
-            <div className="text-xs font-bold text-slate-800 uppercase tracking-wide border-b border-slate-100 pb-1.5">
-              Measured PAO Leak Test Results (Tester Verification Required)
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wide border-b border-slate-100 pb-1.5 flex items-center gap-1.5">
+              {!isReissue && <Lock size={13} className="text-slate-400" />}
+              {isReissue ? 'Measured PAO Leak Test Results (Reissue Edit)' : 'Measured PAO Leak Test Results (QC Team Only — Read-Only)'}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <FormField label="Upstream Conc (%)" required>
-                <Input
-                  value={upstreamConcentration}
-                  onChange={(e) => setUpstreamConcentration(e.target.value)}
-                  placeholder="Enter measured e.g. 100%"
-                  required
-                />
-              </FormField>
-
-              <FormField label="Leakage (%)" required>
-                <Input
-                  value={leakagePercentage}
-                  onChange={(e) => setLeakagePercentage(e.target.value)}
-                  placeholder="Enter measured e.g. 0.000%"
-                  required
-                />
-              </FormField>
-
-              <FormField label="PAO Test Result" required>
-                <Select
-                  value={paoTestResult}
-                  onChange={(e) => setPaoTestResult(e.target.value)}
-                  required
-                >
-                  <option value="">-- Select Result --</option>
-                  {PAO_LEAK_TEST_TEMPLATE.resultOptions.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </Select>
-              </FormField>
-
-              <FormField label="Remark">
-                <Input
-                  value={remark}
-                  onChange={(e) => setRemark(e.target.value)}
-                  placeholder="Enter observation e.g. Passes"
-                />
-              </FormField>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Test Witnessed By (Optional)">
-                <Input
-                  value={witnessedBy}
-                  onChange={(e) => setWitnessedBy(e.target.value)}
-                  placeholder="Witness person name (optional)"
-                />
-              </FormField>
-
-              <FormField label="Additional Notes (Optional)">
-                <Input
-                  value={comments}
-                  onChange={(e) => setComments(e.target.value)}
-                  placeholder="Optional certificate note"
-                />
-              </FormField>
-            </div>
-
-            {isReissue && (
-              <FormField label="Revision / Reissue Reason" required>
-                <Textarea
-                  rows={2}
-                  value={revisionReason}
-                  onChange={(e) => setRevisionReason(e.target.value)}
-                  placeholder="Specify why a revised PAO Leak Test Certificate is being issued..."
-                  required
-                />
-              </FormField>
+            {isReissue ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <FormField label="Upstream Conc (%)" required>
+                    <Input value={upstreamConcentration} onChange={(e) => setUpstreamConcentration(e.target.value)} required />
+                  </FormField>
+                  <FormField label="Leakage (%)" required>
+                    <Input value={leakagePercentage} onChange={(e) => setLeakagePercentage(e.target.value)} required />
+                  </FormField>
+                  <FormField label="PAO Test Result" required>
+                    <Select value={paoTestResult} onChange={(e) => setPaoTestResult(e.target.value)} required>
+                      <option value="">-- Select Result --</option>
+                      {PAO_LEAK_TEST_TEMPLATE.resultOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </Select>
+                  </FormField>
+                  <FormField label="Remark">
+                    <Input value={remark} onChange={(e) => setRemark(e.target.value)} />
+                  </FormField>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormField label="Test Witnessed By (Optional)">
+                    <Input value={witnessedBy} onChange={(e) => setWitnessedBy(e.target.value)} />
+                  </FormField>
+                  <FormField label="Additional Notes (Optional)">
+                    <Input value={comments} onChange={(e) => setComments(e.target.value)} />
+                  </FormField>
+                </div>
+                <FormField label="Revision / Reissue Reason" required>
+                  <Textarea
+                    rows={2}
+                    value={revisionReason}
+                    onChange={(e) => setRevisionReason(e.target.value)}
+                    placeholder="Specify why a revised PAO Leak Test Certificate is being issued..."
+                    required
+                  />
+                </FormField>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-cert-pao-qc-locked="true">
+                <SourceSpecRow label="Upstream Conc (%)" value={upstreamConcentration || 'Entered by QC'} />
+                <SourceSpecRow label="Leakage (%)" value={leakagePercentage || 'Entered by QC'} />
+                <SourceSpecRow label="PAO Test Result" value={paoTestResult || 'Selected by QC'} />
+                <SourceSpecRow label="Remark" value={remark || 'Entered by QC'} />
+                <SourceSpecRow label="Test Witnessed By" value={witnessedBy || 'Entered by QC'} />
+                <SourceSpecRow label="Additional Notes" value={comments || 'Entered by QC'} />
+              </div>
             )}
           </div>
         </form>

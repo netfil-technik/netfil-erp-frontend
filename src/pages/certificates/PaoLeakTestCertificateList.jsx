@@ -7,7 +7,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import { Input, Select } from '../../components/ui/FormField';
 import { useGetEligibleCertificateItemsQuery } from '../../features/certificates/certificatesApi';
-import { CERTIFICATE_TYPES, formatCertDateDisplay } from '../../constants/certificateTypes';
+import { CERTIFICATE_TYPES, formatCertDateDisplay, getCoilWorkflowBadgeMeta } from '../../constants/certificateTypes';
 import { downloadCertificatePdf } from '../../services/certificateService';
 import { useAuth } from '../../context/AuthContext';
 import PaoLeakTestCertificateModal from './PaoLeakTestCertificateModal';
@@ -135,7 +135,7 @@ const PaoLeakTestCertificateList = () => {
     }
   };
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       key: 'workOrderNo',
       header: 'Work Order / Batch',
@@ -217,20 +217,47 @@ const PaoLeakTestCertificateList = () => {
     },
     {
       key: 'certificateStatus',
-      header: 'PAO Status',
+      header: 'Workflow / QC Status',
       render: (val, row) => {
-        const labelMap = {
-          GENERATED: 'Generated',
-          NOT_GENERATED: 'Not Generated',
-          PARTIAL: 'Partial',
-          NOT_APPLICABLE: 'Not Applicable',
-        };
+        const wf = row.inspectionWorkflow || row.coilWorkflow;
+        if (!row.isEligible) {
+          return <StatusBadge status="NOT_APPLICABLE" label="Not Applicable" />;
+        }
+        if (val === 'GENERATED') {
+          return (
+            <div className="space-y-1">
+              <StatusBadge status="GENERATED" label="Generated" />
+              {row.activeCertificate?.certificateNumber && (
+                <div className="font-mono text-[11px] text-blue-700 font-semibold">
+                  {row.activeCertificate.certificateNumber}
+                </div>
+              )}
+              {wf?.qcSubmittedByName && (
+                <div className="text-[10.5px] text-slate-500">
+                  QC: {wf.qcSubmittedByName} ({wf.qcSubmittedAt ? formatCertDateDisplay(wf.qcSubmittedAt) : '—'})
+                </div>
+              )}
+            </div>
+          );
+        }
+        const wfMeta = wf
+          ? getCoilWorkflowBadgeMeta(wf.status, wf.overallQcResult)
+          : { status: val === 'PARTIAL' ? 'in_progress' : 'draft', label: val === 'PARTIAL' ? 'Partial' : 'Spec Not Started' };
         return (
           <div className="space-y-1">
-            <StatusBadge status={val} label={labelMap[val] || val} />
-            {row.activeCertificate?.certificateNumber && (
-              <div className="font-mono text-[11px] text-blue-700 font-semibold">
-                {row.activeCertificate.certificateNumber}
+            <StatusBadge status={wfMeta.status} label={wfMeta.label} />
+            {wf?.requestNumber && (
+              <div className="font-mono text-[10px] text-slate-600">{wf.requestNumber}</div>
+            )}
+            {wf?.overallQcResult && wf.overallQcResult !== 'PENDING' && (
+              <StatusBadge
+                status={wf.overallQcResult === 'PASSED' ? 'active' : 'rejected'}
+                label={`QC: ${wf.overallQcResult}`}
+              />
+            )}
+            {wf?.qcSubmittedByName && (
+              <div className="text-[10.5px] text-slate-500">
+                QC: {wf.qcSubmittedByName} • {wf.qcSubmittedAt ? formatCertDateDisplay(wf.qcSubmittedAt) : ''}
               </div>
             )}
           </div>
@@ -243,20 +270,45 @@ const PaoLeakTestCertificateList = () => {
       align: 'right',
       render: (_, row) => {
         const primaryCert = row.activeCertificate;
+        const wf = row.inspectionWorkflow || row.coilWorkflow;
+        const openWorkflowModal = () => {
+          setReissueTarget(null);
+          setGenerateTarget({
+            workOrderId: row.workOrderId,
+            workOrderItemId: row.workOrderItemId,
+          });
+        };
+        const isReadyToGen = Boolean(
+          row.canGenerate && wf?.status === 'READY_FOR_CERTIFICATE' && wf?.overallQcResult === 'PASSED'
+        );
+        const needsSpec = Boolean(
+          row.canPrepareSpec
+            || (row.isEligible && !primaryCert && (!wf || ['DRAFT', 'RETURNED_FOR_CORRECTION'].includes(wf.status)))
+        );
+        const hasReview = Boolean(
+          row.isEligible && wf && ['PENDING_QC', 'QC_IN_PROGRESS', 'QC_SUBMITTED'].includes(wf.status)
+        );
+
         return (
           <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-            {canGenerate && row.canGenerate && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setReissueTarget(null);
-                  setGenerateTarget({
-                    workOrderId: row.workOrderId,
-                    workOrderItemId: row.workOrderItemId,
-                  });
-                }}
-              >
+            {canGenerate && needsSpec && (
+              <Button variant="primary" size="sm" onClick={openWorkflowModal}>
+                <FilePlus2 size={13} className="mr-1" />
+                {wf?.status === 'RETURNED_FOR_CORRECTION'
+                  ? 'Revise & Send to QC'
+                  : wf?.status === 'DRAFT'
+                    ? 'Continue Spec / Send QC'
+                    : 'Prepare Spec / Send to QC'}
+              </Button>
+            )}
+            {hasReview && (
+              <Button variant="outline" size="sm" onClick={openWorkflowModal}>
+                <Eye size={13} className="mr-1" />
+                {wf?.overallQcResult === 'FAILED' ? 'View QC Results (FAILED)' : 'View Status'}
+              </Button>
+            )}
+            {canGenerate && isReadyToGen && (
+              <Button variant="primary" size="sm" onClick={openWorkflowModal}>
                 <FilePlus2 size={13} className="mr-1" />
                 {row.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate PAO'}
               </Button>
@@ -290,7 +342,7 @@ const PaoLeakTestCertificateList = () => {
         );
       },
     },
-  ];
+  ], [canGenerate, downloadingCertId]);
 
   return (
     <div className="space-y-4">
@@ -428,19 +480,19 @@ const PaoLeakTestCertificateList = () => {
       <DataTable
         columns={columns}
         data={items}
-        loading={isLoading || isFetching}
-        error={error ? (error?.data?.message || error?.message || 'Failed to load completed Work Order items') : ''}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error && !error?.isCancelled ? (error?.data?.message || error?.message || 'Failed to load completed Work Order items') : ''}
         onRetry={refetch}
         keyField="workOrderItemId"
         emptyTitle="No completed Work Order items found"
         emptyDescription="Complete a Work Order with Filter items to make them available for PAO Leak Test Certificate generation."
         pagination={{
-          page,
-          limit,
-          total,
+          currentPage: page,
+          pageSize: limit,
+          totalRecords: total,
           totalPages,
           onPageChange: setPage,
-          onLimitChange: (newLim) => { setLimit(newLim); setPage(1); },
         }}
       />
 
@@ -455,10 +507,10 @@ const PaoLeakTestCertificateList = () => {
           workOrderId={generateTarget?.workOrderId}
           workOrderItemId={generateTarget?.workOrderItemId}
           reissueCertificateData={reissueTarget}
-          onSuccess={(createdCert) => {
+          onSuccess={(createdCert, customMsg) => {
             setActionAlert({
               type: 'success',
-              message: `PAO Leak Test Certificate ${createdCert?.certificateNumber || ''} saved successfully.`,
+              message: customMsg || `PAO Leak Test Certificate ${createdCert?.certificateNumber || ''} saved successfully.`,
             });
             refetch();
             if (createdCert?._id) {

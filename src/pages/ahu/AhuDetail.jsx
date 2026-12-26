@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   useGetAhuByIdQuery,
   useUpdateAhuStatusMutation,
-  useUpdateAhuAssignmentsMutation,
-  useRemoveAhuAssignmentMutation,
 } from '../../features/ahu/ahuApi';
 import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/ui/PageHeader';
@@ -13,8 +11,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import AhuFormModal from './AhuFormModal';
-import AhuComponentAssignmentModal from './components/AhuComponentAssignmentModal';
-import AhuTechnicalDetailForm from './components/AhuTechnicalDetailForm';
+import AhuComponentSection from './components/AhuComponentSection';
 import AhuCoilSection from './components/AhuCoilSection';
 import {
   AHU_TYPE_OPTIONS,
@@ -22,19 +19,13 @@ import {
   AHU_INSULATION_TYPE_OPTIONS,
   getOptionLabel,
   formatSkinSpecLabel,
-  getDetailKindForComponentCode,
   extractApiErrorMessage,
 } from './ahuConstants';
 import {
   ArrowLeft,
   Edit,
   Power,
-  Plus,
-  Trash2,
   RefreshCw,
-  CheckCircle2,
-  Clock,
-  Ban,
 } from 'lucide-react';
 
 const AhuDetail = () => {
@@ -53,36 +44,15 @@ const AhuDetail = () => {
   });
 
   const [updateAhuStatus] = useUpdateAhuStatusMutation();
-  const [updateAhuAssignments] = useUpdateAhuAssignmentsMutation();
-  const [removeAhuAssignment] = useRemoveAhuAssignmentMutation();
 
   const ahu = data?.ahu || null;
   const assignments = useMemo(() => ahu?.componentAssignments || [], [ahu]);
 
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [isEditOpen, setIsEditOpen] = useState(false);
-  const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [statusConfirmOpen, setStatusConfirmOpen] = useState(false);
-  const [removeTarget, setRemoveTarget] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-
-  useEffect(() => {
-    if (assignments.length === 0) {
-      setSelectedAssignmentId('');
-      return;
-    }
-    const stillExists = assignments.some((a) => String(a._id) === String(selectedAssignmentId));
-    if (!stillExists) {
-      setSelectedAssignmentId(String(assignments[0]._id));
-    }
-  }, [assignments, selectedAssignmentId]);
-
-  const selectedAssignment = useMemo(
-    () => assignments.find((a) => String(a._id) === String(selectedAssignmentId)) || null,
-    [assignments, selectedAssignmentId]
-  );
 
   const handleToggleAhuStatus = async () => {
     if (!ahu) return;
@@ -99,45 +69,6 @@ const AhuDetail = () => {
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Failed to update AHU status.'));
       setStatusConfirmOpen(false);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleToggleAssignmentStatus = async (assignment) => {
-    if (!ahu || !canEdit) return;
-    setError('');
-    setSuccessMessage('');
-    const compId = String(assignment.component?._id || assignment.component);
-    const nextStatus = assignment.status === 'active' ? 'inactive' : 'active';
-    try {
-      await updateAhuAssignments({
-        ahuId: ahu._id,
-        updates: [{ componentId: compId, status: nextStatus }],
-      }).unwrap();
-      setSuccessMessage(
-        `${assignment.component?.componentName || 'Component'} assignment marked ${nextStatus}.`
-      );
-    } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to update component assignment status.'));
-    }
-  };
-
-  const handleConfirmRemoveAssignment = async () => {
-    if (!ahu || !removeTarget) return;
-    setActionLoading(true);
-    setError('');
-    setSuccessMessage('');
-    const compId = String(removeTarget.component?._id || removeTarget.component);
-    try {
-      await removeAhuAssignment({ ahuId: ahu._id, componentId: compId }).unwrap();
-      setSuccessMessage(
-        `${removeTarget.component?.componentName || 'Component'} removed from this AHU.`
-      );
-      setRemoveTarget(null);
-    } catch (err) {
-      setError(extractApiErrorMessage(err, 'Failed to remove component assignment.'));
-      setRemoveTarget(null);
     } finally {
       setActionLoading(false);
     }
@@ -318,142 +249,18 @@ const AhuDetail = () => {
         </div>
       </div>
 
-      {/* Component Assignments & Technical Details Section */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div>
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Assigned Components & Technical Details ({assignments.length})
-            </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Select an assigned component to view or edit its technical specification. One assignment
-              is supported per component type.
-            </p>
-          </div>
-          {canAssignComponents && (
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Plus}
-              onClick={() => setIsAssignModalOpen(true)}
-            >
-              {canEdit ? 'Manage Components' : 'Assign Components'}
-            </Button>
-          )}
-        </div>
-
-        {assignments.length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-500 space-y-2">
-            <div>No components assigned to this AHU yet.</div>
-            {canAssignComponents && ahu.isActive && (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={Plus}
-                onClick={() => setIsAssignModalOpen(true)}
-              >
-                Assign Components
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Left Sidebar List of Assigned Components */}
-            <div className="lg:col-span-4 space-y-2">
-              {assignments.map((assign) => {
-                const isSelected = String(assign._id) === String(selectedAssignmentId);
-                const comp = assign.component || {};
-                const detailKind = getDetailKindForComponentCode(comp.componentCode);
-                const hasDetail = Boolean(assign.technicalDetail?._id);
-
-                return (
-                  <div
-                    key={assign._id}
-                    onClick={() => setSelectedAssignmentId(String(assign._id))}
-                    className={`p-3 rounded-md border transition-colors cursor-pointer space-y-2 ${
-                      isSelected
-                        ? 'bg-blue-50/70 border-blue-400 shadow-2xs'
-                        : 'bg-white border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate">
-                          {comp.componentName || 'Component'}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {comp.componentCode}
-                        </div>
-                      </div>
-                      <StatusBadge status={assign.status || 'active'} />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <div className="flex items-center gap-1 text-[11px]">
-                        {!detailKind ? (
-                          <span className="inline-flex items-center gap-1 text-amber-700">
-                            <Ban size={12} />
-                            <span>Details unavailable</span>
-                          </span>
-                        ) : hasDetail ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                            <CheckCircle2 size={12} />
-                            <span>Details configured</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-slate-500">
-                            <Clock size={12} />
-                            <span>Details pending</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {canEdit && (
-                        <div
-                          className="flex items-center gap-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAssignmentStatus(assign)}
-                            className="p-1 rounded hover:bg-slate-200/70 text-slate-500 hover:text-slate-800 cursor-pointer"
-                            title={
-                              assign.status === 'active'
-                                ? 'Mark assignment inactive'
-                                : 'Mark assignment active'
-                            }
-                          >
-                            <Power size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRemoveTarget(assign)}
-                            className="p-1 rounded hover:bg-red-50 text-slate-400 hover:text-red-600 cursor-pointer"
-                            title="Remove component assignment"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Right Technical Detail Form */}
-            <div className="lg:col-span-8">
-              <AhuTechnicalDetailForm
-                ahuId={ahu._id}
-                assignment={selectedAssignment}
-                canCreateDetail={canCreateDetail}
-                canEditDetail={canEdit}
-                onSuccess={(msg) => setSuccessMessage(msg)}
-              />
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Component Assignments & Technical Details Section (Consistent with Coil Workflow) */}
+      <AhuComponentSection
+        mode="persisted"
+        ahuId={ahu._id}
+        isAhuActive={ahu.isActive}
+        initialAssignments={assignments}
+        canCreateAssignments={canAssignComponents}
+        canEditAssignments={canEdit}
+        canCreateDetails={canCreateDetail}
+        canEditDetails={canEdit}
+        onSuccess={(msg) => setSuccessMessage(msg)}
+      />
 
       {/* Coil Assignments & Technical Details Section (Independent of Components) */}
       <AhuCoilSection
@@ -475,19 +282,6 @@ const AhuDetail = () => {
         }}
       />
 
-      <AhuComponentAssignmentModal
-        isOpen={isAssignModalOpen}
-        onClose={() => setIsAssignModalOpen(false)}
-        ahu={ahu}
-        existingAssignments={assignments}
-        canEditAssignments={canEdit}
-        canCreateAssignments={canCreate}
-        onSuccess={(msg) => {
-          setSuccessMessage(msg);
-          refetch();
-        }}
-      />
-
       <ConfirmDialog
         isOpen={statusConfirmOpen}
         onClose={() => setStatusConfirmOpen(false)}
@@ -497,21 +291,6 @@ const AhuDetail = () => {
         title={ahu.isActive ? 'Deactivate AHU' : 'Activate AHU'}
         confirmLabel={ahu.isActive ? 'Deactivate' : 'Activate'}
         message={`Are you sure you want to ${ahu.isActive ? 'deactivate' : 'activate'} AHU "${ahu.name}"?`}
-      />
-
-      <ConfirmDialog
-        isOpen={Boolean(removeTarget)}
-        onClose={() => setRemoveTarget(null)}
-        onConfirm={handleConfirmRemoveAssignment}
-        loading={actionLoading}
-        variant="danger"
-        title="Remove Component Assignment"
-        confirmLabel="Remove"
-        message={
-          removeTarget
-            ? `Remove "${removeTarget.component?.componentName || 'Component'}" from this AHU? Any saved technical details for this assignment will also be deleted.`
-            : ''
-        }
       />
     </div>
   );

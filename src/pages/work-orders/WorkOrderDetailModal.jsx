@@ -14,7 +14,9 @@ import WorkOrderActionModal from './WorkOrderActionModal';
 import WorkOrderAttachmentsSection from './components/WorkOrderAttachmentsSection';
 import PreTestCertificateModal from '../certificates/PreTestCertificateModal';
 import PaoLeakTestCertificateModal from '../certificates/PaoLeakTestCertificateModal';
+import CoilTestCertificateModal from '../certificates/CoilTestCertificateModal';
 import CertificateDetailModal from '../certificates/CertificateDetailModal';
+import { getCoilWorkflowBadgeMeta } from '../../constants/certificateTypes';
 import {
   Wrench,
   Building2,
@@ -824,8 +826,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                       </h4>
                       <span style={{ fontSize: '11.5px', color: '#64748b' }}>
                         {workOrder.status === 'COMPLETED'
-                          ? 'Work Order completed — manage Pre-Test and PAO Leak Test certificates per eligible item.'
-                          : `Complete Work Order (${workOrder.status}) to enable certificate generation.`}
+                          ? 'Work Order completed — manage Pre-Test, PAO Leak Test, and Coil Test QC inspections and certificates.'
+                          : `Complete Work Order (${workOrder.status}) to enable certificate inspection & generation.`}
                       </span>
                     </div>
 
@@ -886,13 +888,17 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                  {typeEntries.map((ct) => {
+                                  {typeEntries.map((ct, ctIdx) => {
                                     const certsList = ct.activeCertificates?.length > 0
                                       ? ct.activeCertificates
                                       : (ct.activeCertificate ? [ct.activeCertificate] : []);
+                                    const rowUniqueKey = `${ci.workOrderItemId}-${ct.certificateType}-${ct.ahuCoilAssignmentId || ct.coilTypeCode || ctIdx}`;
+
+                                    const wf = ct.inspectionWorkflow || ct.coilWorkflow;
+                                    const supportsQcWorkflow = ['PRE_TEST', 'PAO_LEAK_TEST', 'COIL_TEST_CERTIFICATE'].includes(ct.certificateType);
 
                                     return (
-                                      <tr key={`${ci.workOrderItemId}-${ct.certificateType}`} className="hover:bg-slate-50/70">
+                                      <tr key={rowUniqueKey} className="hover:bg-slate-50/70">
                                         <td className="px-3 py-2 font-semibold text-slate-800">
                                           {ct.certificateName || '—'}
                                         </td>
@@ -914,18 +920,39 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                           </div>
                                         </td>
                                         <td className="px-3 py-2">
-                                          <StatusBadge
-                                            status={ct.certificateStatus}
-                                            label={
-                                              ct.certificateStatus === 'GENERATED'
-                                                ? 'Generated'
-                                                : ct.certificateStatus === 'PARTIAL'
-                                                  ? 'Partial'
-                                                  : ct.certificateStatus === 'NOT_APPLICABLE'
-                                                    ? 'Not Applicable'
-                                                    : 'Not Generated'
-                                            }
-                                          />
+                                          {supportsQcWorkflow && wf && ct.certificateStatus !== 'GENERATED' ? (
+                                            (() => {
+                                              const meta = getCoilWorkflowBadgeMeta(wf.status, wf.overallQcResult);
+                                              return (
+                                                <div className="space-y-0.5">
+                                                  <StatusBadge status={meta.status} label={meta.label} />
+                                                  {wf.requestNumber && (
+                                                    <div className="font-mono text-[10px] text-slate-500">
+                                                      {wf.requestNumber}
+                                                    </div>
+                                                  )}
+                                                  {wf.overallQcResult && wf.overallQcResult !== 'PENDING' && (
+                                                    <div className={`text-[10.5px] font-semibold ${wf.overallQcResult === 'FAILED' ? 'text-red-600' : 'text-emerald-700'}`}>
+                                                      QC: {wf.overallQcResult}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              );
+                                            })()
+                                          ) : (
+                                            <StatusBadge
+                                              status={ct.certificateStatus}
+                                              label={
+                                                ct.certificateStatus === 'GENERATED'
+                                                  ? 'Generated'
+                                                  : ct.certificateStatus === 'PARTIAL'
+                                                    ? 'Partial'
+                                                    : ct.certificateStatus === 'NOT_APPLICABLE'
+                                                      ? 'Not Applicable'
+                                                      : 'Not Generated'
+                                              }
+                                            />
+                                          )}
                                         </td>
                                         <td className="px-3 py-2 font-mono text-[11px] text-blue-700 font-semibold">
                                           {certsList.length > 0 ? (
@@ -947,22 +974,90 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                         </td>
                                         <td className="px-3 py-2 text-right">
                                           <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                            {canCreateCertificate && ct.canGenerate && (
-                                              <Button
-                                                variant="primary"
-                                                size="sm"
-                                                onClick={() => {
-                                                  setCertReissueTarget(null);
-                                                  setCertGenerateTarget({
-                                                    workOrderId: ci.workOrderId,
-                                                    workOrderItemId: ci.workOrderItemId,
-                                                    certificateType: ct.certificateType,
-                                                  });
-                                                }}
-                                              >
-                                                <FilePlus2 size={12} className="mr-1" />
-                                                {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
-                                              </Button>
+                                            {supportsQcWorkflow && ct.applicable && workOrder?.status === 'COMPLETED' ? (
+                                              <>
+                                                {canCreateCertificate && ct.canPrepareSpec && (
+                                                  <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <FilePlus2 size={12} className="mr-1" />
+                                                    {wf?.status === 'RETURNED_FOR_CORRECTION'
+                                                      ? 'Revise Spec'
+                                                      : wf?.status === 'DRAFT'
+                                                        ? 'Continue Spec'
+                                                        : 'Prepare Spec'}
+                                                  </Button>
+                                                )}
+                                                {wf && ['PENDING_QC', 'QC_IN_PROGRESS', 'QC_SUBMITTED'].includes(wf.status) && (
+                                                  <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <Eye size={12} className="mr-1" />
+                                                    {wf.overallQcResult === 'FAILED' ? 'QC Failed' : 'View QC Status'}
+                                                  </Button>
+                                                )}
+                                                {canCreateCertificate && ct.canGenerate && (
+                                                  <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <FilePlus2 size={12} className="mr-1" />
+                                                    {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
+                                                  </Button>
+                                                )}
+                                              </>
+                                            ) : (
+                                              canCreateCertificate && ct.canGenerate && (
+                                                <Button
+                                                  variant="primary"
+                                                  size="sm"
+                                                  onClick={() => {
+                                                    setCertReissueTarget(null);
+                                                    setCertGenerateTarget({
+                                                      workOrderId: ci.workOrderId,
+                                                      workOrderItemId: ci.workOrderItemId,
+                                                      certificateType: ct.certificateType,
+                                                      ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                      coilTypeCode: ct.coilTypeCode,
+                                                    });
+                                                  }}
+                                                >
+                                                  <FilePlus2 size={12} className="mr-1" />
+                                                  {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
+                                                </Button>
+                                              )
                                             )}
                                             {certsList.map((c) => (
                                               <React.Fragment key={c._id || c.certificateNumber}>
@@ -1074,9 +1169,27 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
         />
       )}
 
-      {/* Pre-Test / PAO Certificate Generation / Reissue Modals */}
+      {/* Pre-Test / PAO / Coil Certificate Generation / Reissue Modals */}
       {(Boolean(certGenerateTarget) || Boolean(certReissueTarget)) && (
-        (certGenerateTarget?.certificateType === 'PAO_LEAK_TEST' || certReissueTarget?.certificateType === 'PAO_LEAK_TEST') ? (
+        (certGenerateTarget?.certificateType === 'COIL_TEST_CERTIFICATE' || certReissueTarget?.certificateType === 'COIL_TEST_CERTIFICATE') ? (
+          <CoilTestCertificateModal
+            isOpen={true}
+            onClose={() => {
+              setCertGenerateTarget(null);
+              setCertReissueTarget(null);
+            }}
+            workOrderId={certGenerateTarget?.workOrderId}
+            workOrderItemId={certGenerateTarget?.workOrderItemId}
+            ahuCoilAssignmentId={certGenerateTarget?.ahuCoilAssignmentId}
+            coilTypeCode={certGenerateTarget?.coilTypeCode}
+            reissueCertificateData={certReissueTarget}
+            onSuccess={(createdCert) => {
+              fetchWoCertificates();
+              fetchDetail();
+              if (createdCert?._id) setCertViewId(createdCert._id);
+            }}
+          />
+        ) : (certGenerateTarget?.certificateType === 'PAO_LEAK_TEST' || certReissueTarget?.certificateType === 'PAO_LEAK_TEST') ? (
           <PaoLeakTestCertificateModal
             isOpen={true}
             onClose={() => {
