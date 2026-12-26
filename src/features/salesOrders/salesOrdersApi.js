@@ -49,11 +49,20 @@ export const salesOrdersApi = apiSlice.injectEndpoints({
         method: 'post',
         data,
       }),
-      invalidatesTags: [
-        { type: 'SalesOrders', id: 'LIST' },
-        { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
-        { type: 'Quotations', id: 'LIST' },
-      ],
+      invalidatesTags: (result, error, arg) => {
+        const tags = [
+          { type: 'SalesOrders', id: 'LIST' },
+          { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const qId = arg?.quotation || result?.salesOrder?.quotation?._id || result?.salesOrder?.quotation;
+        if (qId) tags.push({ type: 'Quotations', id: qId });
+        const reqId = result?.salesOrder?.requirement?._id || result?.salesOrder?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     compareQuotationChanges: builder.mutation({
       query: (data) => ({
@@ -68,11 +77,21 @@ export const salesOrdersApi = apiSlice.injectEndpoints({
         method: 'put',
         data,
       }),
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'SalesOrders', id },
-        { type: 'SalesOrders', id: 'LIST' },
-        { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, { id }) => {
+        const tags = [
+          { type: 'SalesOrders', id },
+          { type: 'SalesOrders', id: 'LIST' },
+          { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const qId = result?.salesOrder?.quotation?._id || result?.salesOrder?.quotation;
+        if (qId) tags.push({ type: 'Quotations', id: qId });
+        const reqId = result?.salesOrder?.requirement?._id || result?.salesOrder?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     updateSalesOrderStatus: builder.mutation({
       query: ({ id, status }) => ({
@@ -80,11 +99,21 @@ export const salesOrdersApi = apiSlice.injectEndpoints({
         method: 'patch',
         data: { status },
       }),
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'SalesOrders', id },
-        { type: 'SalesOrders', id: 'LIST' },
-        { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, { id }) => {
+        const tags = [
+          { type: 'SalesOrders', id },
+          { type: 'SalesOrders', id: 'LIST' },
+          { type: 'SalesOrders', id: 'ALERTS_SUMMARY' },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const qId = result?.salesOrder?.quotation?._id || result?.salesOrder?.quotation;
+        if (qId) tags.push({ type: 'Quotations', id: qId });
+        const reqId = result?.salesOrder?.requirement?._id || result?.salesOrder?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     getSalesOrderReferences: builder.query({
       query: (id) => ({

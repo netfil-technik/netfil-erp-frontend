@@ -1,21 +1,22 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import Modal from '../../../components/ui/Modal';
 import Button from '../../../components/ui/Button';
 import Alert from '../../../components/ui/Alert';
+import AhuComponentSection from './AhuComponentSection';
 import AhuCoilSection from './AhuCoilSection';
-import { ArrowLeft, CheckSquare, Square } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 /**
- * Step 2 modal for AHU creation: Component Selection & Coil Configuration.
- * Reuses existing AHU component master list and AhuCoilSection (draft mode).
+ * Step 2 modal for AHU creation: Component Configuration & Coil Configuration.
+ * Uses symmetric configuration-driven UIs for both Components and Coils while keeping data independent.
  */
 const AhuConfigurationModal = ({
   isOpen,
   ahuName = '',
   activeComponents = [],
   componentsLoading = false,
-  selectedComponentIds = [],
-  onToggleComponent,
+  draftComponents = [],
+  onDraftComponentsChange,
   draftCoils = [],
   onDraftCoilsChange,
   submitting = false,
@@ -25,12 +26,6 @@ const AhuConfigurationModal = ({
   onClose,
   onSubmit,
 }) => {
-  const sortedComponents = useMemo(() => {
-    return [...(activeComponents || [])].sort((a, b) =>
-      String(a?.componentName || '').localeCompare(String(b?.componentName || ''))
-    );
-  }, [activeComponents]);
-
   if (!isOpen) return null;
 
   const modalTitle = ahuName
@@ -83,55 +78,18 @@ const AhuConfigurationModal = ({
         )}
 
         {/* Section 1: Components */}
-        <section
-          data-testid="ahu-step2-components-section"
-          className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2.5"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-              Components
-            </h4>
-            {selectedComponentIds.length > 0 && (
-              <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-                {selectedComponentIds.length} selected
-              </span>
-            )}
-          </div>
-
-          {componentsLoading ? (
-            <div className="text-xs text-slate-500 py-2">Loading components...</div>
-          ) : sortedComponents.length === 0 ? (
-            <div className="text-xs text-slate-500 py-2">No active components available.</div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {sortedComponents.map((comp) => {
-                const cid = String(comp._id);
-                const checked = selectedComponentIds.includes(cid);
-                return (
-                  <button
-                    key={cid}
-                    type="button"
-                    disabled={submitting}
-                    aria-pressed={checked}
-                    onClick={() => onToggleComponent && onToggleComponent(cid)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-md border text-left text-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                      checked
-                        ? 'bg-blue-50 border-blue-300 text-blue-900 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                    }`}
-                  >
-                    {checked ? (
-                      <CheckSquare size={14} className="text-blue-600 shrink-0" />
-                    ) : (
-                      <Square size={14} className="text-slate-400 shrink-0" />
-                    )}
-                    <span className="truncate">{comp.componentName}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <div data-testid="ahu-step2-components-section">
+          <AhuComponentSection
+            mode="draft"
+            draftComponents={draftComponents}
+            onDraftComponentsChange={onDraftComponentsChange}
+            activeComponentsOverride={activeComponents}
+            componentsLoadingOverride={componentsLoading}
+            isActive={isOpen}
+            disabled={submitting}
+            compact
+          />
+        </div>
 
         {/* Section 2: Coils */}
         <div data-testid="ahu-step2-coils-section">

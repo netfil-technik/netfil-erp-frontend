@@ -543,6 +543,28 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
         )
       );
 
+    const compSectionMock = ({ draftComponents = [], onDraftComponentsChange, activeComponentsOverride = [] }) =>
+      hooks.React.createElement(
+        "div",
+        {},
+        (activeComponentsOverride || []).map((c) =>
+          hooks.React.createElement(
+            "button",
+            {
+              key: c._id,
+              type: "button",
+              onClick: () => {
+                if (!onDraftComponentsChange) return;
+                if (!draftComponents.some((d) => String(d.componentId) === String(c._id))) {
+                  onDraftComponentsChange([...draftComponents, { componentId: String(c._id), component: c, technicalValues: {} }]);
+                }
+              },
+            },
+            c.componentName
+          )
+        )
+      );
+
     const AhuConfigurationModal = await compileJsx(
       "src/pages/ahu/components/AhuConfigurationModal.jsx",
       (id) => {
@@ -550,6 +572,7 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
         if (id === "../../../components/ui/Modal") return modalMock;
         if (id === "../../../components/ui/Button") return buttonMock;
         if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "./AhuComponentSection") return compSectionMock;
         if (id === "./AhuCoilSection") return coilSectionMock;
         if (id === "lucide-react") return iconStub;
         throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
@@ -599,6 +622,7 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
           AsyncSelect: () => null,
         };
       }
+      if (id === "./components/AhuComponentSection") return compSectionMock;
       if (id === "./components/AhuCoilSection") return coilSectionMock;
       if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "./ahuConstants") return ahuConstants;
@@ -643,7 +667,7 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
     });
 
     assert.equal(createdPayloads.length, 1);
-    assert.deepEqual(Array.from(createdPayloads[0].componentIds), ["comp-motor"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(createdPayloads[0].componentAssignments)), [{ componentId: "comp-motor" }]);
     assert.equal(createdPayloads[0].coilAssignments.length, 1);
     assert.equal(createdPayloads[0].coilAssignments[0].coilTypeId, "ct-chw");
     assert.equal(createdPayloads[0].coilAssignments[0].coilTesting, "180 PSI");

@@ -50,24 +50,14 @@ export const CERTIFICATE_TYPES = [
     phase: 'Future Phase',
   },
   {
-    code: 'WATER_COIL_TEST',
-    slug: 'water-coil-test',
-    path: '/certificates/water-coil-test',
-    label: 'Water Coil Test Certificate',
-    shortLabel: 'Water Coil Test',
-    isImplemented: false,
-    eligibleProductTypes: ['COIL'],
-    phase: 'Future Phase',
-  },
-  {
-    code: 'STEAM_COIL_TEST',
-    slug: 'steam-coil-test',
-    path: '/certificates/steam-coil-test',
-    label: 'Steam Coil Test Certificate',
-    shortLabel: 'Steam Coil Test',
-    isImplemented: false,
-    eligibleProductTypes: ['COIL'],
-    phase: 'Future Phase',
+    code: 'COIL_TEST_CERTIFICATE',
+    slug: 'coil-test',
+    path: '/certificates/coil-test',
+    label: 'Coil Test Certificate',
+    shortLabel: 'Coil Test',
+    isImplemented: true,
+    eligibleProductTypes: ['AHU'],
+    phase: 'Phase 3',
   },
 ];
 
@@ -98,6 +88,71 @@ export const PAO_LEAK_TEST_TEMPLATE = {
   resultOptions: ['OK', 'PASS', 'FAIL', 'NOT OK'],
 };
 
+export const COIL_TEST_TEMPLATE = {
+  title: 'TEST CERTIFICATE',
+  standardUsed: 'Standard Used for testing: AHRI Std.- 410',
+  standardCode: 'AHRI Std.- 410',
+  orientationOptions: ['L.H.S.', 'R.H.S.'],
+  methodOptions: ['M.T.', 'Counting', 'V.C.', 'HT'],
+  remarkOptions: ['OK', 'FAILED'],
+  workflowStatuses: [
+    'DRAFT',
+    'PENDING_QC',
+    'QC_IN_PROGRESS',
+    'QC_SUBMITTED',
+    'READY_FOR_CERTIFICATE',
+    'RETURNED_FOR_CORRECTION',
+    'GENERATED',
+  ],
+  inspectionRows: [
+    { srNo: '1', key: 'finLength', description: 'Fin Length', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '2', key: 'finHeight', description: 'Fin Height', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '3', key: 'overallLength', description: 'Overall Length', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '4', key: 'overallHeight', description: 'Overall Height', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '5', key: 'fpi', description: 'Fins Per Inch(FPI)', uom: 'Nos', defaultMethod: 'Counting' },
+    { srNo: '6', key: 'overallDepth', description: 'Overall Depth', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '7', key: 'uBendHeight', description: 'U Bend Height', uom: 'mm', defaultMethod: 'M.T.' },
+    { srNo: '8', key: 'headerConnectionOd', description: 'Header Connection (OD)', uom: 'mm', defaultMethod: 'V.C.' },
+    { srNo: '9', key: 'pressureTest', description: 'Hydraulic/Nitrogen Pressure Test', uom: '', defaultMethod: 'HT' },
+  ],
+  airSideRows: [
+    { key: 'faceVelocity', label: 'Face Velocity', uom: 'ft/min' },
+    { key: 'enteringDryWetBulbTemp', label: 'Entering Dry/Wet Bulb Temperature', uom: '°C' },
+    { key: 'leavingDryWetBulbTemp', label: 'Leaving Dry/Wet Bulb Temperature', uom: '°C' },
+    { key: 'totalHeat', label: 'Total Heat', uom: 'kW' },
+  ],
+  liquidSideRows: [
+    { key: 'liquidTypePercent', label: 'Liquid Type: Water', uom: '%' },
+    { key: 'enteringLeavingLiquidTemp', label: 'Entering/Leaving Liquid Temp.', uom: '°C' },
+    { key: 'waterMassFlow', label: 'Water Mass Flow', uom: 'kg/s' },
+    { key: 'workingPressure', label: 'WORKING PRESSURE', uom: 'kg/cm²' },
+    { key: 'designPressure', label: 'Design Pressure', uom: 'kg/cm²' },
+  ],
+  mocRows: [
+    { key: 'coilFins', description: 'Coil Fins', defaultUom: 'mm' },
+    { key: 'tube', description: 'Tube', defaultUom: 'mm' },
+    { key: 'casing', description: 'Casing', defaultUom: 'mm' },
+    { key: 'header', description: 'I/L & O/L Header', defaultUom: '-' },
+  ],
+  abbreviations: [
+    { abbr: 'M.O.T.', meaning: 'Method of Test' },
+    { abbr: 'M.T.', meaning: 'Measuring Tape' },
+    { abbr: 'FPI', meaning: 'Fins per inch' },
+    { abbr: 'V.C', meaning: 'Vernier Caliper' },
+    { abbr: 'SS', meaning: 'Stainless Steel' },
+    { abbr: 'MOC', meaning: 'Material of Construction' },
+    { abbr: 'L', meaning: 'Length' },
+    { abbr: 'W', meaning: 'Width' },
+    { abbr: 'RHS', meaning: 'Right hand side' },
+    { abbr: 'LHS', meaning: 'Left hand side' },
+    { abbr: 'I/L & O/L', meaning: 'Inlet & Outlet' },
+    { abbr: 'OD', meaning: 'Outside Diameter' },
+    { abbr: 'UOM', meaning: 'Unit of Measurement' },
+    { abbr: 'HT', meaning: 'Hydro Test' },
+    { abbr: 'MS', meaning: 'Mild Steel' },
+  ],
+};
+
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 export const formatCertDateInput = (val) => {
@@ -120,4 +175,29 @@ export const formatCertDateDisplay = (val) => {
     year: 'numeric',
     timeZone: 'Asia/Kolkata',
   });
+};
+
+export const getCoilWorkflowBadgeMeta = (status, overallQcResult = 'PENDING') => {
+  const s = String(status || '').toUpperCase();
+  const res = String(overallQcResult || 'PENDING').toUpperCase();
+  switch (s) {
+    case 'DRAFT':
+      return { status: 'draft', label: 'Draft (Spec)' };
+    case 'PENDING_QC':
+      return { status: 'pending', label: 'Pending QC' };
+    case 'QC_IN_PROGRESS':
+      return { status: 'in_progress', label: 'QC In Progress' };
+    case 'QC_SUBMITTED':
+      return res === 'FAILED'
+        ? { status: 'rejected', label: 'QC Failed (On Hold)' }
+        : { status: 'active', label: 'QC Submitted' };
+    case 'READY_FOR_CERTIFICATE':
+      return { status: 'active', label: 'Ready for Certificate' };
+    case 'RETURNED_FOR_CORRECTION':
+      return { status: 'rejected', label: 'Returned for Correction' };
+    case 'GENERATED':
+      return { status: 'active', label: 'Generated' };
+    default:
+      return { status: 'draft', label: 'Spec Not Started' };
+  }
 };

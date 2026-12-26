@@ -19,8 +19,11 @@ import {
   STANDARD_SKIN_SPEC_PRESETS,
   buildCoilTechnicalPayload,
   validateCoilTechnicalForm,
+  hasComponentTechnicalInput,
+  validateAndBuildComponentTechnicalPayload,
   extractApiErrorMessage,
 } from './ahuConstants';
+import AhuComponentSection from './components/AhuComponentSection';
 import AhuCoilSection from './components/AhuCoilSection';
 import AhuConfigurationModal from './components/AhuConfigurationModal';
 import { RotateCcw, ArrowRight } from 'lucide-react';
@@ -84,7 +87,9 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
   const { hasPermission } = useAuth();
   const canViewUoms = hasPermission('UOM_VIEW');
   const canViewItems = hasPermission('ITEM_VIEW');
-  const canManageCoils = isEditMode ? hasPermission('AHU_EDIT') : true;
+  const canEditAhu = hasPermission('AHU_EDIT');
+  const canCreateAhu = hasPermission('AHU_CREATE');
+  const canManageCoils = isEditMode ? canEditAhu : true;
 
   const { data: metaData } = useGetAhuMetaQuery(undefined, { skip: !isOpen });
   const { data: uomsData, error: uomError } = useGetUOMsQuery(undefined, {
@@ -145,7 +150,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
   );
 
   const [createStep, setCreateStep] = useState(1);
-  const [selectedComponentIds, setSelectedComponentIds] = useState([]);
+  const [draftComponents, setDraftComponents] = useState([]);
   const [draftCoils, setDraftCoils] = useState([]);
   const [catalogItemMeta, setCatalogItemMeta] = useState({ label: '', secondaryLabel: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -210,7 +215,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
       } else {
         setCatalogItemMeta({ label: '', secondaryLabel: '' });
       }
-      setSelectedComponentIds([]);
+      setDraftComponents([]);
       setDraftCoils([]);
     } else {
       setFormData({
@@ -246,7 +251,7 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
             STANDARD_SKIN_SPEC_PRESETS.SINGLE_SKIN.singleSkinSpecification
         )
       );
-      setSelectedComponentIds([]);
+      setDraftComponents([]);
       setDraftCoils([]);
       setCatalogItemMeta({ label: '', secondaryLabel: '' });
     }
@@ -350,13 +355,6 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         )
       );
     }
-  };
-
-  const toggleInitialComponent = (componentId) => {
-    const cid = String(componentId);
-    setSelectedComponentIds((prev) =>
-      prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
-    );
   };
 
   const handleSkinChange = (setter, field, value) => {
@@ -475,8 +473,35 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
       return;
     }
 
-    if (!isEditMode && selectedComponentIds.length > 0) {
-      payload.componentIds = selectedComponentIds;
+    if (!isEditMode && draftComponents.length > 0) {
+      const preparedCompAssignments = [];
+      for (const entry of draftComponents) {
+        const compObj = entry.component || {};
+        const compCode = String(compObj.componentCode || '').trim().toUpperCase();
+        const compName = compObj.componentName || 'Component';
+        const techVals = entry.technicalValues || {};
+
+        if (hasComponentTechnicalInput(compCode, techVals)) {
+          const { error: compErr, payload: detailPayload } = validateAndBuildComponentTechnicalPayload(
+            compCode,
+            techVals,
+            { componentName: compName }
+          );
+          if (compErr) {
+            setErrorMessage(compErr);
+            return;
+          }
+          preparedCompAssignments.push({
+            componentId: entry.componentId,
+            ...detailPayload,
+          });
+        } else {
+          preparedCompAssignments.push({
+            componentId: entry.componentId,
+          });
+        }
+      }
+      payload.componentAssignments = preparedCompAssignments;
     }
 
     if (!isEditMode && draftCoils.length > 0) {
@@ -523,8 +548,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         ahuName={String(formData.name || '').trim().replace(/\s+/g, ' ')}
         activeComponents={activeComponents}
         componentsLoading={componentsLoading}
-        selectedComponentIds={selectedComponentIds}
-        onToggleComponent={toggleInitialComponent}
+        draftComponents={draftComponents}
+        onDraftComponentsChange={setDraftComponents}
         draftCoils={draftCoils}
         onDraftCoilsChange={setDraftCoils}
         submitting={submitting}
@@ -567,7 +592,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         </div>
       }
     >
-      <form onSubmit={isEditMode ? (e) => handleSubmit(e, false) : handleNextStep} className="space-y-4">
+      <div className="space-y-4">
+        <form onSubmit={isEditMode ? (e) => handleSubmit(e, false) : handleNextStep} className="space-y-4">
         {errorMessage && (
           <Alert type="danger" message={errorMessage} onClose={() => setErrorMessage('')} />
         )}
@@ -901,23 +927,43 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
             </Select>
           </FormField>
         </div>
-
-        {/* Coil Configuration on Edit (Persisted) */}
-        {isEditMode && (
-          <AhuCoilSection
-            mode="persisted"
-            ahuId={ahu._id}
-            initialCoils={ahu?.coilAssignments || []}
-            canEditCoils={canManageCoils}
-            isActive={isOpen}
-            disabled={submitting}
-            compact
-            onSuccess={(msg) => {
-              if (onSuccess) onSuccess(ahu, msg, false);
-            }}
-          />
-        )}
       </form>
+
+        {/* Component & Coil Configuration on Edit (Persisted) rendered outside parent <form> to prevent nested <form> DOM issues */}
+        {isEditMode && (
+          <div className="space-y-4">
+            <AhuComponentSection
+              mode="persisted"
+              ahuId={ahu._id}
+              isAhuActive={Boolean(formData.isActive)}
+              initialAssignments={ahu?.componentAssignments || []}
+              canCreateAssignments={canEditAhu || canCreateAhu}
+              canEditAssignments={canEditAhu}
+              canCreateDetails={canEditAhu || canCreateAhu}
+              canEditDetails={canEditAhu}
+              isActive={isOpen}
+              disabled={submitting}
+              compact
+              onSuccess={(msg) => {
+                if (onSuccess) onSuccess(ahu, msg, false);
+              }}
+            />
+
+            <AhuCoilSection
+              mode="persisted"
+              ahuId={ahu._id}
+              initialCoils={ahu?.coilAssignments || []}
+              canEditCoils={canManageCoils}
+              isActive={isOpen}
+              disabled={submitting}
+              compact
+              onSuccess={(msg) => {
+                if (onSuccess) onSuccess(ahu, msg, false);
+              }}
+            />
+          </div>
+        )}
+      </div>
     </Modal>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
@@ -14,7 +14,9 @@ import WorkOrderActionModal from './WorkOrderActionModal';
 import WorkOrderAttachmentsSection from './components/WorkOrderAttachmentsSection';
 import PreTestCertificateModal from '../certificates/PreTestCertificateModal';
 import PaoLeakTestCertificateModal from '../certificates/PaoLeakTestCertificateModal';
+import CoilTestCertificateModal from '../certificates/CoilTestCertificateModal';
 import CertificateDetailModal from '../certificates/CertificateDetailModal';
+import { getCoilWorkflowBadgeMeta } from '../../constants/certificateTypes';
 import {
   Wrench,
   Building2,
@@ -38,7 +40,7 @@ import {
   Download,
   FilePlus2
 } from 'lucide-react';
-import { printWorkOrderPdf } from '../../services/workOrderService';
+import { printWorkOrderPdf, downloadWorkOrderStickersPdf } from '../../services/workOrderService';
 import { downloadCertificatePdf } from '../../services/certificateService';
 
 const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated, initialTab = 'overview' }) => {
@@ -57,10 +59,13 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
   const [certViewId, setCertViewId] = useState(null);
   const [downloadingCertId, setDownloadingCertId] = useState(null);
   const [certPdfError, setCertPdfError] = useState('');
+  const [downloadingStickers, setDownloadingStickers] = useState(false);
+  const [stickerError, setStickerError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab || 'overview');
+      setStickerError('');
     }
   }, [isOpen, initialTab]);
 
@@ -101,6 +106,48 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
   const attachments = attachmentsData?.attachments || [];
   const certItems = woCertData?.items || [];
   const error = queryError ? (queryError.data?.message || queryError.message || 'Error connecting to server') : '';
+
+  const hasFilterItems = useMemo(() => {
+    if (!workOrder) return false;
+    const isFilterEntry = (entry) => {
+      if (!entry) return false;
+      const pt = String(
+        entry?.productType ||
+        entry?.item?.productType ||
+        entry?.itemCategory?.productType ||
+        entry?.itemCategory?.categoryCode ||
+        ''
+      ).trim().toUpperCase();
+      return pt === 'FILTER';
+    };
+
+    if (Array.isArray(workOrder.items) && workOrder.items.length > 0) {
+      return workOrder.items.some((it) => isFilterEntry(it) && Number(it?.productionQuantity ?? 1) > 0);
+    }
+    if (Array.isArray(items) && items.length > 0 && items.some((it) => isFilterEntry(it))) {
+      return true;
+    }
+    if (Array.isArray(certItems) && certItems.some((it) => isFilterEntry(it))) {
+      return true;
+    }
+    return isFilterEntry(workOrder.item) || isFilterEntry(workOrder.orderBOM?.item);
+  }, [workOrder, items, certItems]);
+
+  const handleDownloadStickers = async () => {
+    if (!workOrder?._id || downloadingStickers) return;
+    setStickerError('');
+    setDownloadingStickers(true);
+    try {
+      await downloadWorkOrderStickersPdf(workOrder._id, workOrder.workOrderNo);
+      if (typeof fetchDetail === 'function') {
+        fetchDetail();
+      }
+    } catch (err) {
+      setStickerError(err?.response?.data?.message || err?.message || 'Failed to download Filter Stickers PDF');
+    } finally {
+      setDownloadingStickers(false);
+    }
+  };
 
   const handleOpenAction = (type) => {
     setActionType(type);
@@ -149,6 +196,19 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                   title="Download or Print Client-Format Work Order PDF"
                 >
                   <Printer size={14} style={{ marginRight: '4px' }} /> Print Work Order PDF
+                </Button>
+              )}
+
+              {workOrder && hasFilterItems && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDownloadStickers}
+                  disabled={downloadingStickers}
+                  title="Download Filter Identification Stickers PDF"
+                >
+                  <Download size={14} style={{ marginRight: '4px' }} />
+                  {downloadingStickers ? 'Generating Stickers...' : 'Download Stickers'}
                 </Button>
               )}
 
@@ -213,7 +273,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
           </div>
         }
       >
-        {error && <Alert type="error" message={error} onClose={() => setError('')} />}
+        {error && <Alert type="error" message={error} onClose={() => { }} />}
+        {stickerError && <Alert type="error" message={stickerError} onClose={() => setStickerError('')} />}
 
         {loading ? (
           <div style={{ padding: '30px', textAlign: 'center', color: 'var(--neutral-500)' }}>
@@ -229,8 +290,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                 type="button"
                 onClick={() => setActiveTab('overview')}
                 className={`pb-2.5 px-1 font-semibold text-xs border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'overview'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
                 <Layers size={14} />
@@ -240,8 +301,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                 type="button"
                 onClick={() => setActiveTab('documents')}
                 className={`pb-2.5 px-1 font-semibold text-xs border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'documents'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
                 <FileText size={14} />
@@ -765,8 +826,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                       </h4>
                       <span style={{ fontSize: '11.5px', color: '#64748b' }}>
                         {workOrder.status === 'COMPLETED'
-                            ? 'Work Order completed — manage Pre-Test and PAO Leak Test certificates per eligible item.'
-                            : `Complete Work Order (${workOrder.status}) to enable certificate generation.`}
+                          ? 'Work Order completed — manage Pre-Test, PAO Leak Test, and Coil Test QC inspections and certificates.'
+                          : `Complete Work Order (${workOrder.status}) to enable certificate inspection & generation.`}
                       </span>
                     </div>
 
@@ -779,82 +840,106 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                     ) : certItems.length === 0 ? (
                       <div className="text-xs text-slate-500 py-2">No items available for certificate tracking.</div>
                     ) : (
-                        <div className="space-y-2.5">
-                          {certItems.map((ci) => {
-                            const typeEntries =
-                              Array.isArray(ci.certificateTypes) && ci.certificateTypes.length > 0
-                                ? ci.certificateTypes
-                                : [
-                                  {
-                                    certificateType: ci.applicableCertificateType || 'PRE_TEST',
-                                    certificateName: ci.applicableCertificateName || 'Pre-Test Certificate',
-                                    applicable: ci.applicable,
-                                    eligibilityReason: ci.applicability?.eligibilityReason || '',
-                                    certificateStatus: ci.certificateStatus,
-                                    canGenerate: ci.canGenerate,
-                                    activeCertificate: ci.activeCertificate,
-                                    activeCertificates: ci.activeCertificates || [],
-                                  },
-                                ];
+                      <div className="space-y-2.5">
+                        {certItems.map((ci) => {
+                          const typeEntries =
+                            Array.isArray(ci.certificateTypes) && ci.certificateTypes.length > 0
+                              ? ci.certificateTypes
+                              : [
+                                {
+                                  certificateType: ci.applicableCertificateType || 'PRE_TEST',
+                                  certificateName: ci.applicableCertificateName || 'Pre-Test Certificate',
+                                  applicable: ci.applicable,
+                                  eligibilityReason: ci.applicability?.eligibilityReason || '',
+                                  certificateStatus: ci.certificateStatus,
+                                  canGenerate: ci.canGenerate,
+                                  activeCertificate: ci.activeCertificate,
+                                  activeCertificates: ci.activeCertificates || [],
+                                },
+                              ];
 
-                            return (
-                              <div key={ci.workOrderItemId} className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                                <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                    <span className="font-bold text-slate-900">{ci.itemName || '—'}</span>
-                                    {ci.partCode && (
-                                      <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
-                                        {ci.partCode}
-                                      </span>
-                                    )}
-                                    {ci.euGrade && (
-                                      <span className="text-[11px] text-slate-500">({ci.euGrade})</span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-slate-600 font-medium">
-                                    Qty: <strong className="text-slate-800">{ci.quantity} {ci.uomCode || 'Nos'}</strong>
-                                  </div>
+                          return (
+                            <div key={ci.workOrderItemId} className="border border-slate-200 rounded-lg overflow-hidden bg-white">
+                              <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="font-bold text-slate-900">{ci.itemName || '—'}</span>
+                                  {ci.partCode && (
+                                    <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                                      {ci.partCode}
+                                    </span>
+                                  )}
+                                  {ci.euGrade && (
+                                    <span className="text-[11px] text-slate-500">({ci.euGrade})</span>
+                                  )}
                                 </div>
+                                <div className="text-[11px] text-slate-600 font-medium">
+                                  Qty: <strong className="text-slate-800">{ci.quantity} {ci.uomCode || 'Nos'}</strong>
+                                </div>
+                              </div>
 
-                                <table className="w-full border-collapse text-left text-xs">
-                                  <thead className="bg-slate-50/60 text-slate-600 font-semibold border-b border-slate-100">
-                                    <tr>
-                                      <th className="px-3 py-1.5">Certificate Type</th>
-                                      <th className="px-3 py-1.5">Applicability</th>
-                                      <th className="px-3 py-1.5">Status</th>
-                                      <th className="px-3 py-1.5">Generated Serial No.</th>
-                                      <th className="px-3 py-1.5 text-right">Actions</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100">
-                                    {typeEntries.map((ct) => {
-                                      const certsList = ct.activeCertificates?.length > 0
-                                        ? ct.activeCertificates
-                                        : (ct.activeCertificate ? [ct.activeCertificate] : []);
+                              <table className="w-full border-collapse text-left text-xs">
+                                <thead className="bg-slate-50/60 text-slate-600 font-semibold border-b border-slate-100">
+                                  <tr>
+                                    <th className="px-3 py-1.5">Certificate Type</th>
+                                    <th className="px-3 py-1.5">Applicability</th>
+                                    <th className="px-3 py-1.5">Status</th>
+                                    <th className="px-3 py-1.5">Generated Serial No.</th>
+                                    <th className="px-3 py-1.5 text-right">Actions</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {typeEntries.map((ct, ctIdx) => {
+                                    const certsList = ct.activeCertificates?.length > 0
+                                      ? ct.activeCertificates
+                                      : (ct.activeCertificate ? [ct.activeCertificate] : []);
+                                    const rowUniqueKey = `${ci.workOrderItemId}-${ct.certificateType}-${ct.ahuCoilAssignmentId || ct.coilTypeCode || ctIdx}`;
 
-                                      return (
-                                        <tr key={`${ci.workOrderItemId}-${ct.certificateType}`} className="hover:bg-slate-50/70">
-                                          <td className="px-3 py-2 font-semibold text-slate-800">
-                                            {ct.certificateName || '—'}
-                                          </td>
-                                          <td className="px-3 py-2">
-                                            <div className="flex flex-col items-start gap-0.5">
-                                              <span
-                                                className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${ct.applicable
-                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                                    : 'bg-slate-100 text-slate-600 border-slate-200'
-                                                  }`}
-                                              >
-                                                {ct.applicable ? 'Applicable' : 'Not Applicable'}
+                                    const wf = ct.inspectionWorkflow || ct.coilWorkflow;
+                                    const supportsQcWorkflow = ['PRE_TEST', 'PAO_LEAK_TEST', 'COIL_TEST_CERTIFICATE'].includes(ct.certificateType);
+
+                                    return (
+                                      <tr key={rowUniqueKey} className="hover:bg-slate-50/70">
+                                        <td className="px-3 py-2 font-semibold text-slate-800">
+                                          {ct.certificateName || '—'}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                          <div className="flex flex-col items-start gap-0.5">
+                                            <span
+                                              className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${ct.applicable
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                                                }`}
+                                            >
+                                              {ct.applicable ? 'Applicable' : 'Not Applicable'}
+                                            </span>
+                                            {!ct.applicable && ct.eligibilityReason && (
+                                              <span className="text-[10.5px] text-slate-500">
+                                                {ct.eligibilityReason}
                                               </span>
-                                              {!ct.applicable && ct.eligibilityReason && (
-                                                <span className="text-[10.5px] text-slate-500">
-                                                  {ct.eligibilityReason}
-                                                </span>
-                                              )}
-                                            </div>
-                                          </td>
-                                          <td className="px-3 py-2">
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="px-3 py-2">
+                                          {supportsQcWorkflow && wf && ct.certificateStatus !== 'GENERATED' ? (
+                                            (() => {
+                                              const meta = getCoilWorkflowBadgeMeta(wf.status, wf.overallQcResult);
+                                              return (
+                                                <div className="space-y-0.5">
+                                                  <StatusBadge status={meta.status} label={meta.label} />
+                                                  {wf.requestNumber && (
+                                                    <div className="font-mono text-[10px] text-slate-500">
+                                                      {wf.requestNumber}
+                                                    </div>
+                                                  )}
+                                                  {wf.overallQcResult && wf.overallQcResult !== 'PENDING' && (
+                                                    <div className={`text-[10.5px] font-semibold ${wf.overallQcResult === 'FAILED' ? 'text-red-600' : 'text-emerald-700'}`}>
+                                                      QC: {wf.overallQcResult}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              );
+                                            })()
+                                          ) : (
                                             <StatusBadge
                                               status={ct.certificateStatus}
                                               label={
@@ -867,28 +952,94 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                       : 'Not Generated'
                                               }
                                             />
-                                          </td>
-                                          <td className="px-3 py-2 font-mono text-[11px] text-blue-700 font-semibold">
-                                            {certsList.length > 0 ? (
-                                              <div className="space-y-0.5">
-                                                {certsList.map((c) => (
-                                                  <div key={c._id || c.serialNumber}>
-                                                    {`${c.serialNumber} (${c.certificateNumber})`}
-                                                  </div>
-                                                ))}
-                                                {ci.isSerialized && ct.availableSourceUnits?.length > 0 && (
-                                                  <div className="font-sans text-[10.5px] text-amber-700 font-normal">
-                                                    {ct.availableSourceUnits.length} unit(s) pending
-                                                  </div>
+                                          )}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono text-[11px] text-blue-700 font-semibold">
+                                          {certsList.length > 0 ? (
+                                            <div className="space-y-0.5">
+                                              {certsList.map((c) => (
+                                                <div key={c._id || c.serialNumber}>
+                                                  {`${c.serialNumber} (${c.certificateNumber})`}
+                                                </div>
+                                              ))}
+                                              {ci.isSerialized && ct.availableSourceUnits?.length > 0 && (
+                                                <div className="font-sans text-[10.5px] text-amber-700 font-normal">
+                                                  {ct.availableSourceUnits.length} unit(s) pending
+                                                </div>
+                                              )}
+                                            </div>
+                                          ) : (
+                                            '—'
+                                          )}
+                                        </td>
+                                        <td className="px-3 py-2 text-right">
+                                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                            {supportsQcWorkflow && ct.applicable && workOrder?.status === 'COMPLETED' ? (
+                                              <>
+                                                {canCreateCertificate && ct.canPrepareSpec && (
+                                                  <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <FilePlus2 size={12} className="mr-1" />
+                                                    {wf?.status === 'RETURNED_FOR_CORRECTION'
+                                                      ? 'Revise Spec'
+                                                      : wf?.status === 'DRAFT'
+                                                        ? 'Continue Spec'
+                                                        : 'Prepare Spec'}
+                                                  </Button>
                                                 )}
-                                              </div>
+                                                {wf && ['PENDING_QC', 'QC_IN_PROGRESS', 'QC_SUBMITTED'].includes(wf.status) && (
+                                                  <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <Eye size={12} className="mr-1" />
+                                                    {wf.overallQcResult === 'FAILED' ? 'QC Failed' : 'View QC Status'}
+                                                  </Button>
+                                                )}
+                                                {canCreateCertificate && ct.canGenerate && (
+                                                  <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                      setCertReissueTarget(null);
+                                                      setCertGenerateTarget({
+                                                        workOrderId: ci.workOrderId,
+                                                        workOrderItemId: ci.workOrderItemId,
+                                                        certificateType: ct.certificateType,
+                                                        ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                        coilTypeCode: ct.coilTypeCode,
+                                                      });
+                                                    }}
+                                                  >
+                                                    <FilePlus2 size={12} className="mr-1" />
+                                                    {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
+                                                  </Button>
+                                                )}
+                                              </>
                                             ) : (
-                                              '—'
-                                            )}
-                                          </td>
-                                          <td className="px-3 py-2 text-right">
-                                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                              {canCreateCertificate && ct.canGenerate && (
+                                              canCreateCertificate && ct.canGenerate && (
                                                 <Button
                                                   variant="primary"
                                                   size="sm"
@@ -898,126 +1049,147 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                       workOrderId: ci.workOrderId,
                                                       workOrderItemId: ci.workOrderItemId,
                                                       certificateType: ct.certificateType,
+                                                      ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
+                                                      coilTypeCode: ct.coilTypeCode,
                                                     });
                                                   }}
                                                 >
                                                   <FilePlus2 size={12} className="mr-1" />
                                                   {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
                                                 </Button>
-                                              )}
-                                              {certsList.map((c) => (
-                                                <React.Fragment key={c._id || c.certificateNumber}>
-                                                  <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => setCertViewId(c._id)}
-                                                    title={`View ${c.certificateNumber}`}
-                                                  >
-                                                    <Eye size={12} className="mr-1" />
-                                                    {certsList.length > 1 ? `View (${c.serialNumber})` : 'View'}
-                                                  </Button>
-                                                  <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => handleDownloadCertPdf(c)}
-                                                    disabled={downloadingCertId === c._id}
-                                                    title={`Download ${c.certificateNumber} PDF`}
-                                                  >
-                                                    <Download size={12} className="mr-1" />
-                                                    {downloadingCertId === c._id ? 'Loading...' : 'PDF'}
-                                                  </Button>
-                                                </React.Fragment>
-                                              ))}
-                                            </div>
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
-                              </div>
-                            );
-                          })}
-                        </div>
-                )}
+                                              )
+                                            )}
+                                            {certsList.map((c) => (
+                                              <React.Fragment key={c._id || c.certificateNumber}>
+                                                <Button
+                                                  variant="outline"
+                                                  size="sm"
+                                                  onClick={() => setCertViewId(c._id)}
+                                                  title={`View ${c.certificateNumber}`}
+                                                >
+                                                  <Eye size={12} className="mr-1" />
+                                                  {certsList.length > 1 ? `View (${c.serialNumber})` : 'View'}
+                                                </Button>
+                                                <Button
+                                                  variant="outline"
+                                                  size="sm"
+                                                  onClick={() => handleDownloadCertPdf(c)}
+                                                  disabled={downloadingCertId === c._id}
+                                                  title={`Download ${c.certificateNumber} PDF`}
+                                                >
+                                                  <Download size={12} className="mr-1" />
+                                                  {downloadingCertId === c._id ? 'Loading...' : 'PDF'}
+                                                </Button>
+                                              </React.Fragment>
+                                            ))}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
-
-                    {/* SECTION C — STATUS HISTORY TIMELINE */}
-                    <div style={{ border: '1px solid var(--neutral-200)', borderRadius: '6px', padding: '14px', background: '#fff' }}>
-                      <h4 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--neutral-900)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Clock size={15} /> Status History Log
-                      </h4>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '160px', overflowY: 'auto' }}>
-                        {(!workOrder.statusHistory || workOrder.statusHistory.length === 0) ? (
-                          <div className="text-xs text-slate-500">No status history logged</div>
-                        ) : (
-                          workOrder.statusHistory.map((h, idx) => (
-                            <div key={idx} style={{ fontSize: '11.5px', borderLeft: '2px solid var(--primary-500)', paddingLeft: '8px', marginBottom: '2px' }}>
-                              <div className="flex justify-between items-center">
-                                <StatusBadge status={h.status} />
-                                <span style={{ color: 'var(--neutral-500)', fontSize: '11px' }}>
-                                  {new Date(h.performedAt).toLocaleString('en-GB')}
-                                </span>
-                              </div>
-                              <div style={{ color: 'var(--neutral-700)', marginTop: '2px' }}>
-                                By <strong>{h.performedBy?.username || 'User'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
                   </div>
                 )}
 
-                {/* TAB 2: DOCUMENTS & INVOICES */}
-                {activeTab === 'documents' && (
-                  <WorkOrderAttachmentsSection
-                    workOrderId={workOrderId}
-                    workOrderNo={workOrder.workOrderNo}
-                    attachments={attachments}
-                    loading={attachmentsLoading}
-                    canEdit={canEdit && workOrder.status !== 'CANCELLED'}
-                    onRefresh={fetchAttachments}
-                  />
-                )}
+                {/* SECTION C — STATUS HISTORY TIMELINE */}
+                <div style={{ border: '1px solid var(--neutral-200)', borderRadius: '6px', padding: '14px', background: '#fff' }}>
+                  <h4 style={{ fontSize: '13px', fontWeight: 700, color: 'var(--neutral-900)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Clock size={15} /> Status History Log
+                  </h4>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '160px', overflowY: 'auto' }}>
+                    {(!workOrder.statusHistory || workOrder.statusHistory.length === 0) ? (
+                      <div className="text-xs text-slate-500">No status history logged</div>
+                    ) : (
+                      workOrder.statusHistory.map((h, idx) => (
+                        <div key={idx} style={{ fontSize: '11.5px', borderLeft: '2px solid var(--primary-500)', paddingLeft: '8px', marginBottom: '2px' }}>
+                          <div className="flex justify-between items-center">
+                            <StatusBadge status={h.status} />
+                            <span style={{ color: 'var(--neutral-500)', fontSize: '11px' }}>
+                              {new Date(h.performedAt).toLocaleString('en-GB')}
+                            </span>
+                          </div>
+                          <div style={{ color: 'var(--neutral-700)', marginTop: '2px' }}>
+                            By <strong>{h.performedBy?.username || 'User'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
             )}
-          </Modal>
+
+            {/* TAB 2: DOCUMENTS & INVOICES */}
+            {activeTab === 'documents' && (
+              <WorkOrderAttachmentsSection
+                workOrderId={workOrderId}
+                workOrderNo={workOrder.workOrderNo}
+                attachments={attachments}
+                loading={attachmentsLoading}
+                canEdit={canEdit && workOrder.status !== 'CANCELLED'}
+                onRefresh={fetchAttachments}
+              />
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Edit Modal */}
-        {isEditOpen && workOrder && (
-          <WorkOrderEditModal
-            isOpen={isEditOpen}
-            workOrder={workOrder}
-            onClose={() => setIsEditOpen(false)}
-            onSuccess={(updated) => {
-              setIsEditOpen(false);
-              fetchDetail();
-              if (onWorkOrderUpdated) onWorkOrderUpdated();
-            }}
-          />
-        )}
+      {isEditOpen && workOrder && (
+        <WorkOrderEditModal
+          isOpen={isEditOpen}
+          workOrder={workOrder}
+          onClose={() => setIsEditOpen(false)}
+          onSuccess={(updated) => {
+            setIsEditOpen(false);
+            fetchDetail();
+            if (onWorkOrderUpdated) onWorkOrderUpdated();
+          }}
+        />
+      )}
 
-        {/* Action Modal */}
-        {isActionOpen && actionType && (
-          <WorkOrderActionModal
-            isOpen={isActionOpen}
-            actionType={actionType}
-            workOrder={workOrder}
+      {/* Action Modal */}
+      {isActionOpen && actionType && (
+        <WorkOrderActionModal
+          isOpen={isActionOpen}
+          actionType={actionType}
+          workOrder={workOrder}
+          onClose={() => {
+            setIsActionOpen(false);
+            setActionType(null);
+          }}
+          onSuccess={handleActionSuccess}
+        />
+      )}
+
+      {/* Pre-Test / PAO / Coil Certificate Generation / Reissue Modals */}
+      {(Boolean(certGenerateTarget) || Boolean(certReissueTarget)) && (
+        (certGenerateTarget?.certificateType === 'COIL_TEST_CERTIFICATE' || certReissueTarget?.certificateType === 'COIL_TEST_CERTIFICATE') ? (
+          <CoilTestCertificateModal
+            isOpen={true}
             onClose={() => {
-              setIsActionOpen(false);
-              setActionType(null);
+              setCertGenerateTarget(null);
+              setCertReissueTarget(null);
             }}
-            onSuccess={handleActionSuccess}
+            workOrderId={certGenerateTarget?.workOrderId}
+            workOrderItemId={certGenerateTarget?.workOrderItemId}
+            ahuCoilAssignmentId={certGenerateTarget?.ahuCoilAssignmentId}
+            coilTypeCode={certGenerateTarget?.coilTypeCode}
+            reissueCertificateData={certReissueTarget}
+            onSuccess={(createdCert) => {
+              fetchWoCertificates();
+              fetchDetail();
+              if (createdCert?._id) setCertViewId(createdCert._id);
+            }}
           />
-        )}
-
-        {/* Pre-Test / PAO Certificate Generation / Reissue Modals */}
-        {(Boolean(certGenerateTarget) || Boolean(certReissueTarget)) && (
-        (certGenerateTarget?.certificateType === 'PAO_LEAK_TEST' || certReissueTarget?.certificateType === 'PAO_LEAK_TEST') ? (
+        ) : (certGenerateTarget?.certificateType === 'PAO_LEAK_TEST' || certReissueTarget?.certificateType === 'PAO_LEAK_TEST') ? (
           <PaoLeakTestCertificateModal
             isOpen={true}
             onClose={() => {
@@ -1052,19 +1224,19 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
         )
       )}
 
-        {/* Certificate Detail Modal */}
-        <CertificateDetailModal
-          isOpen={Boolean(certViewId)}
-          onClose={() => setCertViewId(null)}
-          certificateId={certViewId}
-          onReissueClick={(certObj) => {
-            setCertViewId(null);
-            setCertGenerateTarget(null);
-            setCertReissueTarget(certObj);
-          }}
-        />
-      </>
-      );
+      {/* Certificate Detail Modal */}
+      <CertificateDetailModal
+        isOpen={Boolean(certViewId)}
+        onClose={() => setCertViewId(null)}
+        certificateId={certViewId}
+        onReissueClick={(certObj) => {
+          setCertViewId(null);
+          setCertGenerateTarget(null);
+          setCertReissueTarget(certObj);
+        }}
+      />
+    </>
+  );
 };
 
-      export default WorkOrderDetailModal;
+export default WorkOrderDetailModal;
