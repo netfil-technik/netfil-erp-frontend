@@ -11,6 +11,7 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import Modal from '../../components/ui/Modal';
 import { Textarea } from '../../components/ui/FormField';
+import { formatOrderMoney } from '../../utils/purchaseOrderPricing';
 import {
   ArrowLeft,
   Edit,
@@ -48,6 +49,7 @@ const PurchaseEnquiryDetail = () => {
   const canEdit = hasPermission('PURCHASE_ENQUIRY_EDIT');
   const canSend = hasPermission('PURCHASE_ENQUIRY_SEND');
   const canCancel = hasPermission('PURCHASE_ENQUIRY_CANCEL');
+  const canCreatePO = hasPermission('PURCHASE_ORDER_CREATE');
 
   const { data: peData, isLoading: loading, error: queryError } = useGetPurchaseEnquiryByIdQuery(id);
   const [updateStatusMutation, { isLoading: isUpdatingStatus }] = useUpdatePurchaseEnquiryStatusMutation();
@@ -139,6 +141,17 @@ const PurchaseEnquiryDetail = () => {
               >
                 <Edit size={14} className="mr-1.5" />
                 Edit Draft PE
+              </Button>
+            )}
+
+            {canCreatePO && !['DRAFT', 'CANCELLED'].includes(pe.status) && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => navigate(`/purchase-orders/create?enquiryId=${pe._id}`)}
+              >
+                <FileText size={14} className="mr-1.5" />
+                Create Purchase Order
               </Button>
             )}
           </div>
@@ -338,21 +351,21 @@ const PurchaseEnquiryDetail = () => {
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div>
-            <span className="font-semibold text-slate-500 block mb-1">Delivery Requirements:</span>
+            <span className="font-semibold text-slate-500 block mb-1">Delivery Term:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
-              {pe.deliveryRequirements || 'Standard delivery'}
+              {pe.deliveryTerms || pe.deliveryTermSnapshot?.termName || pe.deliveryTerm?.termName || '—'}
             </div>
           </div>
           <div>
-            <span className="font-semibold text-slate-500 block mb-1">Payment Terms:</span>
+            <span className="font-semibold text-slate-500 block mb-1">Payment Term:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
-              {pe.paymentTerms || 'Standard terms'}
+              {pe.paymentTerms || pe.paymentTermSnapshot?.termName || pe.paymentTerm?.termName || '—'}
             </div>
           </div>
           <div>
-            <span className="font-semibold text-slate-500 block mb-1">Delivery Terms (Incoterms):</span>
+            <span className="font-semibold text-slate-500 block mb-1">Delivery Requirement:</span>
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 min-h-[38px]">
-              {pe.deliveryTerms || 'Standard terms'}
+              {pe.deliveryRequirements || pe.deliveryRequirementSnapshot?.termName || pe.deliveryRequirement?.termName || '—'}
             </div>
           </div>
           <div className="md:col-span-3">
@@ -375,20 +388,29 @@ const PurchaseEnquiryDetail = () => {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold text-[11px] uppercase tracking-wider">
                 <th className="px-3 py-2.5 w-10 text-center">#</th>
-                <th className="px-3 py-2.5 w-32">Item Code</th>
+                <th className="px-3 py-2.5 w-32">Item Code / HSN</th>
                 <th className="px-3 py-2.5 min-w-[200px]">Item Description</th>
-                <th className="px-3 py-2.5 w-28 text-right">Requested Qty</th>
-                <th className="px-3 py-2.5 w-24">UOM</th>
-                <th className="px-3 py-2.5 w-32">Required Date</th>
-                <th className="px-3 py-2.5 min-w-[160px]">Specification</th>
-                <th className="px-3 py-2.5 min-w-[140px]">Remarks</th>
+                <th className="px-3 py-2.5 w-24 text-right">Qty</th>
+                <th className="px-3 py-2.5 w-20">UOM</th>
+                <th className="px-3 py-2.5 w-28 text-right">Approved Price</th>
+                <th className="px-3 py-2.5 w-20 text-right">Disc %</th>
+                <th className="px-3 py-2.5 w-24 text-right">Disc Amt</th>
+                <th className="px-3 py-2.5 w-28 text-right">Net Amt</th>
+                <th className="px-3 py-2.5 w-28">Required Date</th>
+                <th className="px-3 py-2.5 min-w-[140px]">Specification</th>
+                <th className="px-3 py-2.5 min-w-[120px]">Remarks</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {(pe.items || []).map((item, idx) => (
                 <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
                   <td className="px-3 py-2.5 text-center text-slate-400 font-medium">{idx + 1}</td>
-                  <td className="px-3 py-2.5 font-mono font-semibold text-slate-800">{item.itemCode || item.item?.itemCode || '—'}</td>
+                  <td className="px-3 py-2.5 font-mono font-semibold text-slate-800">
+                    <div>{item.itemCode || item.item?.itemCode || '—'}</div>
+                    {(item.hsnCode || item.item?.hsnCode) && (
+                      <div className="text-[10.5px] font-normal text-slate-500">HSN: {item.hsnCode || item.item?.hsnCode}</div>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5">
                     <div className="font-semibold text-slate-900">{item.itemName || item.item?.itemName || '—'}</div>
                   </td>
@@ -397,6 +419,20 @@ const PurchaseEnquiryDetail = () => {
                   </td>
                   <td className="px-3 py-2.5 font-semibold text-slate-700">
                     {item.uomCode || item.uom?.uomCode || '—'}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono">
+                    {item.approvedUnitPrice !== null && item.approvedUnitPrice !== undefined
+                      ? formatOrderMoney(item.approvedUnitPrice, pe.currency)
+                      : 'Unapproved'}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono">
+                    {Number(item.discountPercentage) || 0}%
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-amber-700">
+                    {formatOrderMoney(Number(item.discountAmount) || 0, pe.currency)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-900">
+                    {formatOrderMoney(Number(item.netAmount) || 0, pe.currency)}
                   </td>
                   <td className="px-3 py-2.5 text-slate-600">
                     {item.requiredDate ? new Date(item.requiredDate).toLocaleDateString('en-GB') : '—'}
@@ -416,7 +452,11 @@ const PurchaseEnquiryDetail = () => {
                 <td className="px-3 py-2.5 text-right text-sm text-blue-700">
                   {totalRequestedQty.toLocaleString('en-IN')}
                 </td>
-                <td colSpan={4}></td>
+                <td colSpan={4} className="px-3 py-2.5 text-right">Net Taxable Total:</td>
+                <td className="px-3 py-2.5 text-right font-mono text-blue-700">
+                  {formatOrderMoney(Number(pe.taxableAmount) || 0, pe.currency)}
+                </td>
+                <td colSpan={3}></td>
               </tr>
             </tfoot>
           </table>

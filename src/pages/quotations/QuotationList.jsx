@@ -74,6 +74,7 @@ const QuotationList = () => {
   const [statusFilter, setStatusFilter] = useState(urlStatus || 'all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [relationshipFilter, setRelationshipFilter] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [followUpFrom, setFollowUpFrom] = useState('');
@@ -103,6 +104,7 @@ const QuotationList = () => {
     if (statusFilter !== 'all') p.status = statusFilter;
     if (typeFilter !== 'all') p.quotationType = typeFilter;
     if (categoryFilter !== 'all') p.quotationCategory = categoryFilter;
+    if (relationshipFilter !== 'all') p.quotationRelationship = relationshipFilter;
     if (fromDate) p.from = fromDate;
     if (toDate) p.to = toDate;
     if (followUpFrom) p.followUpFrom = followUpFrom;
@@ -121,6 +123,7 @@ const QuotationList = () => {
     statusFilter,
     typeFilter,
     categoryFilter,
+    relationshipFilter,
     fromDate,
     toDate,
     followUpFrom,
@@ -137,7 +140,11 @@ const QuotationList = () => {
     isLoading: loading,
     error: queryError,
     refetch: refetchQuotations,
-  } = useGetQuotationsQuery(queryParams);
+  } = useGetQuotationsQuery(queryParams, {
+    refetchOnMountOrArgChange: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  });
 
   const {
     data: remindersData,
@@ -177,6 +184,7 @@ const QuotationList = () => {
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState(null);
+  const [childCreationContext, setChildCreationContext] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [selectedQuotation, setSelectedQuotation] = useState(null);
   const [isAmendmentOpen, setIsAmendmentOpen] = useState(false);
@@ -200,6 +208,8 @@ const QuotationList = () => {
     setDeadlineTo('');
     setDeadlineStatus('all');
     setHasPendingFollowUp('all');
+    setCategoryFilter('all');
+    setRelationshipFilter('all');
     setPage(1);
   };
 
@@ -461,7 +471,7 @@ const QuotationList = () => {
         key: 'quotationType',
         header: 'Type / Category',
         render: (_, row) => (
-          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
             <span
               className={`badge ${
                 row.quotationType === 'export' ? 'badge-warning' : 'badge-secondary'
@@ -471,11 +481,47 @@ const QuotationList = () => {
               {row.quotationType}
             </span>
             <span
-              className="inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold bg-blue-50 text-blue-700 border border-blue-200"
-              style={{ textTransform: 'capitalize', fontSize: '11px' }}
+              className={`inline-flex items-center px-2 py-0.5 rounded text-[11.5px] font-semibold border ${row.quotationCategory === 'spare'
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : row.quotationCategory === 'service'
+                  ? 'bg-sky-50 text-sky-700 border-sky-200'
+                  : 'bg-blue-50 text-blue-700 border-blue-200'
+                }`}
+              style={{ fontSize: '11px' }}
             >
-              {row.quotationCategory}
+              {row.quotationCategory === 'spare'
+                ? 'Spare Part'
+                : row.quotationCategory === 'service'
+                  ? 'Service'
+                  : 'Product'}
             </span>
+            {row.parentQuotation ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const pId = row.parentQuotation?._id || row.parentQuotation;
+                  if (pId) {
+                    setSelectedQuotation({ _id: pId, quotationNo: row.parentQuotation?.quotationNo });
+                    setIsDetailOpen(true);
+                  }
+                }}
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                title={`Child of Product Quotation ${row.parentQuotation?.quotationNo || ''}`}
+              >
+                Child{row.parentQuotation?.quotationNo ? ` • ${row.parentQuotation.quotationNo}` : ''}
+              </button>
+            ) : (row.quotationRelationship === 'PARENT' || Number(row.childCount) > 0) ? (
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                title={`${row.childCount || ''} linked child quotation(s)`}
+              >
+                Parent{Number(row.childCount) > 0 ? ` (${row.childCount})` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                Standalone
+              </span>
+            )}
           </div>
         ),
       },
@@ -1024,13 +1070,32 @@ const QuotationList = () => {
 
               <Select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                style={{ width: '120px' }}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
+                style={{ width: '135px' }}
+                aria-label="Filter by Quotation Category"
               >
                 <option value="all">All Categories</option>
                 <option value="product">Product</option>
+                <option value="spare_part">Spare Part</option>
                 <option value="service">Service</option>
-                <option value="spare">Spare</option>
+              </Select>
+
+              <Select
+                value={relationshipFilter}
+                onChange={(e) => {
+                  setRelationshipFilter(e.target.value);
+                  setPage(1);
+                }}
+                style={{ width: '165px' }}
+                aria-label="Filter by Quotation Relationship"
+              >
+                <option value="all">All Relationships</option>
+                <option value="PARENT">Parent Quotations</option>
+                <option value="CHILD">Child Quotations</option>
+                <option value="STANDALONE">Standalone Quotations</option>
               </Select>
             </div>
 
@@ -1142,7 +1207,7 @@ const QuotationList = () => {
                   <Filter size={14} style={{ marginRight: '4px' }} /> Apply
                 </Button>
 
-                {(fromDate || toDate || followUpFrom || followUpTo || deadlineFrom || deadlineTo || deadlineStatus !== 'all' || hasPendingFollowUp !== 'all') && (
+                {(fromDate || toDate || followUpFrom || followUpTo || deadlineFrom || deadlineTo || deadlineStatus !== 'all' || hasPendingFollowUp !== 'all' || categoryFilter !== 'all' || relationshipFilter !== 'all') && (
                   <Button
                     type="button"
                     variant="ghost"
@@ -1182,13 +1247,21 @@ const QuotationList = () => {
         <QuotationFormModal
           isOpen={isFormOpen}
           quotation={editingQuotation}
+          initialParentQuotation={childCreationContext?.parentQuotation || null}
+          initialCategory={childCreationContext?.category || null}
           onClose={() => {
             setIsFormOpen(false);
             setEditingQuotation(null);
+            setChildCreationContext(null);
           }}
           onSuccess={() => {
             setIsFormOpen(false);
             setEditingQuotation(null);
+            if (childCreationContext?.returnToParentDetail && childCreationContext?.parentQuotation) {
+              setSelectedQuotation(childCreationContext.parentQuotation);
+              setIsDetailOpen(true);
+            }
+            setChildCreationContext(null);
             refetchQuotations();
             refetchReminders();
           }}
@@ -1206,13 +1279,32 @@ const QuotationList = () => {
           }}
           onEdit={(q) => {
             setIsDetailOpen(false);
+            setChildCreationContext(null);
             setEditingQuotation(q);
             setIsFormOpen(true);
+          }}
+          onCreateChildQuotation={(parentQ, childCatSlug) => {
+            setIsDetailOpen(false);
+            setEditingQuotation(null);
+            setChildCreationContext({
+              parentQuotation: parentQ,
+              category: childCatSlug,
+              returnToParentDetail: true,
+            });
+            setIsFormOpen(true);
+          }}
+          onSelectQuotation={(targetIdOrObj) => {
+            const nextId = typeof targetIdOrObj === 'object' ? targetIdOrObj?._id : targetIdOrObj;
+            if (nextId) {
+              setSelectedQuotation({ _id: nextId });
+              setIsDetailOpen(true);
+            }
           }}
           onRelease={() => {
             refetchQuotations();
             refetchReminders();
           }}
+          canCreate={canCreate}
           canEdit={canEdit}
           canRelease={canRelease}
           canAmend={canAmend}

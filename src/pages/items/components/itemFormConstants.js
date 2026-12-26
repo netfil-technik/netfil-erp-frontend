@@ -10,13 +10,21 @@ export const PRODUCT_TYPE_TO_ITEM_TYPE = {
 // Fixed predefined system category codes
 export const FIXED_CATEGORY_CODES = ['RAW', 'FILTER', 'COIL', 'AHU'];
 
-// 4 Selectable Item Groups for Step 1
+// 4 Selectable Item Groups for Step 1 (AHU, Filter, Coil, Raw Material)
 export const ITEM_GROUP_CARDS = [
+  {
+    id: 'AHU',
+    name: 'AHU',
+    productType: 'AHU',
+    description: 'Air Handling Unit modular ventilation equipment (opens AHU Master).',
+    icon: Wind,
+    color: 'indigo'
+  },
   {
     id: 'FILTER',
     name: 'Filter',
     productType: 'FILTER',
-    description: 'Air filter elements with standard filter grades and construction options.',
+    description: 'Air filter elements with filter grades and construction options (opens Filter Master).',
     icon: Filter,
     color: 'blue'
   },
@@ -29,14 +37,6 @@ export const ITEM_GROUP_CARDS = [
     color: 'cyan'
   },
   {
-    id: 'AHU',
-    name: 'AHU',
-    productType: 'AHU',
-    description: 'Air Handling Unit modular ventilation equipment.',
-    icon: Wind,
-    color: 'indigo'
-  },
-  {
     id: 'RAW_ITEM',
     name: 'Raw Material',
     productType: 'RAW_ITEM',
@@ -45,6 +45,31 @@ export const ITEM_GROUP_CARDS = [
     color: 'amber'
   }
 ];
+
+export const isPurchaserUser = (user) => {
+  if (!user) return false;
+  const rolesArray = user.roles || (user.role ? [user.role] : []);
+  const isAdminUser = rolesArray.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '');
+    return name === 'admin' || name === 'superadmin' || name === 'administrator';
+  });
+  if (isAdminUser) return false;
+
+  const hasPurchaserRole = rolesArray.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    return /\b(purchas|procure)/.test(name);
+  });
+  const designation = (user.employee?.designation || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  return hasPurchaserRole || /\b(purchas|procure)/.test(designation);
+};
 
 // Temperature ranges and reference adhesive and gasket MOC mappings per requirements
 // Range string must be stored as the range itself (e.g. 20–70 °C), NOT converted to a number.
@@ -277,4 +302,115 @@ export const formatVariantOptionLabel = (v) => {
   const foldsText = /folds?$/i.test(folds) ? folds : `${folds} Folds`;
   return `${filterClass} | ${foldsText}`;
 };
+
+export const normalizeMocInputValue = (val) =>
+  String(val ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+export const normalizeMocCompareKey = (val) =>
+  normalizeMocInputValue(val).toLowerCase();
+
+export const mergeRawMaterialMocOptions = (...lists) => {
+  const byKey = new Map();
+  lists.forEach((list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((entry) => {
+      if (!entry) return;
+      const mocName = normalizeMocInputValue(entry.mocName ?? entry.name ?? '');
+      if (!mocName) return;
+      if (entry.status && entry.status !== 'active') return;
+      const key = normalizeMocCompareKey(mocName);
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          _id: entry._id || '',
+          mocName,
+          normalizedMocName: entry.normalizedMocName || key,
+          status: entry.status || 'active',
+        });
+      }
+    });
+  });
+  return Array.from(byKey.values()).sort((a, b) => a.mocName.localeCompare(b.mocName));
+};
+
+export const hasRawMaterialCreateAccess = (user) => {
+  if (!user) return false;
+  const userOverrides = (user.permissions || []).filter((entry) => {
+    const code = typeof entry?.permission === 'string'
+      ? entry.permission
+      : entry?.permission?.permissionCode;
+    return code === 'RAW_MATERIAL_CREATE';
+  });
+  if (userOverrides.some((entry) => entry.effect === 'DENY')) return false;
+  if (userOverrides.some((entry) => entry.effect === 'ALLOW')) return true;
+
+  const roles = user.roles || (user.role ? [user.role] : []);
+  const isAdmin = roles.some((role) => {
+    const name = (typeof role === 'string' ? role : role?.roleName || '')
+      .toLowerCase()
+      .replace(/[\s_-]+/g, '');
+    return name === 'admin' || name === 'superadmin' || name === 'administrator';
+  });
+  if (isAdmin) return true;
+
+  return roles.some((role) =>
+    role?.permissions?.some((perm) => {
+      const code = typeof perm === 'string' ? perm : perm?.permissionCode;
+      return code === 'RAW_MATERIAL_CREATE';
+    })
+  );
+};
+
+export const RAW_MATERIAL_PCAT_REQUIRED_MESSAGE =
+  'P-Cat document is required to add a Raw Material.';
+export const RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE =
+  'Only PDF files are allowed for P-Cat document.';
+export const RAW_MATERIAL_PCAT_MAX_BYTES = 15 * 1024 * 1024;
+
+export const ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE =
+  'No. of Items Per Purchase Unit must be a numeric value greater than 0.';
+
+export const validateItemPerPurchaseUnit = (value) => {
+  if (
+    value === '' ||
+    value === null ||
+    value === undefined ||
+    typeof value === 'boolean' ||
+    String(value).trim() === ''
+  ) {
+    return { valid: false, message: ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE };
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return { valid: false, message: ITEM_PER_PURCHASE_UNIT_INVALID_MESSAGE };
+  }
+  return { valid: true, message: '' };
+};
+
+export const validateRawMaterialPCatFile = (file) => {
+  if (!file) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_REQUIRED_MESSAGE };
+  }
+
+  const fileName = String(file.name || '').trim().toLowerCase();
+  const mimeType = String(file.type || '').trim().toLowerCase();
+  const hasPdfExt = fileName.endsWith('.pdf');
+  const isPdfMime = !mimeType || mimeType === 'application/pdf' || mimeType === 'application/x-pdf';
+
+  if (!hasPdfExt || !isPdfMime) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE };
+  }
+
+  if (typeof file.size === 'number' && file.size === 0) {
+    return { valid: false, message: RAW_MATERIAL_PCAT_INVALID_TYPE_MESSAGE };
+  }
+
+  if (typeof file.size === 'number' && file.size > RAW_MATERIAL_PCAT_MAX_BYTES) {
+    return { valid: false, message: 'P-Cat document file size must not exceed 15 MB.' };
+  }
+
+  return { valid: true, message: '' };
+};
+
 

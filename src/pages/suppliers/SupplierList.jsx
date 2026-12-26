@@ -146,6 +146,10 @@ const SupplierList = () => {
       const state = (supplier.state || '').toLowerCase();
       const gstin = (supplier.gstin || '').toLowerCase();
       const pan = (supplier.pan || '').toLowerCase();
+      const rawMatMatch = Array.isArray(supplier.rawMaterials) && supplier.rawMaterials.some((m) =>
+        (m?.itemCode || '').toLowerCase().includes(term) ||
+        (m?.itemName || '').toLowerCase().includes(term)
+      );
 
       return (
         code.includes(term) ||
@@ -157,7 +161,8 @@ const SupplierList = () => {
         city.includes(term) ||
         state.includes(term) ||
         gstin.includes(term) ||
-        pan.includes(term)
+        pan.includes(term) ||
+        rawMatMatch
       );
     });
   }, [suppliers, searchTerm, statusFilter, approvalFilter]);
@@ -262,6 +267,49 @@ const SupplierList = () => {
             )}
             {pan && (
               <span className="font-mono text-[10.5px] text-slate-500">PAN: {pan}</span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'rawMaterials',
+      header: 'Associated Raw Materials',
+      width: '220px',
+      render: (val) => {
+        const materials = Array.isArray(val) ? val : [];
+        if (materials.length === 0) {
+          return <span className="text-xs text-slate-400">—</span>;
+        }
+        const preview = materials.slice(0, 2);
+        const remainingCount = materials.length - preview.length;
+        const fullTooltip = materials
+          .map((m) => (m?.itemCode && m?.itemName ? `${m.itemCode} — ${m.itemName}` : m?.itemCode || m?.itemName || ''))
+          .filter(Boolean)
+          .join('\n');
+
+        return (
+          <div className="flex flex-wrap items-center gap-1 max-w-[210px]" title={fullTooltip}>
+            {preview.map((mat, idx) => (
+              <span
+                key={mat?._id || `${mat?.itemCode || 'rm'}-${idx}`}
+                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium border max-w-[125px] truncate ${
+                  mat?.status === 'inactive'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-blue-50 text-blue-800 border-blue-200'
+                }`}
+                title={mat?.itemCode && mat?.itemName ? `${mat.itemCode} — ${mat.itemName}` : (mat?.itemName || mat?.itemCode)}
+              >
+                {mat?.itemCode || mat?.itemName}
+              </span>
+            ))}
+            {remainingCount > 0 && (
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-semibold bg-slate-100 text-slate-700 border border-slate-200"
+                title={fullTooltip}
+              >
+                +{remainingCount} more
+              </span>
             )}
           </div>
         );
@@ -438,7 +486,7 @@ const SupplierList = () => {
           <div className="relative w-full sm:w-[380px] md:w-[420px]">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <Input
-              placeholder="Search supplier code, name, contact, phone, email, city, GSTIN..."
+              placeholder="Search supplier code, name, contact, phone, email, city, GSTIN, raw material..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{ paddingLeft: '28px', height: '32px', fontSize: '12px' }}

@@ -8,14 +8,8 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
 import { FormField, Input, Select } from '../../components/ui/FormField';
+import { isSystemInternalCategoryCode } from '../../utils/itemCategoryHelpers';
 import { Layers } from 'lucide-react';
-
-const FIXED_CATEGORIES = [
-  { code: 'RAW', name: 'Raw', desc: 'Raw material category' },
-  { code: 'FILTER', name: 'Filter', desc: 'Filter product category' },
-  { code: 'COIL', name: 'Coil', desc: 'Coil product category' },
-  { code: 'AHU', name: 'AHU', desc: 'Air Handling Unit category' },
-];
 
 const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
   const isEditMode = !!category;
@@ -30,8 +24,19 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
 
   const itemGroups = useMemo(() => {
     const list = groupsRes?.itemGroups || groupsRes?.groups || [];
-    return Array.isArray(list) ? list.filter((g) => g.status === 'active') : [];
-  }, [groupsRes]);
+    const active = Array.isArray(list) ? list.filter((g) => g.status === 'active') : [];
+    const existingGroup = category?.itemGroup;
+    if (
+      isEditMode &&
+      existingGroup &&
+      typeof existingGroup === 'object' &&
+      existingGroup._id &&
+      !active.some((g) => String(g._id) === String(existingGroup._id))
+    ) {
+      return [...active, existingGroup];
+    }
+    return active;
+  }, [groupsRes, isEditMode, category]);
 
   const [formData, setFormData] = useState({
     categoryCode: '',
@@ -77,25 +82,13 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
     }));
   };
 
-  const handleSelectPreset = (preset) => {
-    const matchedGroup = itemGroups.find(
-      (g) =>
-        (g.groupName || '').toUpperCase() === preset.name.toUpperCase() ||
-        (g.groupCode || '').toUpperCase() === preset.code.toUpperCase()
-    );
-
-    setFormData((prev) => ({
-      ...prev,
-      categoryCode: preset.code,
-      categoryName: preset.name,
-      itemGroup: matchedGroup?._id || prev.itemGroup,
-      description: prev.description || preset.desc,
-    }));
-  };
-
   const validate = () => {
-    if (!formData.categoryCode.trim()) {
+    const trimmedCode = formData.categoryCode.trim().toUpperCase();
+    if (!trimmedCode) {
       return 'Category Code is required.';
+    }
+    if (isSystemInternalCategoryCode(trimmedCode)) {
+      return `Category Code '${trimmedCode}' is reserved for an internal system sequence.`;
     }
     if (!formData.categoryName.trim()) {
       return 'Category Name is required.';
@@ -117,20 +110,28 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
       return;
     }
 
+    const payload = {
+      categoryCode: formData.categoryCode.trim().toUpperCase(),
+      categoryName: formData.categoryName.trim(),
+      itemGroup: formData.itemGroup,
+      description: (formData.description || '').trim(),
+      status: formData.status,
+    };
+
     setSubmitting(true);
     setErrorMessage('');
     setSuccessMessage('');
 
     try {
       if (isEditMode) {
-        await updateItemCategoryMutation({ id: category._id, ...formData }).unwrap();
+        await updateItemCategoryMutation({ id: category._id, ...payload }).unwrap();
         setSuccessMessage('Item category updated successfully!');
         setTimeout(() => {
           if (onSuccess) onSuccess();
           onClose();
         }, 800);
       } else {
-        await createItemCategoryMutation(formData).unwrap();
+        await createItemCategoryMutation(payload).unwrap();
         setSuccessMessage('Item category created successfully!');
         setTimeout(() => {
           if (onSuccess) onSuccess();
@@ -149,7 +150,7 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditMode ? `Edit Item Category (${formData.categoryCode})` : 'Add New Item Category'}
+      title={isEditMode ? `Edit Item Category (${formData.categoryCode})` : 'Add Item Category'}
       maxWidth="520px"
       footer={
         <>
@@ -175,31 +176,16 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
           </div>
         )}
 
-        {/* Quick select presets for predefined fixed categories */}
+        {/* Informational note on category setup */}
         {!isEditMode && (
-          <div style={{ gridColumn: 'span 2' }} className="mb-2 p-3 bg-slate-50 border border-slate-200 rounded-lg">
-            <div className="text-xs font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
+          <div style={{ gridColumn: 'span 2' }} className="mb-1 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+            <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
               <Layers size={14} className="text-blue-600" />
-              <span>Predefined Fixed System Categories:</span>
+              <span>Item Category Setup</span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {FIXED_CATEGORIES.map((preset) => {
-                const isSelected = formData.categoryCode === preset.code;
-                return (
-                  <button
-                    key={preset.code}
-                    type="button"
-                    onClick={() => handleSelectPreset(preset)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all border ${isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50/50'
-                      }`}
-                  >
-                    {preset.name} ({preset.code})
-                  </button>
-                );
-              })}
-            </div>
+            <p className="text-[11.5px] text-slate-600 mt-1">
+              Add a new Item Category under an Item Group and configure its code, name, status, and description.
+            </p>
           </div>
         )}
 
@@ -214,29 +200,38 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
             <option value="">-- Select Item Group --</option>
             {itemGroups.map((g) => (
               <option key={g._id} value={g._id}>
-                {g.groupName} ({g.groupCode})
+                {g.groupName} ({g.groupCode}){g.status === 'inactive' ? ' — Inactive' : ''}
               </option>
             ))}
           </Select>
         </FormField>
 
         {/* Category Code Input */}
-        <FormField label="Category Code" required fullWidth helperText="Unique code identifier (e.g. RAW, FILTER, COIL, AHU)">
+        <FormField
+          label="Category Code"
+          required
+          fullWidth
+          helperText={
+            isEditMode
+              ? 'Unique code identifier. Code changes are blocked if items or orders depend on this category.'
+              : 'Unique uppercase code identifier (e.g. PRE_FILTER, GASKET)'
+          }
+        >
           <Input
             name="categoryCode"
-            placeholder="e.g. RAW"
+            placeholder="e.g. PRE_FILTER"
             value={formData.categoryCode}
             onChange={handleChange}
             disabled={submitting}
-            autoFocus
+            autoFocus={!isEditMode}
           />
         </FormField>
 
         {/* Category Name Input */}
-        <FormField label="Category Name" required fullWidth helperText="Descriptive name (e.g. Raw, Filter, Coil, AHU)">
+        <FormField label="Category Name" required fullWidth helperText="Unique descriptive name (e.g. Pre-Filters, Aluminum Media)">
           <Input
             name="categoryName"
-            placeholder="e.g. Raw"
+            placeholder="e.g. Pre-Filters"
             value={formData.categoryName}
             onChange={handleChange}
             disabled={submitting}
@@ -260,7 +255,7 @@ const ItemCategoryFormModal = ({ category, isOpen, onClose, onSuccess }) => {
         <FormField label="Description" fullWidth helperText="Optional usage details or scope for this category">
           <Input
             name="description"
-            placeholder="e.g. Standard manufacturing category"
+            placeholder="e.g. Custom category for pre-filtration components"
             value={formData.description}
             onChange={handleChange}
             disabled={submitting}

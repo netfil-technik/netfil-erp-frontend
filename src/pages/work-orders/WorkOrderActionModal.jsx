@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
-import { FormField, Textarea } from '../../components/ui/FormField';
+import { FormField, Input, Textarea } from '../../components/ui/FormField';
 import {
   useReleaseWorkOrderMutation,
   useStartWorkOrderMutation,
@@ -12,6 +12,7 @@ import {
 
 const WorkOrderActionModal = ({ isOpen, actionType, workOrder, onClose, onSuccess }) => {
   const [remarks, setRemarks] = useState('');
+  const [serialMap, setSerialMap] = useState({});
   const [error, setError] = useState('');
 
   const [releaseWorkOrder, { isLoading: releasing }] = useReleaseWorkOrderMutation();
@@ -25,6 +26,17 @@ const WorkOrderActionModal = ({ isOpen, actionType, workOrder, onClose, onSucces
     if (!isOpen || !actionType) return;
     setError('');
     setRemarks('');
+    if (actionType === 'COMPLETE' && Array.isArray(workOrder?.items)) {
+      const init = {};
+      workOrder.items.forEach((it) => {
+        if (it?._id) {
+          init[String(it._id)] = Array.isArray(it.serialNumbers) ? it.serialNumbers.join(', ') : '';
+        }
+      });
+      setSerialMap(init);
+    } else {
+      setSerialMap({});
+    }
   }, [isOpen, actionType, workOrder]);
 
   const getModalConfig = () => {
@@ -79,7 +91,19 @@ const WorkOrderActionModal = ({ isOpen, actionType, workOrder, onClose, onSucces
       } else if (actionType === 'START') {
         res = await startWorkOrder({ id: workOrder._id, data: { remarks } }).unwrap();
       } else if (actionType === 'COMPLETE') {
-        res = await completeWorkOrder({ id: workOrder._id, data: { remarks } }).unwrap();
+        const itemSerialNumbers = Object.entries(serialMap)
+          .filter(([, val]) => String(val || '').trim() !== '')
+          .map(([workOrderItemId, val]) => ({
+            workOrderItemId,
+            serialNumbers: String(val)
+              .split(/[\n,;]+/)
+              .map((s) => s.trim())
+              .filter(Boolean),
+          }));
+        res = await completeWorkOrder({
+          id: workOrder._id,
+          data: { remarks, ...(itemSerialNumbers.length > 0 ? { itemSerialNumbers } : {}) },
+        }).unwrap();
       } else if (actionType === 'CANCEL') {
         res = await cancelWorkOrder({ id: workOrder._id, data: { remarks } }).unwrap();
       }
@@ -117,6 +141,29 @@ const WorkOrderActionModal = ({ isOpen, actionType, workOrder, onClose, onSucces
 
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <p style={{ fontSize: '13.5px', color: 'var(--neutral-700)' }}>{config.confirmMsg}</p>
+
+        {actionType === 'COMPLETE' && Array.isArray(workOrder?.items) && workOrder.items.length > 0 && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-800">
+              Item Serial Numbers (Optional — used for Certificate traceability)
+            </div>
+            {workOrder.items.map((it, idx) => (
+              <FormField
+                key={it._id || idx}
+                label={`${it.itemName || it.description || `Item ${idx + 1}`} (Qty: ${it.productionQuantity})`}
+              >
+                <Input
+                  value={serialMap[String(it._id)] || ''}
+                  onChange={(e) =>
+                    setSerialMap((prev) => ({ ...prev, [String(it._id)]: e.target.value }))
+                  }
+                  placeholder="Comma-separated Sr. Nos. (e.g. SN-001, SN-002)"
+                  disabled={loading}
+                />
+              </FormField>
+            ))}
+          </div>
+        )}
 
         <FormField label="Remarks / Action Comments">
           <Textarea

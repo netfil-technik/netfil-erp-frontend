@@ -34,9 +34,12 @@ import {
   FileEdit,
   XCircle,
   Archive,
-  Paperclip
+  Paperclip,
+  Download
 } from 'lucide-react';
 import PurchaseOrderPCatModal from './PurchaseOrderPCatModal';
+import { formatOrderMoney } from '../../utils/purchaseOrderPricing';
+import { downloadPurchaseOrderPdf } from '../../services/purchaseOrderService';
 
 const PO_TYPE_LABELS = {
   GENERAL_PO: 'General PO',
@@ -353,7 +356,7 @@ const PurchaseOrderList = () => {
         align: 'right',
         render: (val, row) => (
           <div className="text-right font-bold text-slate-900">
-            {row.currency || '₹'} {(Number(val) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {formatOrderMoney(val, row.currency)}
           </div>
         )
       },
@@ -400,6 +403,16 @@ const PurchaseOrderList = () => {
               title="View Details"
             >
               <Eye size={13} className="mr-1" /> View
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => downloadPurchaseOrderPdf(row._id)}
+              title="Download PO PDF"
+              className="text-emerald-700 hover:bg-emerald-50"
+            >
+              <Download size={13} className="mr-1" /> PDF
             </Button>
 
             <Button

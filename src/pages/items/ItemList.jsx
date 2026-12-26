@@ -12,8 +12,11 @@ import {
   getVisibleListingFilters,
   handleItemTypeFilterChange,
   buildItemListingQueryArgs,
-  hasActiveListingFilters
+  hasActiveListingFilters,
+  formatItemCodeWithCategory,
+  getProductTypeBadgeConfig,
 } from '../../utils/itemListingFilters';
+import { resolveCatalogPriceDisplay } from '../../utils/rawMaterialPriceHelper';
 import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
@@ -44,8 +47,8 @@ import {
   X
 } from 'lucide-react';
 
-const ItemList = () => {
-  const { hasPermission } = useAuth();
+const ItemList = ({ onOpenAhuCatalog = null, onOpenFilterCatalog = null }) => {
+  const { hasPermission, user = null, isAdmin = false } = useAuth();
 
   const canCreate = hasPermission('ITEM_CREATE');
   const canEdit = hasPermission('ITEM_EDIT');
@@ -188,7 +191,9 @@ const ItemList = () => {
           imageUrl: res.imageUrl,
           imagePublicId: res.imagePublicId || '',
         }));
-        setSuccessMessage(`Image updated successfully for ${imageModalItem.itemCode}`);
+        setSuccessMessage(
+          `Image updated successfully for ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`
+        );
       } else {
         setImageModalError(res.message || 'Failed to replace image.');
       }
@@ -213,7 +218,9 @@ const ItemList = () => {
           imageUrl: '',
           imagePublicId: '',
         }));
-        setSuccessMessage(`Image removed for ${imageModalItem.itemCode}`);
+        setSuccessMessage(
+          `Image removed for ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`
+        );
       } else {
         setImageModalError(res.message || 'Failed to remove image.');
       }
@@ -239,7 +246,8 @@ const ItemList = () => {
     setSuccessMessage('');
     try {
       const res = await deleteItemMutation(itemToDelete._id).unwrap();
-      setSuccessMessage(res.message || `Item "${itemToDelete.itemName}" (${itemToDelete.itemCode}) deleted successfully.`);
+      const displayCode = formatItemCodeWithCategory(itemToDelete.itemCode, itemToDelete.itemCategory?.categoryCode);
+      setSuccessMessage(res.message || `Item "${itemToDelete.itemName}" (${displayCode}) deleted successfully.`);
       setIsDeleteDialogOpen(false);
       setItemToDelete(null);
     } catch (err) {
@@ -322,9 +330,9 @@ const ItemList = () => {
       key: 'itemCode',
       header: 'Item Code',
       width: '140px',
-      render: (val) => (
+      render: (val, row) => (
         <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded border border-blue-200/80 inline-block shadow-2xs">
-          {val}
+          {formatItemCodeWithCategory(val, row?.itemCategory?.categoryCode)}
         </span>
       ),
     },
@@ -346,14 +354,7 @@ const ItemList = () => {
       header: 'Product Type',
       width: '120px',
       render: (val, row) => {
-        const type = val || (row.filterGrade ? 'FILTER' : 'RAW_ITEM');
-        const labels = {
-          RAW_ITEM: { text: 'Raw Item', color: 'bg-slate-100 text-slate-700 border-slate-200' },
-          FILTER: { text: 'Filter', color: 'bg-blue-50 text-blue-700 border-blue-200' },
-          COIL: { text: 'Coil', color: 'bg-amber-50 text-amber-800 border-amber-200' },
-          AHU: { text: 'AHU', color: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-        };
-        const style = labels[type] || labels.RAW_ITEM;
+        const style = getProductTypeBadgeConfig(val, row);
         return (
           <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${style.color}`}>
             {style.text}
@@ -398,6 +399,39 @@ const ItemList = () => {
           {uom?.uomCode || '—'}
         </span>
       ),
+    },
+    {
+      key: 'purchasePrice',
+      header: 'Purchase Price',
+      width: '150px',
+      render: (_, row) => {
+        const display = resolveCatalogPriceDisplay(row);
+        if (display.hasApprovedPrice) {
+          return (
+            <div className="flex flex-col">
+              <span className="font-mono font-bold text-emerald-700 text-xs">
+                {display.formattedAmount}
+                {display.uomCode ? ` / ${display.uomCode}` : ''}
+              </span>
+              <span className="text-[10px] text-emerald-600 font-medium">Approved</span>
+            </div>
+          );
+        }
+        if ((row.productType || 'RAW_ITEM') === 'RAW_ITEM') {
+          return (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold border ${
+                display.statusKey === 'PENDING_APPROVAL'
+                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              {display.statusLabel}
+            </span>
+          );
+        }
+        return <span className="text-slate-400 text-xs">—</span>;
+      },
     },
     {
       key: 'defaultBin',
@@ -783,9 +817,13 @@ const ItemList = () => {
       <ItemFormModal
         item={editingItem}
         initialProductType={selectedProductType}
+        currentUser={user}
+        isAdminUser={isAdmin}
         isOpen={isFormOpen}
         onClose={() => setIsFormOpen(false)}
         onSuccess={fetchItemData}
+        onOpenAhuCatalog={onOpenAhuCatalog}
+        onOpenFilterCatalog={onOpenFilterCatalog}
       />
 
       {/* Detail View Modal */}
@@ -825,7 +863,7 @@ const ItemList = () => {
               setImageModalError('');
             }
           }}
-          title={`Product Image — ${imageModalItem.itemCode}`}
+          title={`Product Image — ${formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}`}
           size="md"
           footer={
             <div className="flex items-center justify-between w-full">
@@ -873,7 +911,7 @@ const ItemList = () => {
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-bold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded">
-                  {imageModalItem.itemCode}
+                  {formatItemCodeWithCategory(imageModalItem.itemCode, imageModalItem.itemCategory?.categoryCode)}
                 </span>
                 <span className="text-xs text-slate-500 font-medium">
                   {imageModalItem.productType || 'ITEM'}
