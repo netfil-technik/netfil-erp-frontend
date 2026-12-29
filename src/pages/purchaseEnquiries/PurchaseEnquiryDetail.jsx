@@ -121,7 +121,7 @@ const PurchaseEnquiryDetail = () => {
       {/* PAGE HEADER */}
       <PageHeader
         title={`Purchase Enquiry: ${pe.enquiryNumber}`}
-        subtitle={`Created on ${new Date(pe.enquiryDate).toLocaleDateString('en-GB')} by ${pe.createdBy?.fullName || pe.createdBy?.username || 'System'}`}
+        subtitle={`Created on ${new Date(pe.enquiryDate).toLocaleDateString('en-GB')} by ${pe.createdBy?.employee?.employeeCode || pe.createdBy?.employeeCode || 'System'}`}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -490,7 +490,7 @@ const PurchaseEnquiryDetail = () => {
                   <div className="flex items-center gap-2">
                     <StatusBadge status={hist.status} label={STATUS_DISPLAY_MAP[hist.status] || hist.status} />
                     <span className="text-slate-600">
-                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.fullName || hist.performedBy?.username || 'User'}</strong>
+                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.employee?.employeeCode || hist.performedBy?.employeeCode || '—'}</strong>
                     </span>
                   </div>
                   {hist.remarks && (

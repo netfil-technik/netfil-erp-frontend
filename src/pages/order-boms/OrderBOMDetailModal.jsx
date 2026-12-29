@@ -180,7 +180,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                     <StatusBadge status={orderBOM.status} />
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--neutral-500)', marginTop: '2px' }}>
-                    Created on {new Date(orderBOM.createdAt).toLocaleString('en-GB')} by <strong>{orderBOM.createdBy?.username || 'System User'}</strong>
+                    Created on {new Date(orderBOM.createdAt).toLocaleString('en-GB')} by <strong>{orderBOM.createdBy?.employee?.employeeCode || orderBOM.createdBy?.employeeCode || '—'}</strong>
                   </div>
                 </div>
 
@@ -329,7 +329,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                   <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '4px', borderBottom: '1px solid var(--neutral-100)' }}>
                     <span style={{ color: 'var(--neutral-500)' }}>Store Received:</span>
                     <span style={{ fontWeight: 600 }}>
-                      {orderBOM.storeReceivedAt ? `${new Date(orderBOM.storeReceivedAt).toLocaleString('en-GB')} (${orderBOM.storeReceivedBy?.username || 'User'})` : 'Pending'}
+                      {orderBOM.storeReceivedAt ? `${new Date(orderBOM.storeReceivedAt).toLocaleString('en-GB')} (${orderBOM.storeReceivedBy?.employee?.employeeCode || orderBOM.storeReceivedBy?.employeeCode || '—'})` : 'Pending'}
                     </span>
                   </div>
 
@@ -343,7 +343,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: 'var(--neutral-500)' }}>Factory Received:</span>
                     <span style={{ fontWeight: 600 }}>
-                      {orderBOM.factoryReceivedAt ? `${new Date(orderBOM.factoryReceivedAt).toLocaleString('en-GB')} (${orderBOM.factoryReceivedBy?.username || 'User'})` : 'Pending'}
+                      {orderBOM.factoryReceivedAt ? `${new Date(orderBOM.factoryReceivedAt).toLocaleString('en-GB')} (${orderBOM.factoryReceivedBy?.employee?.employeeCode || orderBOM.factoryReceivedBy?.employeeCode || '—'})` : 'Pending'}
                     </span>
                   </div>
                 </div>
@@ -368,7 +368,7 @@ const OrderBOMDetailModal = ({ isOpen, orderBOMId, onClose, onOrderBOMUpdated })
                           </span>
                         </div>
                         <div style={{ color: 'var(--neutral-700)', marginTop: '2px' }}>
-                          By <strong>{h.performedBy?.username || 'User'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
+                          By <strong>{h.performedBy?.employee?.employeeCode || h.performedBy?.employeeCode || '—'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
                         </div>
                       </div>
                     ))

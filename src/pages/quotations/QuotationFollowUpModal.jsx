@@ -226,7 +226,7 @@ const QuotationFollowUpModal = ({ isOpen, onClose, quotation, onSuccess }) => {
                           </span>
                         )}
                       </span>
-                      <span>{fu.followUpBy?.username ? `By ${fu.followUpBy.username}` : ''} ({formatDate(fu.createdAt)})</span>
+                      <span>{(fu.followUpBy?.employee?.employeeCode || fu.followUpBy?.employeeCode) ? `By ${fu.followUpBy?.employee?.employeeCode || fu.followUpBy?.employeeCode}` : ''} ({formatDate(fu.createdAt)})</span>
                     </div>
                     <div style={{ color: 'var(--neutral-900)' }}>{fu.remarks}</div>
                     {fu.outcomeNotes && (

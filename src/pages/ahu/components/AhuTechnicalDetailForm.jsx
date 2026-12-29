@@ -14,25 +14,11 @@ import {
   getDetailKindForComponentCode,
   isFilterComponentCode,
   isStrictFilterItemCompatible,
+  hasDraftComponentDetailInput,
+  validateAndBuildComponentDetailPayload,
   extractApiErrorMessage,
 } from '../ahuConstants';
-import { Save, Info, AlertTriangle } from 'lucide-react';
-
-const parseOptionalNumber = (raw, label, { max = Infinity } = {}) => {
-  const trimmed = String(raw ?? '').trim();
-  if (trimmed === '') return { value: null };
-  const num = Number(trimmed);
-  if (!Number.isFinite(num) || Number.isNaN(num)) {
-    return { error: `${label} must be a valid number.` };
-  }
-  if (num < 0) {
-    return { error: `${label} cannot be negative.` };
-  }
-  if (num > max) {
-    return { error: `${label} cannot exceed ${max}.` };
-  }
-  return { value: num };
-};
+import { Save, Info, AlertTriangle, RotateCcw } from 'lucide-react';
 
 const formatFilterOption = (item) => {
   const gradeName = item.filterGrade?.filterGrade || '';
@@ -59,20 +45,27 @@ const formatFilterOption = (item) => {
 };
 
 const AhuTechnicalDetailForm = ({
-  ahuId,
+  mode = 'persisted',
+  ahuId = null,
   assignment,
+  draftValue = null,
+  onDraftChange = null,
+  onDraftClear = null,
   canCreateDetail = false,
   canEditDetail = false,
+  disabled = false,
+  compact = false,
   onSuccess,
 }) => {
+  const isDraftMode = mode === 'draft';
   const component = assignment?.component || {};
   const componentId = String(component._id || assignment?.component || '');
   const componentCode = String(component.componentCode || '').trim().toUpperCase();
   const detailKind = getDetailKindForComponentCode(componentCode);
   const existingDetail = assignment?.technicalDetail || null;
-  const hasExistingDetail = Boolean(existingDetail?._id);
+  const hasExistingDetail = !isDraftMode && Boolean(existingDetail?._id);
 
-  const canSubmit = hasExistingDetail ? canEditDetail : canCreateDetail;
+  const canSubmit = isDraftMode ? !disabled : hasExistingDetail ? canEditDetail : canCreateDetail;
 
   const [createDetail] = useCreateAhuComponentDetailMutation();
   const [updateDetail] = useUpdateAhuComponentDetailMutation();
@@ -116,71 +109,83 @@ const AhuTechnicalDetailForm = ({
     setSuccessMessage('');
     setFilterOptionsError('');
 
+    const sourceDetail = isDraftMode ? draftValue : existingDetail;
+
     if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
       setBlowerForm({
-        make: existingDetail?.make || '',
-        model: existingDetail?.model || '',
+        make: sourceDetail?.make || '',
+        model: sourceDetail?.model || '',
         staticPressure:
-          existingDetail?.staticPressure !== null && existingDetail?.staticPressure !== undefined
-            ? String(existingDetail.staticPressure)
+          sourceDetail?.staticPressure !== null && sourceDetail?.staticPressure !== undefined
+            ? String(sourceDetail.staticPressure)
             : '',
         efficiency:
-          existingDetail?.efficiency !== null && existingDetail?.efficiency !== undefined
-            ? String(existingDetail.efficiency)
+          sourceDetail?.efficiency !== null && sourceDetail?.efficiency !== undefined
+            ? String(sourceDetail.efficiency)
             : '',
         capacity:
-          existingDetail?.capacity !== null && existingDetail?.capacity !== undefined
-            ? String(existingDetail.capacity)
+          sourceDetail?.capacity !== null && sourceDetail?.capacity !== undefined
+            ? String(sourceDetail.capacity)
             : '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
       setMotorForm({
-        make: existingDetail?.make || '',
-        type: existingDetail?.type || '',
+        make: sourceDetail?.make || '',
+        type: sourceDetail?.type || '',
         ratedOutput:
-          existingDetail?.ratedOutput !== null && existingDetail?.ratedOutput !== undefined
-            ? String(existingDetail.ratedOutput)
+          sourceDetail?.ratedOutput !== null && sourceDetail?.ratedOutput !== undefined
+            ? String(sourceDetail.ratedOutput)
             : '',
         rpm:
-          existingDetail?.rpm !== null && existingDetail?.rpm !== undefined
-            ? String(existingDetail.rpm)
+          sourceDetail?.rpm !== null && sourceDetail?.rpm !== undefined
+            ? String(sourceDetail.rpm)
             : '',
-        supplySize: existingDetail?.supplySize || '',
+        supplySize: sourceDetail?.supplySize || '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
       setHeaterForm({
-        type: existingDetail?.type || '',
-        make: existingDetail?.make || '',
-        size: existingDetail?.size || '',
-        moc: existingDetail?.moc || '',
+        type: sourceDetail?.type || '',
+        make: sourceDetail?.make || '',
+        size: sourceDetail?.size || '',
+        moc: sourceDetail?.moc || '',
         rating:
-          existingDetail?.rating !== null && existingDetail?.rating !== undefined
-            ? String(existingDetail.rating)
+          sourceDetail?.rating !== null && sourceDetail?.rating !== undefined
+            ? String(sourceDetail.rating)
             : '',
       });
     } else if (detailKind === AHU_DETAIL_KINDS.FILTER) {
-      const catItem =
-        existingDetail?.catalogItem && typeof existingDetail.catalogItem === 'object'
-          ? existingDetail.catalogItem
-          : null;
-      const catId = catItem?._id ? String(catItem._id) : String(existingDetail?.catalogItem || '');
-      setSelectedFilterId(catId);
-      if (catItem) {
-        const formatted = formatFilterOption({
-          ...catItem,
-          resolvedFilterCategoryLabel:
-            FILTER_STAGE_LABELS[existingDetail?.filterCategory] || '',
-        });
+      if (isDraftMode) {
+        const catId = String(sourceDetail?.catalogItem || '');
+        setSelectedFilterId(catId);
         setSelectedFilterMeta({
-          label: formatted.label,
-          secondaryLabel: formatted.secondaryLabel,
-          itemDoc: catItem,
+          label: sourceDetail?.label || '',
+          secondaryLabel: sourceDetail?.secondaryLabel || '',
+          itemDoc: sourceDetail?.itemDoc || null,
         });
       } else {
-        setSelectedFilterMeta({ label: '', secondaryLabel: '', itemDoc: null });
+        const catItem =
+          existingDetail?.catalogItem && typeof existingDetail.catalogItem === 'object'
+            ? existingDetail.catalogItem
+            : null;
+        const catId = catItem?._id ? String(catItem._id) : String(existingDetail?.catalogItem || '');
+        setSelectedFilterId(catId);
+        if (catItem) {
+          const formatted = formatFilterOption({
+            ...catItem,
+            resolvedFilterCategoryLabel:
+              FILTER_STAGE_LABELS[existingDetail?.filterCategory] || '',
+          });
+          setSelectedFilterMeta({
+            label: formatted.label,
+            secondaryLabel: formatted.secondaryLabel,
+            itemDoc: catItem,
+          });
+        } else {
+          setSelectedFilterMeta({ label: '', secondaryLabel: '', itemDoc: null });
+        }
       }
     }
-  }, [assignment?._id, componentCode, detailKind, existingDetail]);
+  }, [assignment?._id, componentId, componentCode, detailKind, existingDetail, isDraftMode]);
 
   const loadFilterOptions = useCallback(
     async (inputValue) => {
@@ -240,89 +245,79 @@ const AhuTechnicalDetailForm = ({
     );
   }
 
+  const updateBlowerField = (field, value) => {
+    setBlowerForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (isDraftMode && onDraftChange) onDraftChange(componentId, next);
+      return next;
+    });
+  };
+
+  const updateMotorField = (field, value) => {
+    setMotorForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (isDraftMode && onDraftChange) onDraftChange(componentId, next);
+      return next;
+    });
+  };
+
+  const updateHeaterField = (field, value) => {
+    setHeaterForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (isDraftMode && onDraftChange) onDraftChange(componentId, next);
+      return next;
+    });
+  };
+
+  const handleClearDraft = () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
+      setBlowerForm({ make: '', model: '', staticPressure: '', efficiency: '', capacity: '' });
+    } else if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
+      setMotorForm({ make: '', type: '', ratedOutput: '', rpm: '', supplySize: '' });
+    } else if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
+      setHeaterForm({ type: '', make: '', size: '', moc: '', rating: '' });
+    } else if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+      setSelectedFilterId('');
+      setSelectedFilterMeta({ label: '', secondaryLabel: '', itemDoc: null });
+    }
+    if (onDraftClear) onDraftClear(componentId);
+    else if (onDraftChange) onDraftChange(componentId, null);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (isDraftMode || !canSubmit) return;
 
     setErrorMessage('');
     setSuccessMessage('');
 
-    let payload = null;
+    const draftState =
+      detailKind === AHU_DETAIL_KINDS.BLOWER
+        ? blowerForm
+        : detailKind === AHU_DETAIL_KINDS.MOTOR
+          ? motorForm
+          : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
+            ? heaterForm
+            : {
+                catalogItem: selectedFilterId,
+                itemDoc: selectedFilterMeta.itemDoc,
+              };
 
-    if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
-      const make = blowerForm.make.trim();
-      const model = blowerForm.model.trim();
-      if (!make) return setErrorMessage('Make is required.');
-      if (!model) return setErrorMessage('Model is required.');
+    const existingCatalogId = existingDetail?.catalogItem?._id
+      ? String(existingDetail.catalogItem._id)
+      : String(existingDetail?.catalogItem || '');
 
-      const sp = parseOptionalNumber(blowerForm.staticPressure, 'Static Pressure');
-      if (sp.error) return setErrorMessage(sp.error);
-      const eff = parseOptionalNumber(blowerForm.efficiency, 'Efficiency', { max: 100 });
-      if (eff.error) return setErrorMessage(eff.error);
-      const cap = parseOptionalNumber(blowerForm.capacity, 'Capacity');
-      if (cap.error) return setErrorMessage(cap.error);
+    const { error: validationError, payload } = validateAndBuildComponentDetailPayload({
+      componentCode,
+      componentName: component.componentName,
+      draftState,
+      existingCatalogItemId: existingCatalogId,
+    });
 
-      payload = {
-        make,
-        model,
-        staticPressure: sp.value,
-        efficiency: eff.value,
-        capacity: cap.value,
-      };
-    } else if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
-      const make = motorForm.make.trim();
-      const type = motorForm.type.trim();
-      if (!make) return setErrorMessage('Make is required.');
-      if (!type) return setErrorMessage('Type is required.');
-
-      const rated = parseOptionalNumber(motorForm.ratedOutput, 'Rated Output');
-      if (rated.error) return setErrorMessage(rated.error);
-      const rpm = parseOptionalNumber(motorForm.rpm, 'RPM');
-      if (rpm.error) return setErrorMessage(rpm.error);
-
-      payload = {
-        make,
-        type,
-        ratedOutput: rated.value,
-        rpm: rpm.value,
-        supplySize: motorForm.supplySize.trim(),
-      };
-    } else if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
-      const type = heaterForm.type.trim();
-      const make = heaterForm.make.trim();
-      if (!type) return setErrorMessage('Type is required.');
-      if (!make) return setErrorMessage('Make is required.');
-
-      const rating = parseOptionalNumber(heaterForm.rating, 'Rating');
-      if (rating.error) return setErrorMessage(rating.error);
-
-      payload = {
-        type,
-        make,
-        size: heaterForm.size.trim(),
-        moc: heaterForm.moc.trim(),
-        rating: rating.value,
-      };
-    } else if (detailKind === AHU_DETAIL_KINDS.FILTER) {
-      if (!selectedFilterId) {
-        return setErrorMessage(`Please select an active ${component.componentName} item from the Item Catalog.`);
-      }
-      const existingCatalogId = existingDetail?.catalogItem?._id
-        ? String(existingDetail.catalogItem._id)
-        : String(existingDetail?.catalogItem || '');
-      const isChangingSelection = selectedFilterId !== existingCatalogId;
-
-      if (isChangingSelection && selectedFilterMeta.itemDoc) {
-        if (!isStrictFilterItemCompatible(selectedFilterMeta.itemDoc, componentCode)) {
-          return setErrorMessage(
-            `Selected filter item is not strictly compatible with ${component.componentName}.`
-          );
-        }
-      }
-
-      payload = {
-        catalogItem: selectedFilterId,
-      };
+    if (validationError) {
+      return setErrorMessage(validationError);
     }
 
     setSubmitting(true);
@@ -344,9 +339,39 @@ const AhuTechnicalDetailForm = ({
   };
 
   const selectedCatalogDoc = selectedFilterMeta.itemDoc;
+  const WrapperTag = isDraftMode ? 'div' : 'form';
+  const hasAnyDraftValue = isDraftMode
+    ? hasDraftComponentDetailInput(
+        componentCode,
+        detailKind === AHU_DETAIL_KINDS.BLOWER
+          ? blowerForm
+          : detailKind === AHU_DETAIL_KINDS.MOTOR
+            ? motorForm
+            : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
+              ? heaterForm
+              : { catalogItem: selectedFilterId }
+      )
+    : false;
+  const isDraftValid = hasAnyDraftValue
+    ? !validateAndBuildComponentDetailPayload({
+        componentCode,
+        componentName: component.componentName,
+        draftState:
+          detailKind === AHU_DETAIL_KINDS.BLOWER
+            ? blowerForm
+            : detailKind === AHU_DETAIL_KINDS.MOTOR
+              ? motorForm
+              : detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER
+                ? heaterForm
+                : { catalogItem: selectedFilterId, itemDoc: selectedFilterMeta.itemDoc },
+      }).error
+    : false;
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+    <WrapperTag
+      {...(!isDraftMode ? { onSubmit: handleSubmit } : {})}
+      className={`bg-white border border-slate-200 rounded-lg ${compact ? 'p-3.5 space-y-3' : 'p-5 space-y-4'}`}
+    >
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div>
           <h3 className="text-sm font-bold text-slate-900">
@@ -355,11 +380,33 @@ const AhuTechnicalDetailForm = ({
           <div className="text-[11px] font-mono text-slate-500 mt-0.5">{componentCode}</div>
         </div>
         <div className="flex items-center gap-2">
-          <StatusBadge
-            status={hasExistingDetail ? 'active' : 'pending'}
-            label={hasExistingDetail ? 'Configured' : 'Pending Details'}
-          />
-          <StatusBadge status={assignment.status || 'active'} />
+          {isDraftMode ? (
+            <>
+              <StatusBadge
+                status={isDraftValid ? 'active' : 'pending'}
+                label={isDraftValid ? 'Configured' : hasAnyDraftValue ? 'Incomplete' : 'Optional'}
+              />
+              {hasAnyDraftValue && !disabled && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  icon={RotateCcw}
+                  onClick={handleClearDraft}
+                >
+                  Clear
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <StatusBadge
+                status={hasExistingDetail ? 'active' : 'pending'}
+                label={hasExistingDetail ? 'Configured' : 'Pending Details'}
+              />
+              <StatusBadge status={assignment.status || 'active'} />
+            </>
+          )}
         </div>
       </div>
 
@@ -370,7 +417,7 @@ const AhuTechnicalDetailForm = ({
         <Alert type="success" message={successMessage} onClose={() => setSuccessMessage('')} />
       )}
 
-      {!canSubmit && (
+      {!isDraftMode && !canSubmit && (
         <Alert
           type="info"
           message={
@@ -387,7 +434,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Make" required>
             <Input
               value={blowerForm.make}
-              onChange={(e) => setBlowerForm((p) => ({ ...p, make: e.target.value }))}
+              onChange={(e) => updateBlowerField('make', e.target.value)}
               placeholder="e.g. Nicotra Gebhardt"
               disabled={!canSubmit || submitting}
             />
@@ -395,7 +442,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Model" required>
             <Input
               value={blowerForm.model}
-              onChange={(e) => setBlowerForm((p) => ({ ...p, model: e.target.value }))}
+              onChange={(e) => updateBlowerField('model', e.target.value)}
               placeholder="e.g. RDH 400"
               disabled={!canSubmit || submitting}
             />
@@ -406,7 +453,7 @@ const AhuTechnicalDetailForm = ({
               step="any"
               min="0"
               value={blowerForm.staticPressure}
-              onChange={(e) => setBlowerForm((p) => ({ ...p, staticPressure: e.target.value }))}
+              onChange={(e) => updateBlowerField('staticPressure', e.target.value)}
               placeholder="e.g. 45"
               disabled={!canSubmit || submitting}
             />
@@ -418,7 +465,7 @@ const AhuTechnicalDetailForm = ({
               min="0"
               max="100"
               value={blowerForm.efficiency}
-              onChange={(e) => setBlowerForm((p) => ({ ...p, efficiency: e.target.value }))}
+              onChange={(e) => updateBlowerField('efficiency', e.target.value)}
               placeholder="0–100"
               disabled={!canSubmit || submitting}
             />
@@ -429,7 +476,7 @@ const AhuTechnicalDetailForm = ({
               step="any"
               min="0"
               value={blowerForm.capacity}
-              onChange={(e) => setBlowerForm((p) => ({ ...p, capacity: e.target.value }))}
+              onChange={(e) => updateBlowerField('capacity', e.target.value)}
               placeholder="e.g. 10000"
               disabled={!canSubmit || submitting}
             />
@@ -443,7 +490,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Make" required>
             <Input
               value={motorForm.make}
-              onChange={(e) => setMotorForm((p) => ({ ...p, make: e.target.value }))}
+              onChange={(e) => updateMotorField('make', e.target.value)}
               placeholder="e.g. ABB"
               disabled={!canSubmit || submitting}
             />
@@ -451,7 +498,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Type" required>
             <Input
               value={motorForm.type}
-              onChange={(e) => setMotorForm((p) => ({ ...p, type: e.target.value }))}
+              onChange={(e) => updateMotorField('type', e.target.value)}
               placeholder="e.g. TEFC IE3 Foot Mounted"
               disabled={!canSubmit || submitting}
             />
@@ -462,7 +509,7 @@ const AhuTechnicalDetailForm = ({
               step="any"
               min="0"
               value={motorForm.ratedOutput}
-              onChange={(e) => setMotorForm((p) => ({ ...p, ratedOutput: e.target.value }))}
+              onChange={(e) => updateMotorField('ratedOutput', e.target.value)}
               placeholder="e.g. 5.5"
               disabled={!canSubmit || submitting}
             />
@@ -473,7 +520,7 @@ const AhuTechnicalDetailForm = ({
               step="any"
               min="0"
               value={motorForm.rpm}
-              onChange={(e) => setMotorForm((p) => ({ ...p, rpm: e.target.value }))}
+              onChange={(e) => updateMotorField('rpm', e.target.value)}
               placeholder="e.g. 1450"
               disabled={!canSubmit || submitting}
             />
@@ -481,7 +528,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Supply Size">
             <Input
               value={motorForm.supplySize}
-              onChange={(e) => setMotorForm((p) => ({ ...p, supplySize: e.target.value }))}
+              onChange={(e) => updateMotorField('supplySize', e.target.value)}
               placeholder="e.g. 415V / 3Ph / 50Hz"
               disabled={!canSubmit || submitting}
             />
@@ -495,7 +542,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Type" required>
             <Input
               value={heaterForm.type}
-              onChange={(e) => setHeaterForm((p) => ({ ...p, type: e.target.value }))}
+              onChange={(e) => updateHeaterField('type', e.target.value)}
               placeholder="e.g. Finned Tubular"
               disabled={!canSubmit || submitting}
             />
@@ -503,7 +550,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Make" required>
             <Input
               value={heaterForm.make}
-              onChange={(e) => setHeaterForm((p) => ({ ...p, make: e.target.value }))}
+              onChange={(e) => updateHeaterField('make', e.target.value)}
               placeholder="e.g. Heatwell"
               disabled={!canSubmit || submitting}
             />
@@ -511,7 +558,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="Size">
             <Input
               value={heaterForm.size}
-              onChange={(e) => setHeaterForm((p) => ({ ...p, size: e.target.value }))}
+              onChange={(e) => updateHeaterField('size', e.target.value)}
               placeholder="e.g. 600 x 600 mm"
               disabled={!canSubmit || submitting}
             />
@@ -519,7 +566,7 @@ const AhuTechnicalDetailForm = ({
           <FormField label="MOC">
             <Input
               value={heaterForm.moc}
-              onChange={(e) => setHeaterForm((p) => ({ ...p, moc: e.target.value }))}
+              onChange={(e) => updateHeaterField('moc', e.target.value)}
               placeholder="e.g. SS 304"
               disabled={!canSubmit || submitting}
             />
@@ -530,7 +577,7 @@ const AhuTechnicalDetailForm = ({
               step="any"
               min="0"
               value={heaterForm.rating}
-              onChange={(e) => setHeaterForm((p) => ({ ...p, rating: e.target.value }))}
+              onChange={(e) => updateHeaterField('rating', e.target.value)}
               placeholder="e.g. 18"
               disabled={!canSubmit || submitting}
             />
@@ -550,23 +597,38 @@ const AhuTechnicalDetailForm = ({
             helperText={`Showing only active Item Catalog records (productType: FILTER) classified for ${component.componentName}. Unclassified and inactive items are excluded.`}
           >
             <AsyncSelect
-              key={`${componentCode}-${assignment._id}`}
+              key={`${componentCode}-${assignment._id || componentId}`}
               name="catalogItem"
               value={selectedFilterId}
               initialLabel={selectedFilterMeta.label}
               initialSecondaryLabel={selectedFilterMeta.secondaryLabel}
               loadOptions={loadFilterOptions}
               defaultOptions={true}
-              required={true}
+              required={!isDraftMode}
               disabled={!canSubmit || submitting}
               placeholder={`Search active ${component.componentName} catalog items...`}
               onChange={(e, selected) => {
-                setSelectedFilterId(e.target.value || '');
-                setSelectedFilterMeta({
+                const nextId = e.target.value || '';
+                const nextMeta = {
                   label: selected?.label || '',
                   secondaryLabel: selected?.secondaryLabel || '',
                   itemDoc: selected?.rawItem || null,
-                });
+                };
+                setSelectedFilterId(nextId);
+                setSelectedFilterMeta(nextMeta);
+                if (isDraftMode && onDraftChange) {
+                  onDraftChange(
+                    componentId,
+                    nextId
+                      ? {
+                          catalogItem: nextId,
+                          label: nextMeta.label,
+                          secondaryLabel: nextMeta.secondaryLabel,
+                          itemDoc: nextMeta.itemDoc,
+                        }
+                      : null
+                  );
+                }
                 if (errorMessage) setErrorMessage('');
               }}
             />
@@ -659,14 +721,14 @@ const AhuTechnicalDetailForm = ({
         </div>
       )}
 
-      {canSubmit && (
+      {!isDraftMode && canSubmit && (
         <div className="flex justify-end pt-2 border-t border-slate-100">
           <Button type="submit" variant="primary" icon={Save} loading={submitting}>
             {hasExistingDetail ? 'Update Technical Details' : 'Save Technical Details'}
           </Button>
         </div>
       )}
-    </form>
+    </WrapperTag>
   );
 };
 

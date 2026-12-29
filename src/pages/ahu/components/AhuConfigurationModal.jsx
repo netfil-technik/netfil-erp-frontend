@@ -3,11 +3,17 @@ import Modal from '../../../components/ui/Modal';
 import Button from '../../../components/ui/Button';
 import Alert from '../../../components/ui/Alert';
 import AhuCoilSection from './AhuCoilSection';
-import { ArrowLeft, CheckSquare, Square } from 'lucide-react';
+import AhuTechnicalDetailForm from './AhuTechnicalDetailForm';
+import {
+  getDetailKindForComponentCode,
+  hasDraftComponentDetailInput,
+  validateAndBuildComponentDetailPayload,
+} from '../ahuConstants';
+import { ArrowLeft, CheckSquare, Square, CheckCircle2, Clock, Ban } from 'lucide-react';
 
 /**
- * Step 2 modal for AHU creation: Component Selection & Coil Configuration.
- * Reuses existing AHU component master list and AhuCoilSection (draft mode).
+ * Step 2 modal for AHU creation: Component Selection, Component Technical Details, & Coil Configuration.
+ * Reuses existing AHU component master list, AhuTechnicalDetailForm (draft mode), and AhuCoilSection (draft mode).
  */
 const AhuConfigurationModal = ({
   isOpen,
@@ -16,6 +22,11 @@ const AhuConfigurationModal = ({
   componentsLoading = false,
   selectedComponentIds = [],
   onToggleComponent,
+  draftComponentDetails = {},
+  activeDetailComponentId = '',
+  onSelectDetailComponent,
+  onDraftComponentDetailChange,
+  onClearDraftComponentDetail,
   draftCoils = [],
   onDraftCoilsChange,
   submitting = false,
@@ -30,6 +41,37 @@ const AhuConfigurationModal = ({
       String(a?.componentName || '').localeCompare(String(b?.componentName || ''))
     );
   }, [activeComponents]);
+
+  const selectedComponents = useMemo(
+    () => sortedComponents.filter((comp) => selectedComponentIds.includes(String(comp._id))),
+    [sortedComponents, selectedComponentIds]
+  );
+
+  const effectiveActiveDetailId = useMemo(() => {
+    if (selectedComponents.length === 0) return '';
+    if (
+      activeDetailComponentId &&
+      selectedComponents.some((c) => String(c._id) === String(activeDetailComponentId))
+    ) {
+      return String(activeDetailComponentId);
+    }
+    return String(selectedComponents[0]._id);
+  }, [selectedComponents, activeDetailComponentId]);
+
+  const activeComponentDoc = useMemo(
+    () => selectedComponents.find((c) => String(c._id) === effectiveActiveDetailId) || null,
+    [selectedComponents, effectiveActiveDetailId]
+  );
+
+  const activeDraftAssignment = useMemo(() => {
+    if (!activeComponentDoc) return null;
+    return {
+      _id: `draft-${activeComponentDoc._id}`,
+      component: activeComponentDoc,
+      status: 'active',
+      technicalDetail: null,
+    };
+  }, [activeComponentDoc]);
 
   if (!isOpen) return null;
 
@@ -129,6 +171,78 @@ const AhuConfigurationModal = ({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {selectedComponents.length > 0 && (
+            <div
+              data-testid="ahu-step2-component-details"
+              className="pt-3 mt-1 border-t border-slate-200/80 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h5 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    Component Technical Details
+                  </h5>
+                  <p className="text-[11px] text-slate-500">
+                    Enter technical details for selected components now (optional — can also be updated later).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {selectedComponents.map((comp) => {
+                  const cid = String(comp._id);
+                  const isActiveTab = cid === effectiveActiveDetailId;
+                  const detailKind = getDetailKindForComponentCode(comp.componentCode);
+                  const draftState = draftComponentDetails[cid] || null;
+                  const hasInput = hasDraftComponentDetailInput(comp.componentCode, draftState);
+                  const isConfigured =
+                    hasInput &&
+                    !validateAndBuildComponentDetailPayload({
+                      componentCode: comp.componentCode,
+                      componentName: comp.componentName,
+                      draftState: draftState || {},
+                    }).error;
+
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      data-detail-tab={cid}
+                      disabled={submitting}
+                      onClick={() => onSelectDetailComponent && onSelectDetailComponent(cid)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs transition-colors cursor-pointer disabled:opacity-60 ${
+                        isActiveTab
+                          ? 'bg-blue-600 border-blue-600 text-white font-semibold'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      {!detailKind ? (
+                        <Ban size={12} className={isActiveTab ? 'text-blue-100' : 'text-slate-400'} />
+                      ) : isConfigured ? (
+                        <CheckCircle2 size={12} className={isActiveTab ? 'text-emerald-200' : 'text-emerald-600'} />
+                      ) : (
+                        <Clock size={12} className={isActiveTab ? 'text-amber-200' : 'text-amber-500'} />
+                      )}
+                      <span>{comp.componentName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeDraftAssignment && (
+                <AhuTechnicalDetailForm
+                  mode="draft"
+                  ahuId={null}
+                  assignment={activeDraftAssignment}
+                  draftValue={draftComponentDetails[effectiveActiveDetailId] || null}
+                  onDraftChange={onDraftComponentDetailChange}
+                  onDraftClear={onClearDraftComponentDetail}
+                  disabled={submitting}
+                  compact
+                />
+              )}
             </div>
           )}
         </section>

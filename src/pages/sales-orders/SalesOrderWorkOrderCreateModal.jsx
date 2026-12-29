@@ -79,6 +79,7 @@ const SalesOrderWorkOrderCreateModal = ({
 
   // Items Selection State: map of salesOrderItemId -> { selected: boolean, qty: number, remarks: string }
   const [itemSelections, setItemSelections] = useState({});
+  const [workOrderNo, setWorkOrderNo] = useState('');
   const [ahuNoMode, setAhuNoMode] = useState('AUTO');
   const [ahuNo, setAhuNo] = useState('');
   const [formError, setFormError] = useState('');
@@ -89,6 +90,7 @@ const SalesOrderWorkOrderCreateModal = ({
     if (isOpen && previewData?.success) {
       setFormError('');
       setCreatedWO(null);
+      setWorkOrderNo('');
       setAhuNoMode('AUTO');
       setAhuNo('');
 
@@ -230,8 +232,11 @@ const SalesOrderWorkOrderCreateModal = ({
       return;
     }
 
+    const trimmedWorkOrderNo = workOrderNo.trim().toUpperCase();
+
     try {
       const result = await createWorkOrder({
+        ...(trimmedWorkOrderNo ? { workOrderNo: trimmedWorkOrderNo } : {}),
         salesOrderId,
         customerPoNumber,
         customerPoDate: customerPoDate || null,
@@ -387,6 +392,26 @@ const SalesOrderWorkOrderCreateModal = ({
       ) : (
         /* FORM CREATION VIEW */
         <div className="space-y-5">
+          {/* Optional Manual Work Order Number */}
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase">
+                Work Order No. <span className="font-normal text-slate-500 normal-case">(Optional)</span>
+              </label>
+              <div className="text-[11px] text-slate-500">
+                Enter a manual Work Order number, or leave blank to auto-generate (e.g. <span className="font-mono">WO-000001</span>).
+              </div>
+            </div>
+            <input
+              type="text"
+              value={workOrderNo}
+              onChange={(e) => setWorkOrderNo(e.target.value.toUpperCase())}
+              placeholder="Leave blank to auto-generate"
+              disabled={submitting}
+              className="w-full sm:w-72 text-xs font-mono font-semibold px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+            />
+          </div>
+
           {/* 1. Header Information Cards: PO Reference + Customer */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* Box 1: Customer PO Reference */}

@@ -287,3 +287,129 @@ export function buildCoilTechnicalPayload(values = {}) {
   }
   return payload;
 }
+
+const parseOptionalDetailNumber = (raw, label, { max = Infinity } = {}) => {
+  const trimmed = String(raw ?? '').trim();
+  if (trimmed === '') return { value: null };
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || Number.isNaN(num)) {
+    return { error: `${label} must be a valid number.` };
+  }
+  if (num < 0) {
+    return { error: `${label} cannot be negative.` };
+  }
+  if (num > max) {
+    return { error: `${label} cannot exceed ${max}.` };
+  }
+  return { value: num };
+};
+
+export function hasDraftComponentDetailInput(componentCode, draftState) {
+  if (!draftState || typeof draftState !== 'object') return false;
+  const detailKind = getDetailKindForComponentCode(componentCode);
+  if (!detailKind) return false;
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    return Boolean(String(draftState.catalogItem || '').trim());
+  }
+  const fieldsByKind = {
+    [AHU_DETAIL_KINDS.BLOWER]: ['make', 'model', 'staticPressure', 'efficiency', 'capacity'],
+    [AHU_DETAIL_KINDS.MOTOR]: ['make', 'type', 'ratedOutput', 'rpm', 'supplySize'],
+    [AHU_DETAIL_KINDS.ELECTRIC_HEATER]: ['type', 'make', 'size', 'moc', 'rating'],
+  };
+  return (fieldsByKind[detailKind] || []).some(
+    (k) => String(draftState[k] ?? '').trim() !== ''
+  );
+}
+
+export function validateAndBuildComponentDetailPayload({
+  componentCode,
+  componentName = '',
+  draftState = {},
+  existingCatalogItemId = '',
+} = {}) {
+  const normalizedCode = String(componentCode || '').trim().toUpperCase();
+  const detailKind = getDetailKindForComponentCode(normalizedCode);
+  if (!detailKind) {
+    return { error: `Technical details are not configured for ${componentName || normalizedCode}.` };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.BLOWER) {
+    const make = String(draftState.make ?? '').trim();
+    const model = String(draftState.model ?? '').trim();
+    if (!make) return { error: 'Make is required.' };
+    if (!model) return { error: 'Model is required.' };
+    const sp = parseOptionalDetailNumber(draftState.staticPressure, 'Static Pressure');
+    if (sp.error) return { error: sp.error };
+    const eff = parseOptionalDetailNumber(draftState.efficiency, 'Efficiency', { max: 100 });
+    if (eff.error) return { error: eff.error };
+    const cap = parseOptionalDetailNumber(draftState.capacity, 'Capacity');
+    if (cap.error) return { error: cap.error };
+    return {
+      payload: {
+        make,
+        model,
+        staticPressure: sp.value,
+        efficiency: eff.value,
+        capacity: cap.value,
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.MOTOR) {
+    const make = String(draftState.make ?? '').trim();
+    const type = String(draftState.type ?? '').trim();
+    if (!make) return { error: 'Make is required.' };
+    if (!type) return { error: 'Type is required.' };
+    const rated = parseOptionalDetailNumber(draftState.ratedOutput, 'Rated Output');
+    if (rated.error) return { error: rated.error };
+    const rpm = parseOptionalDetailNumber(draftState.rpm, 'RPM');
+    if (rpm.error) return { error: rpm.error };
+    return {
+      payload: {
+        make,
+        type,
+        ratedOutput: rated.value,
+        rpm: rpm.value,
+        supplySize: String(draftState.supplySize ?? '').trim(),
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.ELECTRIC_HEATER) {
+    const type = String(draftState.type ?? '').trim();
+    const make = String(draftState.make ?? '').trim();
+    if (!type) return { error: 'Type is required.' };
+    if (!make) return { error: 'Make is required.' };
+    const rating = parseOptionalDetailNumber(draftState.rating, 'Rating');
+    if (rating.error) return { error: rating.error };
+    return {
+      payload: {
+        type,
+        make,
+        size: String(draftState.size ?? '').trim(),
+        moc: String(draftState.moc ?? '').trim(),
+        rating: rating.value,
+      },
+    };
+  }
+
+  if (detailKind === AHU_DETAIL_KINDS.FILTER) {
+    const catalogItem = String(draftState.catalogItem ?? '').trim();
+    if (!catalogItem) {
+      return {
+        error: `Please select an active ${componentName || normalizedCode} item from the Item Catalog.`,
+      };
+    }
+    const isChangingSelection = catalogItem !== String(existingCatalogItemId || '');
+    if (isChangingSelection && draftState.itemDoc) {
+      if (!isStrictFilterItemCompatible(draftState.itemDoc, normalizedCode)) {
+        return {
+          error: `Selected filter item is not strictly compatible with ${componentName || normalizedCode}.`,
+        };
+      }
+    }
+    return { payload: { catalogItem } };
+  }
+
+  return { error: 'Unsupported component detail kind.' };
+}

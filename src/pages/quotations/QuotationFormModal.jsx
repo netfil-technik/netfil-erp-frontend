@@ -112,6 +112,23 @@ const normalizeItemProductType = (itemObj) => {
   return itemObj.filterGrade ? 'FILTER' : 'RAW_ITEM';
 };
 
+export const MAX_DISCOUNT_PERCENT = 15;
+
+export const resolveFilterCatalogRate = (itemDoc) => {
+  if (!itemDoc || typeof itemDoc !== 'object') {
+    return { hasAssignedRate: false, rate: null };
+  }
+  const raw = itemDoc.ratePerUnit;
+  if (raw === null || raw === undefined || raw === '') {
+    return { hasAssignedRate: false, rate: null };
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) {
+    return { hasAssignedRate: false, rate: null };
+  }
+  return { hasAssignedRate: true, rate: num };
+};
+
 export const createEmptyLineItem = ({ uomId = '', group = 'FILTER', category = 'product' } = {}) => {
   const isService = String(category || '').toLowerCase() === 'service';
   const resolvedGroup = isService ? 'SERVICE' : (normalizeGroupCode(group) || 'FILTER');
@@ -834,6 +851,7 @@ const QuotationFormModal = ({
     const filterGradeId = typeof filterGradeRef === 'object' ? filterGradeRef?._id : filterGradeRef;
     const filterGradeName = typeof filterGradeRef === 'object' ? filterGradeRef?.filterGrade : '';
     const filterGradeVariant = reqItem.filterGradeVariant || reqItem.dimensions?.filterGradeVariant || itemObj?.gradeVariant?.variantId || itemObj?.filterGradeVariant || '';
+    const reqFilterRateInfo = itemId ? resolveFilterCatalogRate(itemObj) : { hasAssignedRate: false, rate: null };
 
     return {
       requirementItemId: reqItemIdVal,
@@ -845,7 +863,8 @@ const QuotationFormModal = ({
       description: description,
       quantity: qty,
       uom: uomId,
-      unitPrice: 0,
+      unitPrice: itemId ? (reqFilterRateInfo.hasAssignedRate ? reqFilterRateInfo.rate : '') : 0,
+      isFilterRateMissing: Boolean(itemId && !reqFilterRateInfo.hasAssignedRate),
       hsnCode: hsnCode,
       filterGrade: filterGradeId || null,
       filterGradeName: filterGradeName,
@@ -1002,10 +1021,15 @@ const QuotationFormModal = ({
           }
 
           const detectedGroup = detectLineGroup(it, items, 'product');
+          const editItemId = it.item?._id || it.item || '';
+          const editItemDoc = items.find((m) => String(m._id) === String(editItemId)) || (typeof it.item === 'object' ? it.item : null);
+          const isEditFilterMaster = detectedGroup === 'FILTER' && Boolean(editItemId);
+          const editFilterRate = isEditFilterMaster ? resolveFilterCatalogRate(editItemDoc) : { hasAssignedRate: false, rate: null };
+          const preservedLegacyFilterRate = isEditFilterMaster && !editFilterRate.hasAssignedRate && Number(it.unitPrice) > 0;
           productBucket.push({
             _id: it._id,
             requirementItemId: it.requirementItemId || null,
-            item: it.item?._id || it.item || '',
+            item: editItemId,
             itemGroup: detectedGroup,
             ahuId: it.dimensions?.ahuId || '',
             coilDetailId: it.dimensions?.coilDetailId || '',
@@ -1013,7 +1037,10 @@ const QuotationFormModal = ({
             description: it.description || '',
             quantity: it.quantity || 1,
             uom: it.uom?._id || it.uom || defaultUomId,
-            unitPrice: it.unitPrice || 0,
+            unitPrice: isEditFilterMaster
+              ? (editFilterRate.hasAssignedRate ? editFilterRate.rate : (preservedLegacyFilterRate ? Number(it.unitPrice) : ''))
+              : (it.unitPrice || 0),
+            isFilterRateMissing: isEditFilterMaster && !editFilterRate.hasAssignedRate && !preservedLegacyFilterRate,
             hsnCode: it.hsnCode || '',
             constructionType: it.constructionType || (detectedGroup === 'FILTER' ? 'FLANGE' : 'BOX'),
             holeCount: it.holeCount || null,
@@ -1856,6 +1883,7 @@ const QuotationFormModal = ({
           drawing: null,
           drawingSnapshot: null,
           specifications: [],
+          ...(group === 'FILTER' ? { unitPrice: '', isFilterRateMissing: false } : {}),
           dimensions: { itemGroupType: group },
         };
         return next;
@@ -2002,6 +2030,8 @@ const QuotationFormModal = ({
       targetItem.description || '',
     ].filter(Boolean).join(' | ');
 
+    const filterRateInfo = resolveFilterCatalogRate(targetItem);
+
     setLineItems((prev) => {
       const next = [...prev];
       next[index] = {
@@ -2021,6 +2051,8 @@ const QuotationFormModal = ({
         description: targetItem.itemName || next[index].description,
         uom: targetItem.salesUom?._id || targetItem.salesUom || targetItem.inventoryUom?._id || targetItem.inventoryUom || next[index].uom,
         hsnCode: targetItem.hsnCode || next[index].hsnCode || '',
+        unitPrice: filterRateInfo.hasAssignedRate ? filterRateInfo.rate : '',
+        isFilterRateMissing: !filterRateInfo.hasAssignedRate,
         faceVelocity: fpm,
         dimensions: filterDims,
         specifications: filterSpecs,
@@ -2090,11 +2122,16 @@ const QuotationFormModal = ({
   const handleLineItemChange = (index, field, value) => {
     setLineItems((prev) => {
       const next = [...prev];
+      const cur = next[index];
+      if (!cur) return prev;
+      if (field === 'unitPrice' && (cur.itemGroup || 'FILTER') === 'FILTER' && Boolean(cur.item)) {
+        return prev;
+      }
       let cleanVal = value;
       if (field === 'unitPrice' || field === 'quantity') {
         cleanVal = sanitizeNumberInput(value);
       }
-      const updatedLine = { ...next[index], [field]: cleanVal };
+      const updatedLine = { ...cur, [field]: cleanVal };
       const calculatedCfm = calculateLineCFM(updatedLine);
       if (calculatedCfm > 0) {
         updatedLine.dimensions = {
@@ -2174,7 +2211,7 @@ const QuotationFormModal = ({
         : lineItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
 
     const dRate = Number(formData.discountRate) || 0;
-    const discountRate = Math.min(100, Math.max(0, dRate));
+    const discountRate = Math.min(MAX_DISCOUNT_PERCENT, Math.max(0, dRate));
     const discountAmount = subtotal > 0 && discountRate > 0 ? roundToTwoDecimals((subtotal * discountRate) / 100) : 0;
 
     const pf = Number(formData.pfAmount) || 0;
@@ -2211,6 +2248,18 @@ const QuotationFormModal = ({
       return;
     }
 
+    const rawDiscountVal = formData.discountRate === '' || formData.discountRate === null || formData.discountRate === undefined
+      ? 0
+      : Number(formData.discountRate);
+    if (!Number.isFinite(rawDiscountVal) || rawDiscountVal < 0) {
+      setError('Discount percentage cannot be negative');
+      return;
+    }
+    if (rawDiscountVal > MAX_DISCOUNT_PERCENT) {
+      setError(`Discount percentage cannot exceed ${MAX_DISCOUNT_PERCENT}%`);
+      return;
+    }
+
     if (activeCategory === 'product') {
       if (lineItems.length === 0) {
         setError('At least 1 Product line item is required');
@@ -2229,6 +2278,19 @@ const QuotationFormModal = ({
         if (Number(it.quantity) <= 0) {
           setError(`Product line #${i + 1}: Quantity must be greater than 0`);
           return;
+        }
+        const isFilterMasterLine = (it.itemGroup || 'FILTER') === 'FILTER' && Boolean(it.item);
+        if (isFilterMasterLine) {
+          const masterDoc = items.find((m) => String(m._id) === String(it.item));
+          const masterRateInfo = masterDoc ? resolveFilterCatalogRate(masterDoc) : null;
+          if (masterRateInfo && !masterRateInfo.hasAssignedRate && !(Number(it.unitPrice) > 0)) {
+            setError(`Product line #${i + 1}: Selected Filter '${it.description || masterDoc.itemName}' has no assigned Rate / Unit in Filter Master. Please assign a rate in Filter Master before saving.`);
+            return;
+          }
+          if (it.isFilterRateMissing || it.unitPrice === '' || it.unitPrice === null || it.unitPrice === undefined || Number(it.unitPrice) <= 0) {
+            setError(`Product line #${i + 1}: Selected Filter has no assigned Rate / Unit in Filter Master. Please assign a rate in Filter Master before saving.`);
+            return;
+          }
         }
         if (Number(it.unitPrice) < 0) {
           setError(`Product line #${i + 1}: Unit price cannot be negative`);
@@ -3172,39 +3234,86 @@ const QuotationFormModal = ({
                       </div>
 
                       {/* Rate / Unit */}
-                      <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
-                        <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
-                          <span>Rate / Unit ({currencySymbol}) *</span>
-                        </label>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
-                          placeholder="0.00"
-                          value={line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice}
-                          onChange={(e) => handleLineItemChange(idx, 'unitPrice', e.target.value)}
-                          className="font-bold text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 text-sm bg-white"
-                          required
-                        />
-                        {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
-                          <QuotationRateSuggestion
-                            matchType="AHU"
-                            customerId={formData.client}
-                            customerName={formData.clientName}
-                            itemId={line.item}
-                            ahuCmh={line.dimensions?.ahuCmh}
-                            ahuType={line.dimensions?.ahuType}
-                            ahuConstructionType={line.dimensions?.ahuConstructionType}
-                          />
-                        )}
-                        {!isServiceQuotation && activeGroup !== 'AHU' && formData.client && line.item && (
-                          <QuotationRateSuggestion
-                            customerId={formData.client}
-                            itemId={line.item}
-                            onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
-                          />
-                        )}
-                      </div>
+                      {(() => {
+                        const isLockedFilterMasterLine = activeGroup === 'FILTER' && Boolean(line.item);
+                        const selectedFilterDoc = isLockedFilterMasterLine
+                          ? items.find((i) => String(i._id) === String(line.item))
+                          : null;
+                        const masterRateInfo = selectedFilterDoc ? resolveFilterCatalogRate(selectedFilterDoc) : null;
+                        const resolvedDisplayRate = isLockedFilterMasterLine
+                          ? (masterRateInfo?.hasAssignedRate ? masterRateInfo.rate : line.unitPrice)
+                          : line.unitPrice;
+                        const isMissingFilterRate = isLockedFilterMasterLine && (
+                          line.isFilterRateMissing ||
+                          (masterRateInfo ? !masterRateInfo.hasAssignedRate && !(Number(resolvedDisplayRate) > 0) : !(Number(resolvedDisplayRate) > 0))
+                        );
+
+                        return (
+                          <div className="col-span-12 sm:col-span-6 md:col-span-6 lg:col-span-4 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80">
+                            <label className="form-label text-[11px] text-indigo-900 font-bold flex items-center justify-between">
+                              <span>Rate / Unit ({currencySymbol}) *</span>
+                              {isLockedFilterMasterLine && (
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                    isMissingFilterRate
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                                  }`}
+                                >
+                                  {isMissingFilterRate ? 'Rate Not Set' : 'Locked (Filter Master)'}
+                                </span>
+                              )}
+                            </label>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder={isMissingFilterRate ? 'No Rate Assigned in Filter Master' : '0.00'}
+                              value={
+                                isLockedFilterMasterLine
+                                  ? (isMissingFilterRate ? '' : resolvedDisplayRate)
+                                  : (line.unitPrice === 0 || line.unitPrice === '0' ? '' : line.unitPrice)
+                              }
+                              onChange={(e) => {
+                                if (isLockedFilterMasterLine) return;
+                                handleLineItemChange(idx, 'unitPrice', e.target.value);
+                              }}
+                              onWheel={(e) => e.currentTarget.blur()}
+                              readOnly={isLockedFilterMasterLine}
+                              disabled={isLockedFilterMasterLine}
+                              className={`font-bold text-sm ${
+                                isLockedFilterMasterLine
+                                  ? 'bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed'
+                                  : 'text-slate-900 border-indigo-300 focus:border-indigo-500 focus:ring-indigo-200 bg-white'
+                              }`}
+                              required={!isLockedFilterMasterLine}
+                            />
+                            {isMissingFilterRate && (
+                              <div className="text-[10.5px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1.5">
+                                No Rate / Unit assigned in Filter Master. Please assign a rate in Filter Master before saving.
+                              </div>
+                            )}
+                            {!isServiceQuotation && activeGroup === 'AHU' && (line.ahuId || line.item || line.dimensions?.ahuType || line.dimensions?.ahuCmh) && (
+                              <QuotationRateSuggestion
+                                matchType="AHU"
+                                customerId={formData.client}
+                                customerName={formData.clientName}
+                                itemId={line.item}
+                                ahuCmh={line.dimensions?.ahuCmh}
+                                ahuType={line.dimensions?.ahuType}
+                                ahuConstructionType={line.dimensions?.ahuConstructionType}
+                              />
+                            )}
+                            {!isServiceQuotation && activeGroup !== 'AHU' && !isLockedFilterMasterLine && formData.client && line.item && (
+                              <QuotationRateSuggestion
+                                customerId={formData.client}
+                                itemId={line.item}
+                                onSelectRate={(rate) => handleLineItemChange(idx, 'unitPrice', rate)}
+                              />
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Item Remarks */}
                       <div className="col-span-12 lg:col-span-4">
@@ -3702,21 +3811,25 @@ const QuotationFormModal = ({
                 <Input
                   type="number"
                   min="0"
-                  max="100"
+                  max={MAX_DISCOUNT_PERCENT}
                   step="any"
                   placeholder="e.g. 5"
                   value={formData.discountRate === 0 || formData.discountRate === '0' ? '' : formData.discountRate}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => {
                     const val = sanitizeNumberInput(e.target.value);
-                    if (Number(val) > 100) return;
                     setFormData({ ...formData, discountRate: val });
                   }}
                 />
-                {Number(formData.discountRate) > 0 && (
+                {Number(formData.discountRate) > MAX_DISCOUNT_PERCENT ? (
+                  <div className="text-[10.5px] text-red-600 mt-1 font-semibold">
+                    Discount cannot exceed {MAX_DISCOUNT_PERCENT}%.
+                  </div>
+                ) : Number(formData.discountRate) > 0 ? (
                   <div className="text-[10px] text-indigo-600 mt-1 font-medium">
                     = {currencySymbol}{totals.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} off
                   </div>
-                )}
+                ) : null}
               </div>
 
               {isGstApplicableForQuotation(formData.quotationType) && (

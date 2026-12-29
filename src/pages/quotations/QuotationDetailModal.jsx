@@ -422,7 +422,7 @@ const QuotationDetailModal = ({
         status: quotation.status,
         statusBadge: 'Current',
         date: quotation.createdAt || quotation.quotationDate,
-        createdBy: quotation.createdBy?.username || 'Creator',
+        createdBy: quotation.createdBy?.employee?.employeeCode || quotation.createdBy?.employeeCode || '—',
         reason: 'Original Quotation',
         remarks: quotation.remarks || '',
         headerSnapshot: quotation,
@@ -443,7 +443,7 @@ const QuotationDetailModal = ({
       status: 'superseded',
       statusBadge: 'Superseded',
       date: quotation.createdAt || quotation.quotationDate,
-      createdBy: quotation.createdBy?.username || 'Creator',
+      createdBy: quotation.createdBy?.employee?.employeeCode || quotation.createdBy?.employeeCode || '—',
       reason: 'Original Quotation',
       remarks: firstAm?.remarks || '',
       headerSnapshot: firstAm?.headerSnapshot || quotation,
@@ -463,7 +463,7 @@ const QuotationDetailModal = ({
         status: 'superseded',
         statusBadge: 'Superseded',
         date: prevAm?.amendmentDate || prevAm?.createdAt,
-        createdBy: prevAm?.createdBy?.username || 'User',
+        createdBy: prevAm?.createdBy?.employee?.employeeCode || prevAm?.createdBy?.employeeCode || '—',
         reason: prevAm?.reason || `Amendment ${i}`,
         remarks: prevAm?.remarks || '',
         headerSnapshot: curAm?.headerSnapshot || prevAm?.headerSnapshot || quotation,
@@ -482,7 +482,12 @@ const QuotationDetailModal = ({
       status: quotation.status,
       statusBadge: 'Current',
       date: latestAm?.amendmentDate || latestAm?.createdAt || quotation.updatedAt,
-      createdBy: latestAm?.createdBy?.username || quotation.updatedBy?.username || 'User',
+      createdBy:
+        latestAm?.createdBy?.employee?.employeeCode ||
+        latestAm?.createdBy?.employeeCode ||
+        quotation.updatedBy?.employee?.employeeCode ||
+        quotation.updatedBy?.employeeCode ||
+        '—',
       reason: latestAm?.reason || 'Latest Amendment',
       remarks: latestAm?.remarks || quotation.remarks || '',
       headerSnapshot: quotation,
@@ -1330,7 +1335,7 @@ return (
                 )}
                 {quotation.convertedAt && (
                   <div style={{ fontSize: '12px', color: 'var(--success-700)', marginTop: '4px' }}>
-                    Converted on {formatDate(quotation.convertedAt)} {quotation.convertedBy?.username ? `by ${quotation.convertedBy.username}` : ''}
+                    Converted on {formatDate(quotation.convertedAt)} {(quotation.convertedBy?.employee?.employeeCode || quotation.convertedBy?.employeeCode) ? `by ${quotation.convertedBy?.employee?.employeeCode || quotation.convertedBy?.employeeCode}` : ''}
                   </div>
                 )}
               </div>
@@ -1379,7 +1384,7 @@ return (
                 <strong>Remarks:</strong> {quotation.lostRemarks || 'No remarks provided.'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--danger-700)' }}>
-                Marked Lost on {formatDate(quotation.lostAt)} {quotation.lostBy?.username ? `by ${quotation.lostBy.username}` : ''}
+                Marked Lost on {formatDate(quotation.lostAt)} {(quotation.lostBy?.employee?.employeeCode || quotation.lostBy?.employeeCode) ? `by ${quotation.lostBy?.employee?.employeeCode || quotation.lostBy?.employeeCode}` : ''}
               </div>
             </div>
           )}
@@ -1411,7 +1416,7 @@ return (
                           </span>
                         )}
                       </span>
-                      <span>Recorded on {formatDate(fu.createdAt)} {fu.followUpBy?.username ? `by ${fu.followUpBy.username}` : ''}</span>
+                      <span>Recorded on {formatDate(fu.createdAt)} {(fu.followUpBy?.employee?.employeeCode || fu.followUpBy?.employeeCode) ? `by ${fu.followUpBy?.employee?.employeeCode || fu.followUpBy?.employeeCode}` : ''}</span>
                     </div>
                     <div style={{ color: 'var(--gray-900)' }}>{fu.remarks}</div>
                     {fu.outcomeNotes && (
@@ -1451,7 +1456,7 @@ return (
                       {sh.remarks && <span style={{ color: 'var(--neutral-700)' }}>— {sh.remarks}</span>}
                     </div>
                     <div style={{ color: 'var(--neutral-500)', fontSize: '11px' }}>
-                      {formatDate(sh.performedAt)} {sh.performedBy?.username ? `by ${sh.performedBy.username}` : ''}
+                      {formatDate(sh.performedAt)} {(sh.performedBy?.employee?.employeeCode || sh.performedBy?.employeeCode) ? `by ${sh.performedBy?.employee?.employeeCode || sh.performedBy?.employeeCode}` : ''}
                     </div>
                   </div>
                 ))}

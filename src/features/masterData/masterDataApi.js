@@ -241,6 +241,7 @@ export const masterDataApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (result, error, { id }) => [
         { type: 'ItemCategories', id },
+        { type: 'ItemCategories', id: `SPECS_${id}` },
         { type: 'ItemCategories', id: 'LIST' },
       ],
     }),
@@ -252,6 +253,7 @@ export const masterDataApi = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (result, error, { id }) => [
         { type: 'ItemCategories', id },
+        { type: 'ItemCategories', id: `SPECS_${id}` },
         { type: 'ItemCategories', id: 'LIST' },
       ],
     }),

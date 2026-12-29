@@ -275,6 +275,20 @@ const FilterMasterList = () => {
       },
     },
     {
+      key: 'ratePerUnit',
+      header: 'Rate / Unit (₹)',
+      width: '130px',
+      align: 'right',
+      render: (val) =>
+        val !== null && val !== undefined && Number(val) > 0 ? (
+          <span className="font-mono text-xs font-bold text-emerald-700">
+            ₹{Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
+        ) : (
+          <span className="text-[11px] text-slate-400 italic">Not set</span>
+        ),
+    },
+    {
       key: 'status',
       header: 'Status',
       width: '100px',

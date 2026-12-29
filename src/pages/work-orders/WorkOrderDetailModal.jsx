@@ -291,7 +291,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                             </span>
                           </div>
                           <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
-                            Created on {new Date(workOrder.createdAt).toLocaleString('en-GB')} by <strong>{workOrder.createdBy?.username || 'System'}</strong>
+                            Created on {new Date(workOrder.createdAt).toLocaleString('en-GB')} by <strong>{workOrder.createdBy?.employee?.employeeCode || workOrder.createdBy?.employeeCode || 'System'}</strong>
                           </div>
                         </div>
 
@@ -371,7 +371,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                         <div>
                           <span style={{ color: '#64748b' }}>Last Updated By:</span>
                           <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                            {workOrder.updatedBy?.username || 'System'} ({new Date(workOrder.updatedAt).toLocaleString('en-GB')})
+                            {workOrder.updatedBy?.employee?.employeeCode || workOrder.updatedBy?.employeeCode || 'System'} ({new Date(workOrder.updatedAt).toLocaleString('en-GB')})
                           </div>
                         </div>
                       </div>
@@ -623,7 +623,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                             <StatusBadge status={workOrder.status} />
                           </div>
                           <div style={{ fontSize: '12px', color: 'var(--neutral-500)', marginTop: '3px' }}>
-                            Created on {new Date(workOrder.createdAt).toLocaleString('en-GB')} by <strong>{workOrder.createdBy?.username || 'System'}</strong>
+                            Created on {new Date(workOrder.createdAt).toLocaleString('en-GB')} by <strong>{workOrder.createdBy?.employee?.employeeCode || workOrder.createdBy?.employeeCode || 'System'}</strong>
                           </div>
                         </div>
 
@@ -704,7 +704,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                         <div>
                           <span style={{ color: 'var(--neutral-500)' }}>Last Updated By:</span>
                           <div style={{ fontWeight: 600, color: 'var(--neutral-800)' }}>
-                            {workOrder.updatedBy?.username || 'System'} ({new Date(workOrder.updatedAt).toLocaleString('en-GB')})
+                            {workOrder.updatedBy?.employee?.employeeCode || workOrder.updatedBy?.employeeCode || 'System'} ({new Date(workOrder.updatedAt).toLocaleString('en-GB')})
                           </div>
                         </div>
                       </div>
@@ -997,7 +997,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                         </span>
                       </div>
                       <div style={{ color: 'var(--neutral-700)', marginTop: '2px' }}>
-                        By <strong>{h.performedBy?.username || 'User'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
+                        By <strong>{h.performedBy?.employee?.employeeCode || h.performedBy?.employeeCode || '—'}</strong> {h.remarks ? `— "${h.remarks}"` : ''}
                       </div>
                     </div>
                   ))

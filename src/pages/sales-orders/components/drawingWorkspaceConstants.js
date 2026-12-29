@@ -34,6 +34,7 @@ export const DEFAULT_HOLE_FORM = {
   holeCount: 12,
   flangeHoleConfig: 'HOLE-12H',
   tolerance: '± 2 mm',
+  drawingRemarks: '',
   protectionGuardMoc: 'NO Protection Grid',
   guard: { hasGuard: false, material: 'SS304', sides: 'Both side' }
 };

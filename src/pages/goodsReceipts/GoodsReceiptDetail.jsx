@@ -135,7 +135,7 @@ const GoodsReceiptDetail = () => {
       {/* PAGE HEADER */}
       <PageHeader
         title={`Goods Receipt Note: ${grn.grnNumber}`}
-        subtitle={`Created on ${new Date(grn.grnDate).toLocaleDateString('en-GB')} by ${grn.createdBy?.fullName || grn.createdBy?.username || 'System'}`}
+        subtitle={`Created on ${new Date(grn.grnDate).toLocaleDateString('en-GB')} by ${grn.createdBy?.employee?.employeeCode || grn.createdBy?.employeeCode || 'System'}`}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -369,7 +369,7 @@ const GoodsReceiptDetail = () => {
           <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
             <span className="text-slate-400 block text-[11px]">Created By:</span>
             <span className="font-semibold text-slate-800">
-              {grn.createdBy?.fullName || grn.createdBy?.username || 'System'}
+              {grn.createdBy?.employee?.employeeCode || grn.createdBy?.employeeCode || 'System'}
             </span>
             <span className="text-[11px] text-slate-500 block font-mono">
               {grn.createdAt ? new Date(grn.createdAt).toLocaleString('en-GB') : '—'}
@@ -390,7 +390,7 @@ const GoodsReceiptDetail = () => {
             <div className="p-3 bg-red-50/60 rounded-lg border border-red-200">
               <span className="text-red-800 block text-[11px] font-semibold">Cancelled By:</span>
               <span className="font-bold text-red-900">
-                {grn.cancelledBy ? (grn.cancelledBy.fullName || grn.cancelledBy.username) : 'User'}
+                {grn.cancelledBy ? (grn.cancelledBy.employee?.employeeCode || grn.cancelledBy.employeeCode || '—') : '—'}
               </span>
               <span className="text-[11px] text-red-700 block font-mono">
                 {grn.cancelledAt ? new Date(grn.cancelledAt).toLocaleString('en-GB') : '—'}
@@ -423,7 +423,7 @@ const GoodsReceiptDetail = () => {
                   <div className="flex items-center gap-2">
                     <StatusBadge status={hist.status} label={STATUS_DISPLAY_MAP[hist.status] || hist.status} />
                     <span className="text-slate-600">
-                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.fullName || hist.performedBy?.username || 'User'}</strong>
+                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.employee?.employeeCode || hist.performedBy?.employeeCode || '—'}</strong>
                     </span>
                   </div>
                   {hist.remarks && (

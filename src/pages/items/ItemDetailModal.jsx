@@ -516,6 +516,23 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                 </div>
               </div>
 
+              {(item.productType === 'FILTER' || Boolean(item.filterGrade)) && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    Rate / Unit (₹)
+                  </div>
+                  <div className="text-xs font-mono font-bold mt-0.5">
+                    {item.ratePerUnit !== null && item.ratePerUnit !== undefined && Number(item.ratePerUnit) > 0 ? (
+                      <span className="text-emerald-700">
+                        ₹{Number(item.ratePerUnit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    ) : (
+                      <span className="text-amber-700 font-sans font-medium">Not Assigned</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {isRawMaterialItem && (
                 <div>
                   <div className="text-[11px] text-slate-500 uppercase font-semibold">
@@ -1115,7 +1132,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                                 : '—'}
                             </td>
                             <td className="px-2.5 py-1.5">
-                              <div>{h.submittedBy?.fullName || h.submittedBy?.username || 'System'}</div>
+                              <div className="font-mono">{h.submittedBy?.employee?.employeeCode || h.submittedBy?.employeeCode || 'System'}</div>
                               <div className="text-[10px] text-slate-500">{formatDate(h.submissionDate)}</div>
                             </td>
                             <td className="px-2.5 py-1.5">
@@ -1124,7 +1141,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                             <td className="px-2.5 py-1.5">
                               {h.reviewedBy && (
                                 <div className="text-slate-700">
-                                  {h.reviewedBy?.fullName || h.reviewedBy?.username} ({formatDate(h.reviewDate)})
+                                  {h.reviewedBy?.employee?.employeeCode || h.reviewedBy?.employeeCode || '—'} ({formatDate(h.reviewDate)})
                                 </div>
                               )}
                               {h.rejectionReason && (

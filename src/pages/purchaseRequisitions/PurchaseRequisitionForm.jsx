@@ -6,7 +6,6 @@ import {
   useUpdatePurchaseRequisitionMutation,
 } from '../../features/purchase/purchaseApi';
 import { useGetDepartmentsQuery } from '../../features/departments/departmentsApi';
-import { useGetEmployeesQuery } from '../../features/employees/employeesApi';
 import { useGetItemsQuery } from '../../features/products/productsApi';
 import { useGetUOMsQuery } from '../../features/masterData/masterDataApi';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +26,13 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+export const PR_REQUESTED_BY_OPTIONS = [
+  'Admin',
+  'Consumption Head',
+  'BOM',
+  'Stores',
+];
+
 const PurchaseRequisitionForm = () => {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -39,7 +45,6 @@ const PurchaseRequisitionForm = () => {
   const [success, setSuccess] = useState('');
 
   // Master Data Dropdowns via RTK Query
-  const { data: empRes } = useGetEmployeesQuery({ limit: 1000 });
   const { data: deptRes } = useGetDepartmentsQuery();
   const { data: itemRes } = useGetItemsQuery({
     productType: 'RAW_ITEM',
@@ -48,11 +53,6 @@ const PurchaseRequisitionForm = () => {
     all: true,
   });
   const { data: uomRes } = useGetUOMsQuery();
-
-  const employees = useMemo(() => {
-    const raw = empRes?.employees || [];
-    return Array.isArray(raw) ? raw.filter((e) => e.status === 'active') : [];
-  }, [empRes]);
 
   const departments = useMemo(() => {
     const raw = deptRes?.departments || [];
@@ -83,7 +83,7 @@ const PurchaseRequisitionForm = () => {
   const loading = submitting || isCreating || isUpdating;
 
   // Form Header State
-  const [requestingEmployee, setRequestingEmployee] = useState('');
+  const [requestedBy, setRequestedBy] = useState('');
   const [department, setDepartment] = useState('');
   const [purpose, setPurpose] = useState('');
   const [priority, setPriority] = useState('MEDIUM');
@@ -122,7 +122,7 @@ const PurchaseRequisitionForm = () => {
         setError(`Purchase Requisition "${pr.prNumber}" is in status '${pr.status}' and cannot be edited. Only DRAFT requisitions can be updated.`);
       }
 
-      setRequestingEmployee(pr.requestingEmployee?._id || pr.requestingEmployee || '');
+      setRequestedBy(pr.requestedBy || '');
       setDepartment(pr.department?._id || pr.department || '');
       setPurpose(pr.purpose || '');
       setPriority(pr.priority || 'MEDIUM');
@@ -148,18 +148,6 @@ const PurchaseRequisitionForm = () => {
       }
     }
   }, [existingPrRes]);
-
-  // Handle Employee selection change (auto-select department if available)
-  const handleEmployeeChange = (empId) => {
-    setRequestingEmployee(empId);
-    if (empId) {
-      const selectedEmp = employees.find((e) => e._id === empId);
-      if (selectedEmp && selectedEmp.department) {
-        const deptId = typeof selectedEmp.department === 'object' ? selectedEmp.department._id : selectedEmp.department;
-        setDepartment(deptId);
-      }
-    }
-  };
 
   // Line Item change handlers
   const handleItemSelect = (index, itemId) => {
@@ -249,8 +237,8 @@ const PurchaseRequisitionForm = () => {
     setSuccess('');
 
     // Frontend Validations
-    if (!requestingEmployee) {
-      setError('Requesting Employee is required.');
+    if (!requestedBy || !PR_REQUESTED_BY_OPTIONS.includes(requestedBy)) {
+      setError('Requested By is required.');
       return;
     }
     if (!department) {
@@ -294,7 +282,7 @@ const PurchaseRequisitionForm = () => {
     }
 
     const payload = {
-      requestingEmployee,
+      requestedBy,
       department,
       purpose,
       priority,
@@ -376,18 +364,18 @@ const PurchaseRequisitionForm = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
-            {/* Requesting Employee */}
-            <FormField label="Requesting Employee" required>
+            {/* Requested By */}
+            <FormField label="Requested By" required>
               <Select
-                value={requestingEmployee}
-                onChange={(e) => handleEmployeeChange(e.target.value)}
+                value={requestedBy}
+                onChange={(e) => setRequestedBy(e.target.value)}
                 disabled={isFormDisabled}
                 required
               >
-                <option value="">-- Select Employee --</option>
-                {employees.map((emp) => (
-                  <option key={emp._id} value={emp._id}>
-                    {emp.fullName || emp.employeeCode} {emp.designation ? `(${emp.designation})` : ''}
+                <option value="">-- Select Requested By --</option>
+                {PR_REQUESTED_BY_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
                   </option>
                 ))}
               </Select>

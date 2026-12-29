@@ -227,6 +227,7 @@ const ItemFormModal = ({
     leadTimeDays: 0,
     defaultBin: '',
     description: '',
+    ratePerUnit: '',
     itemType: PRODUCT_TYPE_TO_ITEM_TYPE[initialProductType] || 'raw_material',
     productType: initialProductType || '',
     filterGrade: '',
@@ -335,7 +336,7 @@ const ItemFormModal = ({
         } else {
           setFormData((prev) => ({ ...prev, itemCode: 'AUTO' }));
         }
-      } else {
+      } else if (formData.productType !== 'RAW_ITEM') {
         const previewCode = rawMaterialOnly ? rawFormDataRes?.nextItemCode : nextCodeRes?.nextItemCode;
         setFormData((prev) => ({ ...prev, itemCode: previewCode || 'AUTO' }));
       }
@@ -416,6 +417,15 @@ const ItemFormModal = ({
     return selectedCat?.categoryCode || item?.itemCategory?.categoryCode || '';
   }, [itemCategories, formData.itemCategory, item]);
 
+  const rawAutoPreviewCode = useMemo(() => {
+    const rawNextCode = rawMaterialOnly
+      ? rawFormDataRes?.nextItemCode
+      : nextCodeRes?.nextItemCode;
+    return rawNextCode
+      ? formatItemCodeWithCategory(rawNextCode, selectedCategoryCode)
+      : '';
+  }, [rawMaterialOnly, rawFormDataRes?.nextItemCode, nextCodeRes?.nextItemCode, selectedCategoryCode]);
+
   const displayItemCode = useMemo(() => {
     if (createdItemCode) return formatItemCodeWithCategory(createdItemCode, selectedCategoryCode);
     if (isEditMode) return formatItemCodeWithCategory(formData.itemCode, selectedCategoryCode) || '—';
@@ -430,13 +440,15 @@ const ItemFormModal = ({
       }
       return nextCodeRes?.nextItemCode || cfg?.defaultPreviewCode || 'AUTO';
     }
-    const rawNextCode = rawMaterialOnly
-      ? rawFormDataRes?.nextItemCode
-      : nextCodeRes?.nextItemCode;
-    return rawNextCode
-      ? formatItemCodeWithCategory(rawNextCode, selectedCategoryCode)
-      : 'AUTO GENERATED';
-  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, rawFormDataRes, rawMaterialOnly, isFetchingNextCode, selectedCategoryCode]);
+    if (formData.productType === 'RAW_ITEM') {
+      const manualCode = String(formData.itemCode || '').trim().toUpperCase();
+      if (manualCode && manualCode !== 'AUTO') {
+        return manualCode;
+      }
+      return rawAutoPreviewCode || 'AUTO GENERATED';
+    }
+    return rawAutoPreviewCode || 'AUTO GENERATED';
+  }, [createdItemCode, isEditMode, formData.itemCode, formData.productType, filterType, nextCodeRes, isFetchingNextCode, selectedCategoryCode, rawAutoPreviewCode]);
 
   const uoms = useMemo(() => {
     const raw = rawMaterialOnly ? (rawFormDataRes?.uoms || []) : (uomsRes?.uoms || []);
@@ -710,6 +722,10 @@ const ItemFormModal = ({
           leadTimeDays: item.leadTimeDays || 0,
           defaultBin: item.defaultBin?._id || item.defaultBin || '',
           description: item.description || '',
+          ratePerUnit:
+            item.ratePerUnit !== null && item.ratePerUnit !== undefined
+              ? item.ratePerUnit
+              : '',
           itemType: item.itemType || PRODUCT_TYPE_TO_ITEM_TYPE[item.productType] || 'raw_material',
           productType: item.productType || (item.filterGrade ? 'FILTER' : 'RAW_ITEM'),
           filterGrade: item.filterGrade?._id || item.filterGrade || '',
@@ -783,7 +799,7 @@ const ItemFormModal = ({
         setFaceVelocityLookupAttempted(false);
         setFaceVelocityAmbiguityError('');
         setFormData({
-          itemCode: 'AUTO',
+          itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO',
           itemName: initialItemName || '',
           itemGroup: '',
           itemCategory: '',
@@ -800,6 +816,7 @@ const ItemFormModal = ({
           leadTimeDays: 0,
           defaultBin: '',
           description: '',
+          ratePerUnit: '',
           itemType: PRODUCT_TYPE_TO_ITEM_TYPE[pType] || (rawMaterialOnly ? 'raw_material' : 'finished_goods'),
           productType: pType,
           filterGrade: '',
@@ -1623,6 +1640,7 @@ const ItemFormModal = ({
 
     setFormData((prev) => ({
       ...prev,
+      ...(prev.productType !== pType ? { itemCode: pType === 'RAW_ITEM' ? '' : 'AUTO' } : {}),
       productType: pType,
       itemType: nextItemType,
       itemGroup: targetGroupId || prev.itemGroup,
@@ -2431,6 +2449,9 @@ const ItemFormModal = ({
       return 'Inventory UOM is required.';
     }
     if (formData.productType === 'RAW_ITEM') {
+      if (isEditMode && !String(formData.itemCode || '').trim()) {
+        return 'Part Code is required.';
+      }
       const mustHavePCat = !isEditMode || Boolean(item?.pCatUrl);
       const hasPCatSelection = Boolean(pendingPCatFile) || Boolean(String(formData.pCatUrl || '').trim());
       if (mustHavePCat && !hasPCatSelection) {
@@ -2546,6 +2567,18 @@ const ItemFormModal = ({
     }
     if (Number(formData.itemPerSalesUnit) <= 0) {
       return 'Item per sales unit must be greater than 0.';
+    }
+
+    if (
+      formData.productType === 'FILTER' &&
+      formData.ratePerUnit !== '' &&
+      formData.ratePerUnit !== null &&
+      formData.ratePerUnit !== undefined
+    ) {
+      const parsedFilterRate = Number(formData.ratePerUnit);
+      if (!Number.isFinite(parsedFilterRate) || parsedFilterRate <= 0) {
+        return 'Rate / Unit (₹) must be a valid number greater than 0.';
+      }
     }
 
     if (
@@ -2775,8 +2808,20 @@ const ItemFormModal = ({
           }))
         : [];
 
+      const trimmedManualRawCode = formData.productType === 'RAW_ITEM'
+        ? String(formData.itemCode || '').trim().toUpperCase()
+        : '';
+      const resolvedSubmitItemCode = isEditMode
+        ? String(formData.itemCode || '').trim()
+        : formData.productType === 'RAW_ITEM'
+          ? (trimmedManualRawCode && trimmedManualRawCode !== 'AUTO' ? trimmedManualRawCode : 'AUTO')
+          : (formData.itemCode === 'AUTO' || !formData.itemCode ? 'AUTO' : formData.itemCode);
+
       const submitPayload = {
-        itemCode: isEditMode ? formData.itemCode : (formData.itemCode === 'AUTO' || !formData.itemCode ? 'AUTO' : formData.itemCode),
+        itemCode: resolvedSubmitItemCode,
+        ...(!isEditMode && formData.productType === 'RAW_ITEM' && trimmedManualRawCode && trimmedManualRawCode !== 'AUTO'
+          ? { isManualItemCode: true }
+          : {}),
         itemName: formData.itemName.trim(),
         productType: formData.productType,
         itemCategory: formData.itemCategory,
@@ -2795,6 +2840,16 @@ const ItemFormModal = ({
         maxInventory: Number(formData.maxInventory) || 0,
         leadTimeDays: Number(formData.leadTimeDays) || 0,
         description: formData.description?.trim() || '',
+        ...(formData.productType === 'FILTER'
+          ? {
+              ratePerUnit:
+                formData.ratePerUnit !== '' &&
+                formData.ratePerUnit !== null &&
+                formData.ratePerUnit !== undefined
+                  ? Number(formData.ratePerUnit)
+                  : null,
+            }
+          : {}),
         status: formData.status || 'active',
         // Filter specific fields
         filterType: formData.productType === 'FILTER' ? selectedFilterType : '',
@@ -3384,6 +3439,33 @@ const ItemFormModal = ({
                 />
               </FormField>
 
+              {/* Part Code (Optional on Create, Editable on Edit for Raw Material) */}
+              {formData.productType === 'RAW_ITEM' && (
+                <FormField
+                  label="Part Code"
+                  required={isEditMode}
+                  fullWidth
+                  helperText={
+                    isEditMode
+                      ? 'Unique Part Code / Item Code linked to this Raw Material.'
+                      : `Optional. Enter a manual Part Code or leave empty to auto-generate${rawAutoPreviewCode ? ` (${rawAutoPreviewCode})` : ''}.`
+                  }
+                >
+                  <Input
+                    name="itemCode"
+                    aria-label="Part Code"
+                    placeholder={
+                      isEditMode
+                        ? 'e.g. RM-SS304-2MM'
+                        : `Leave empty to auto-generate${rawAutoPreviewCode ? ` (e.g. ${rawAutoPreviewCode})` : ''}`
+                    }
+                    value={formData.itemCode === 'AUTO' ? '' : formData.itemCode}
+                    onChange={handleChange}
+                    disabled={submitting}
+                  />
+                </FormField>
+              )}
+
               {/* 2-Column: Item Category, Inventory UOM */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
                 {/* Item Category */}
@@ -3533,6 +3615,27 @@ const ItemFormModal = ({
                   />
                 </FormField>
               </div>
+
+              {isFilter && (
+                <div className="pt-2 border-t border-slate-100">
+                  <FormField
+                    label="Rate / Unit (₹)"
+                    fullWidth
+                    helperText="Catalog selling rate per unit for this Filter (used automatically in Quotations)."
+                  >
+                    <Input
+                      name="ratePerUnit"
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="e.g. 2500.00"
+                      value={formData.ratePerUnit}
+                      onChange={handleChange}
+                      disabled={submitting}
+                    />
+                  </FormField>
+                </div>
+              )}
 
               {formData.productType === 'RAW_ITEM' && (
                 <>
@@ -5078,6 +5181,18 @@ const ItemFormModal = ({
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Construction</span>
                         <strong className="text-xs text-purple-700 font-bold">{filterType || 'BOX'}</strong>
+                      </div>
+
+                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                        <span className="text-[10px] text-slate-500 uppercase block font-semibold">Rate / Unit (₹)</span>
+                        <strong className="text-xs font-mono font-bold text-emerald-700">
+                          {formData.ratePerUnit !== '' &&
+                          formData.ratePerUnit !== null &&
+                          formData.ratePerUnit !== undefined &&
+                          Number(formData.ratePerUnit) > 0
+                            ? `₹${Number(formData.ratePerUnit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : 'Not Assigned'}
+                        </strong>
                       </div>
 
                       {!isCombination && (

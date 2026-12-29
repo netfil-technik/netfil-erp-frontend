@@ -185,7 +185,7 @@ const SupplierDetail = () => {
   const getActorName = (actor) => {
     if (!actor) return '—';
     if (typeof actor === 'object') {
-      return actor.fullName || actor.name || actor.username || actor.email || '—';
+      return actor.employee?.employeeCode || actor.employeeCode || '—';
     }
     return String(actor);
   };

@@ -19,6 +19,8 @@ import {
   STANDARD_SKIN_SPEC_PRESETS,
   buildCoilTechnicalPayload,
   validateCoilTechnicalForm,
+  hasDraftComponentDetailInput,
+  validateAndBuildComponentDetailPayload,
   extractApiErrorMessage,
 } from './ahuConstants';
 import AhuCoilSection from './components/AhuCoilSection';
@@ -146,6 +148,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
 
   const [createStep, setCreateStep] = useState(1);
   const [selectedComponentIds, setSelectedComponentIds] = useState([]);
+  const [draftComponentDetails, setDraftComponentDetails] = useState({});
+  const [activeDetailComponentId, setActiveDetailComponentId] = useState('');
   const [draftCoils, setDraftCoils] = useState([]);
   const [catalogItemMeta, setCatalogItemMeta] = useState({ label: '', secondaryLabel: '' });
   const [submitting, setSubmitting] = useState(false);
@@ -211,6 +215,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         setCatalogItemMeta({ label: '', secondaryLabel: '' });
       }
       setSelectedComponentIds([]);
+      setDraftComponentDetails({});
+      setActiveDetailComponentId('');
       setDraftCoils([]);
     } else {
       setFormData({
@@ -247,6 +253,8 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         )
       );
       setSelectedComponentIds([]);
+      setDraftComponentDetails({});
+      setActiveDetailComponentId('');
       setDraftCoils([]);
       setCatalogItemMeta({ label: '', secondaryLabel: '' });
     }
@@ -354,9 +362,34 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
 
   const toggleInitialComponent = (componentId) => {
     const cid = String(componentId);
-    setSelectedComponentIds((prev) =>
-      prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
-    );
+    setSelectedComponentIds((prev) => {
+      const exists = prev.includes(cid);
+      const next = exists ? prev.filter((id) => id !== cid) : [...prev, cid];
+      if (!exists) {
+        setActiveDetailComponentId(cid);
+      } else if (activeDetailComponentId === cid) {
+        setActiveDetailComponentId(next[0] || '');
+      }
+      return next;
+    });
+    if (errorMessage) setErrorMessage('');
+  };
+
+  const handleDraftComponentDetailChange = (componentId, nextDraft) => {
+    const cid = String(componentId);
+    setDraftComponentDetails((prev) => {
+      if (!nextDraft) {
+        const copy = { ...prev };
+        delete copy[cid];
+        return copy;
+      }
+      return { ...prev, [cid]: nextDraft };
+    });
+    if (errorMessage) setErrorMessage('');
+  };
+
+  const handleClearDraftComponentDetail = (componentId) => {
+    handleDraftComponentDetailChange(componentId, null);
   };
 
   const handleSkinChange = (setter, field, value) => {
@@ -477,6 +510,33 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
 
     if (!isEditMode && selectedComponentIds.length > 0) {
       payload.componentIds = selectedComponentIds;
+
+      const componentDetailsPayload = [];
+      for (const cid of selectedComponentIds) {
+        const compDoc = activeComponents.find((c) => String(c._id) === String(cid));
+        const draftState = draftComponentDetails[cid];
+        if (!compDoc || !hasDraftComponentDetailInput(compDoc.componentCode, draftState)) {
+          continue;
+        }
+        const { error: detailErr, payload: detailPayload } = validateAndBuildComponentDetailPayload({
+          componentCode: compDoc.componentCode,
+          componentName: compDoc.componentName,
+          draftState,
+        });
+        if (detailErr) {
+          setActiveDetailComponentId(cid);
+          setErrorMessage(`${compDoc.componentName}: ${detailErr}`);
+          return;
+        }
+        componentDetailsPayload.push({
+          componentId: cid,
+          ...detailPayload,
+        });
+      }
+
+      if (componentDetailsPayload.length > 0) {
+        payload.componentDetails = componentDetailsPayload;
+      }
     }
 
     if (!isEditMode && draftCoils.length > 0) {
@@ -525,6 +585,11 @@ const AhuFormModal = ({ ahu, isOpen, onClose, onSuccess }) => {
         componentsLoading={componentsLoading}
         selectedComponentIds={selectedComponentIds}
         onToggleComponent={toggleInitialComponent}
+        draftComponentDetails={draftComponentDetails}
+        activeDetailComponentId={activeDetailComponentId}
+        onSelectDetailComponent={setActiveDetailComponentId}
+        onDraftComponentDetailChange={handleDraftComponentDetailChange}
+        onClearDraftComponentDetail={handleClearDraftComponentDetail}
         draftCoils={draftCoils}
         onDraftCoilsChange={setDraftCoils}
         submitting={submitting}

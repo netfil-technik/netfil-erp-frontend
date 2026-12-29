@@ -7,6 +7,13 @@ import { apiSlice } from '../api/apiSlice';
 export const purchaseApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     // --- Purchase Requisitions ---
+    getEligiblePrEmployees: builder.query({
+      query: () => ({
+        url: '/purchase-requisitions/eligible-employees',
+        method: 'get',
+      }),
+      providesTags: [{ type: 'Employees', id: 'PR_ELIGIBLE' }],
+    }),
     getPurchaseRequisitions: builder.query({
       query: (params = {}) => ({
         url: '/purchase-requisitions',
@@ -335,6 +342,7 @@ export const purchaseApi = apiSlice.injectEndpoints({
 
 export const {
   // Requisitions
+  useGetEligiblePrEmployeesQuery,
   useGetPurchaseRequisitionsQuery,
   useLazyGetPurchaseRequisitionsQuery,
   useGetPurchaseRequisitionByIdQuery,

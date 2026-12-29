@@ -200,7 +200,7 @@ const RawMaterialPriceApprovals = () => {
       minWidth: '160px',
       render: (user, row) => (
         <div className="text-xs">
-          <div className="font-medium text-slate-800">{user?.fullName || user?.username || 'System'}</div>
+          <div className="font-medium font-mono text-slate-800">{user?.employee?.employeeCode || user?.employeeCode || 'System'}</div>
           <div className="text-[11px] text-slate-500">{formatDateTime(row.submissionDate)}</div>
         </div>
       ),

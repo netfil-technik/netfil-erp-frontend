@@ -95,6 +95,7 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
 
   // Items selection map: salesOrderItemId -> { selected: boolean, qty: number, remarks: string }
   const [itemSelections, setItemSelections] = useState({});
+  const [workOrderNo, setWorkOrderNo] = useState('');
   const [ahuNoMode, setAhuNoMode] = useState('AUTO');
   const [ahuNo, setAhuNo] = useState('');
 
@@ -236,6 +237,7 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
     if (!isOpen) return;
     setError('');
     setCreatedWO(null);
+    setWorkOrderNo('');
     setAhuNoMode('AUTO');
     setAhuNo('');
     if (initialOrderBOM) {
@@ -315,7 +317,10 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         return;
       }
 
+      const trimmedWorkOrderNo = workOrderNo.trim().toUpperCase();
+
       const payload = {
+        ...(trimmedWorkOrderNo ? { workOrderNo: trimmedWorkOrderNo } : {}),
         salesOrderId: selectedSalesOrderId,
         plantId: soPlantId || undefined,
         customerPoNumber: customerPoNumber.trim(),
@@ -376,7 +381,10 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         return;
       }
 
+      const trimmedWorkOrderNo = workOrderNo.trim().toUpperCase();
+
       const payload = {
+        ...(trimmedWorkOrderNo ? { workOrderNo: trimmedWorkOrderNo } : {}),
         salesOrderId,
         salesOrderItemId,
         orderBOMId: selectedOrderBOM._id,
@@ -563,24 +571,42 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
           {/* ================================================================= */}
           {mode === 'SALES_ORDER' && (
             <div className="space-y-4">
-              {/* Step 1: Select Sales Order */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Select Sales Order (with Customer PO Reference) *
-                </label>
-                <select
-                  value={selectedSalesOrderId}
-                  onChange={(e) => setSelectedSalesOrderId(e.target.value)}
-                  disabled={loadingSOList || submitting}
-                  className="w-full text-xs font-semibold px-2 py-1.5 border border-slate-300 rounded bg-white"
-                >
-                  <option value="">-- Choose Confirmed Sales Order --</option>
-                  {salesOrders.map((so) => (
-                    <option key={so._id} value={so._id}>
-                      {so.salesOrderNo} — {so.client?.companyName || 'Customer'} (PO: {so.customerPoNumber || 'No PO'}) [Status: {so.status}]
-                    </option>
-                  ))}
-                </select>
+              {/* Step 1: Select Sales Order & Optional Work Order No. */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Select Sales Order (with Customer PO Reference) *
+                  </label>
+                  <select
+                    value={selectedSalesOrderId}
+                    onChange={(e) => setSelectedSalesOrderId(e.target.value)}
+                    disabled={loadingSOList || submitting}
+                    className="w-full text-xs font-semibold px-2 py-1.5 border border-slate-300 rounded bg-white"
+                  >
+                    <option value="">-- Choose Confirmed Sales Order --</option>
+                    {salesOrders.map((so) => (
+                      <option key={so._id} value={so._id}>
+                        {so.salesOrderNo} — {so.client?.companyName || 'Customer'} (PO: {so.customerPoNumber || 'No PO'}) [Status: {so.status}]
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Work Order No. <span className="font-normal text-slate-500 normal-case">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={workOrderNo}
+                    onChange={(e) => setWorkOrderNo(e.target.value.toUpperCase())}
+                    placeholder="Leave blank to auto-generate"
+                    disabled={submitting}
+                    className="w-full text-xs font-mono font-semibold px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    Auto-generated (e.g. WO-000001) if left empty.
+                  </div>
+                </div>
               </div>
 
               {loadingPreview && (
@@ -974,6 +1000,21 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
                   </div>
 
                   <div className="form-grid">
+                    <FormField
+                      label="Work Order No. (Optional)"
+                      helperText="Leave empty to auto-generate (e.g. WO-000001)"
+                      className="full-width"
+                    >
+                      <Input
+                        type="text"
+                        value={workOrderNo}
+                        onChange={(e) => setWorkOrderNo(e.target.value.toUpperCase())}
+                        placeholder="Leave blank to auto-generate"
+                        className="font-mono"
+                        disabled={submitting}
+                      />
+                    </FormField>
+
                     <FormField label="Planned Production Quantity" required>
                       <Input
                         type="number"

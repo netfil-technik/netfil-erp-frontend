@@ -5,7 +5,6 @@ import {
   useDeletePurchaseRequisitionMutation,
 } from '../../features/purchase/purchaseApi';
 import { useGetDepartmentsQuery } from '../../features/departments/departmentsApi';
-import { useGetEmployeesQuery } from '../../features/employees/employeesApi';
 import { useAuth } from '../../context/AuthContext';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
@@ -46,7 +45,7 @@ const PurchaseRequisitionList = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
-  const [employeeFilter, setEmployeeFilter] = useState('all');
+  const [requestedByFilter, setRequestedByFilter] = useState('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -69,11 +68,11 @@ const PurchaseRequisitionList = () => {
     if (statusFilter !== 'all') params.status = statusFilter;
     if (priorityFilter !== 'all') params.priority = priorityFilter;
     if (departmentFilter !== 'all') params.department = departmentFilter;
-    if (employeeFilter !== 'all') params.requestingEmployee = employeeFilter;
+    if (requestedByFilter !== 'all') params.requestedBy = requestedByFilter;
     if (startDate) params.startDate = startDate;
     if (endDate) params.endDate = endDate;
     return params;
-  }, [page, limit, debouncedSearch, statusFilter, priorityFilter, departmentFilter, employeeFilter, startDate, endDate]);
+  }, [page, limit, debouncedSearch, statusFilter, priorityFilter, departmentFilter, requestedByFilter, startDate, endDate]);
 
   const {
     data: prData,
@@ -84,7 +83,6 @@ const PurchaseRequisitionList = () => {
   } = useGetPurchaseRequisitionsQuery(queryParams);
 
   const { data: deptData } = useGetDepartmentsQuery();
-  const { data: empData } = useGetEmployeesQuery({ limit: 1000 });
   const [deletePurchaseRequisitionMutation] = useDeletePurchaseRequisitionMutation();
 
   const requisitions = useMemo(() => {
@@ -99,10 +97,7 @@ const PurchaseRequisitionList = () => {
     return Array.isArray(raw) ? raw.filter((d) => d.status === 'active') : [];
   }, [deptData]);
 
-  const employees = useMemo(() => {
-    const raw = empData?.employees || [];
-    return Array.isArray(raw) ? raw.filter((e) => e.status === 'active') : [];
-  }, [empData]);
+  const requestedByOptions = ['Admin', 'Consumption Head', 'BOM', 'Stores'];
 
   // Confirm Delete / Cancel Modal State
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -119,7 +114,7 @@ const PurchaseRequisitionList = () => {
     setStatusFilter('all');
     setPriorityFilter('all');
     setDepartmentFilter('all');
-    setEmployeeFilter('all');
+    setRequestedByFilter('all');
     setStartDate('');
     setEndDate('');
     setPage(1);
@@ -178,14 +173,14 @@ const PurchaseRequisitionList = () => {
         render: (val) => (val ? new Date(val).toLocaleDateString('en-GB') : '—')
       },
       {
-        key: 'requestingEmployee',
-        header: 'Requester',
+        key: 'requestedBy',
+        header: 'Requested By',
         render: (_, row) => (
           <div>
             <div className="font-semibold text-slate-900">
-              {row.requestingEmployee?.fullName || row.requestingEmployee?.employeeCode || '—'}
+              {row.requestedBy || row.requestingEmployee?.fullName || row.requestingEmployee?.employeeCode || '—'}
             </div>
-            {row.requestingEmployee?.designation && (
+            {!row.requestedBy && row.requestingEmployee?.designation && (
               <div className="text-[11px] text-slate-500">{row.requestingEmployee.designation}</div>
             )}
           </div>
@@ -239,7 +234,7 @@ const PurchaseRequisitionList = () => {
         header: 'Created By',
         render: (_, row) => (
           <span className="text-slate-600">
-            {row.createdBy?.fullName || row.createdBy?.username || '—'}
+            {row.createdBy?.employee?.employeeCode || row.createdBy?.employeeCode || '—'}
           </span>
         )
       },
@@ -392,19 +387,19 @@ const PurchaseRequisitionList = () => {
             </Select>
           </div>
 
-          {/* Requesting Employee Filter */}
+          {/* Requested By Filter */}
           <div className="w-44">
             <Select
-              value={employeeFilter}
+              value={requestedByFilter}
               onChange={(e) => {
-                setEmployeeFilter(e.target.value);
+                setRequestedByFilter(e.target.value);
                 setPage(1);
               }}
             >
-              <option value="all">All Requesters</option>
-              {employees.map((emp) => (
-                <option key={emp._id} value={emp._id}>
-                  {emp.fullName || emp.employeeCode}
+              <option value="all">All Requested By</option>
+              {requestedByOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
                 </option>
               ))}
             </Select>
@@ -434,7 +429,7 @@ const PurchaseRequisitionList = () => {
             <Filter size={13} className="mr-1" /> Search
           </Button>
 
-          {(searchTerm || statusFilter !== 'all' || priorityFilter !== 'all' || departmentFilter !== 'all' || employeeFilter !== 'all' || startDate || endDate) && (
+          {(searchTerm || statusFilter !== 'all' || priorityFilter !== 'all' || departmentFilter !== 'all' || requestedByFilter !== 'all' || startDate || endDate) && (
             <Button type="button" variant="ghost" size="sm" onClick={handleResetFilters}>
               Reset
             </Button>

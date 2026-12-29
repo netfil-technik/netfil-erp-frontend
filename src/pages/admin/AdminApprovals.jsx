@@ -276,7 +276,7 @@ const AdminApprovals = () => {
         header: 'Created By / Date',
         width: '180px',
         render: (_, row) => {
-          const creator = row.createdBy?.fullName || row.createdBy?.username || 'System / Legacy';
+          const creator = row.createdBy?.employee?.employeeCode || row.createdBy?.employeeCode || 'System / Legacy';
           return (
             <div className="flex flex-col gap-0.5 text-xs">
               <span className="font-medium text-slate-800">{creator}</span>
@@ -499,7 +499,7 @@ const AdminApprovals = () => {
                 <p className="text-red-800">{selectedRecord.rejectionReason || 'No reason specified'}</p>
                 {selectedRecord.rejectedBy && (
                   <div className="text-[11px] text-red-600">
-                    Reviewed by: {selectedRecord.rejectedBy.fullName || selectedRecord.rejectedBy.username} on{' '}
+                    Reviewed by: {selectedRecord.rejectedBy.employee?.employeeCode || selectedRecord.rejectedBy.employeeCode || '—'} on{' '}
                     {formatDate(selectedRecord.rejectedAt)}
                   </div>
                 )}
@@ -566,7 +566,7 @@ const AdminApprovals = () => {
               <div>
                 <span className="text-slate-500 uppercase font-semibold block text-[10px]">Submitted By</span>
                 <span className="font-medium text-slate-800">
-                  {selectedRecord.createdBy?.fullName || selectedRecord.createdBy?.username || '—'}
+                  {selectedRecord.createdBy?.employee?.employeeCode || selectedRecord.createdBy?.employeeCode || '—'}
                 </span>
                 <div className="text-[11px] text-slate-500">{formatDate(selectedRecord.createdAt)}</div>
               </div>
@@ -575,7 +575,7 @@ const AdminApprovals = () => {
                 <div>
                   <span className="text-slate-500 uppercase font-semibold block text-[10px]">Approved By</span>
                   <span className="font-medium text-slate-800">
-                    {selectedRecord.approvedBy.fullName || selectedRecord.approvedBy.username}
+                    {selectedRecord.approvedBy.employee?.employeeCode || selectedRecord.approvedBy.employeeCode || '—'}
                   </span>
                   <div className="text-[11px] text-slate-500">{formatDate(selectedRecord.approvedAt)}</div>
                 </div>

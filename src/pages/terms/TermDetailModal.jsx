@@ -97,7 +97,7 @@ const TermDetailModal = ({ isOpen, onClose, term, onEdit }) => {
               <span>Created By</span>
             </div>
             <div className="font-medium text-slate-800">
-              {term.createdBy?.name || term.createdBy?.username || '—'}
+              {term.createdBy?.employee?.employeeCode || term.createdBy?.employeeCode || '—'}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1">
               <Calendar size={11} />
@@ -111,7 +111,7 @@ const TermDetailModal = ({ isOpen, onClose, term, onEdit }) => {
               <span>Last Updated By</span>
             </div>
             <div className="font-medium text-slate-800">
-              {term.updatedBy?.name || term.updatedBy?.username || '—'}
+              {term.updatedBy?.employee?.employeeCode || term.updatedBy?.employeeCode || '—'}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1">
               <Calendar size={11} />

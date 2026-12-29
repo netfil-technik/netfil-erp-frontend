@@ -307,6 +307,7 @@ const SalesOrderDrawingWorkspaceModal = ({
       holeCount: count,
       flangeHoleConfig: identifier,
       tolerance: item.tolerance || '± 2 mm',
+      drawingRemarks: item.drawingRemarks || '',
       protectionGuardMoc: initialProtMoc,
       guard: {
         hasGuard,
@@ -322,32 +323,54 @@ const SalesOrderDrawingWorkspaceModal = ({
       || configData.items[0])
     : null;
 
+  const buildDrawingQueryParams = (item, preferItemFields = false) => {
+    const fType = preferItemFields
+      ? (item.filterType || item.constructionType || holeForm.filterType || 'FLANGE')
+      : (item.filterType || item.constructionType || holeForm.filterType || 'FLANGE');
+    const sourceGuard = preferItemFields ? item.guard : holeForm.guard;
+    const sourceProtMoc = preferItemFields ? item.protectionGuardMoc : holeForm.protectionGuardMoc;
+    const hasGuard = Boolean(sourceGuard?.hasGuard || isRealGuardValue(sourceProtMoc) || isRealGuardValue(item.protectionGuardMoc));
+    let protMoc = 'NO Protection Grid';
+    if (hasGuard) {
+      if (isRealGuardValue(sourceProtMoc)) {
+        protMoc = sourceProtMoc;
+      } else if (isRealGuardValue(item.protectionGuardMoc)) {
+        protMoc = item.protectionGuardMoc;
+      } else {
+        const mat = sourceGuard?.material === 'SS304' ? 'SS 304' : (sourceGuard?.material === 'Alu' ? 'Aluminum' : (sourceGuard?.material || 'SS 304'));
+        const sides = sourceGuard?.sides === 'Both side' ? 'Both Sides' : (sourceGuard?.sides === 'One side' ? 'One Side' : (sourceGuard?.sides || 'Both Sides'));
+        protMoc = `${mat} (${sides})`;
+      }
+    }
+    const tol = preferItemFields
+      ? (item.tolerance || holeForm.tolerance || '± 2 mm')
+      : (holeForm.tolerance || item.tolerance || '± 2 mm');
+    const remarksVal = preferItemFields
+      ? (item.drawingRemarks ?? holeForm.drawingRemarks ?? '')
+      : (holeForm.drawingRemarks ?? item.drawingRemarks ?? '');
+
+    return {
+      filterType: fType,
+      constructionType: fType,
+      protectionGuardMoc: protMoc,
+      hasGuard: hasGuard ? 'true' : 'false',
+      tolerance: tol,
+      drawingRemarks: String(remarksVal).trim()
+    };
+  };
+
   // Load preview PDF for active item
-  const loadItemPreview = async (item) => {
+  const loadItemPreview = async (item, preferItemFields = false) => {
     if (!item || !salesOrderId) return;
     setPreviewLoading(true);
     setError('');
     try {
-      const fType = item.filterType || item.constructionType || holeForm.filterType || 'FLANGE';
-      const hasGuard = Boolean(holeForm.guard?.hasGuard || isRealGuardValue(holeForm.protectionGuardMoc) || isRealGuardValue(item.protectionGuardMoc));
-      let protMoc = 'NO Protection Grid';
-      if (hasGuard) {
-        if (isRealGuardValue(holeForm.protectionGuardMoc)) {
-          protMoc = holeForm.protectionGuardMoc;
-        } else if (isRealGuardValue(item.protectionGuardMoc)) {
-          protMoc = item.protectionGuardMoc;
-        } else {
-          const mat = holeForm.guard?.material === 'SS304' ? 'SS 304' : (holeForm.guard?.material === 'Alu' ? 'Aluminum' : (holeForm.guard?.material || 'SS 304'));
-          const sides = holeForm.guard?.sides === 'Both side' ? 'Both Sides' : (holeForm.guard?.sides === 'One side' ? 'One Side' : (holeForm.guard?.sides || 'Both Sides'));
-          protMoc = `${mat} (${sides})`;
-        }
-      }
-      const blob = await getSalesOrderItemDrawing(salesOrderId, item._id, false, {
-        filterType: fType,
-        constructionType: fType,
-        protectionGuardMoc: protMoc,
-        hasGuard: hasGuard ? 'true' : 'false'
-      });
+      const blob = await getSalesOrderItemDrawing(
+        salesOrderId,
+        item._id,
+        false,
+        buildDrawingQueryParams(item, preferItemFields)
+      );
       if (pdfBlobUrl) {
         window.URL.revokeObjectURL(pdfBlobUrl);
       }
@@ -415,6 +438,7 @@ const SalesOrderDrawingWorkspaceModal = ({
         holeCount: isBox ? 0 : Number(holeForm.holeCount),
         flangeHoleConfig: isZeroHoles ? '' : (holeForm.flangeHoleConfig || `HOLE-${holeForm.holeCount}H`),
         tolerance: holeForm.tolerance || '± 2 mm',
+        drawingRemarks: String(holeForm.drawingRemarks ?? '').trim(),
         protectionGuardMoc: holeForm.guard?.hasGuard
           ? (isRealGuardValue(holeForm.protectionGuardMoc) ? holeForm.protectionGuardMoc : 'SS 304 (Both Sides)')
           : 'NO Protection Grid',
@@ -439,7 +463,7 @@ const SalesOrderDrawingWorkspaceModal = ({
           window.URL.revokeObjectURL(pdfBlobUrl);
           setPdfBlobUrl(null);
         }
-        loadItemPreview({ ...activeItem, ...payload, filterType: payload.filterType, constructionType: payload.constructionType });
+        loadItemPreview({ ...activeItem, ...payload, filterType: payload.filterType, constructionType: payload.constructionType }, true);
       } else {
         setError(res.message || 'Failed to save hole details');
       }
@@ -472,26 +496,12 @@ const SalesOrderDrawingWorkspaceModal = ({
     if (!activeItem) return;
     setActionLoading(true);
     try {
-      const fType = holeForm.filterType || activeItem.filterType || activeItem.constructionType || 'FLANGE';
-      const hasGuard = Boolean(holeForm.guard?.hasGuard || isRealGuardValue(holeForm.protectionGuardMoc) || isRealGuardValue(activeItem.protectionGuardMoc));
-      let protMoc = 'NO Protection Grid';
-      if (hasGuard) {
-        if (isRealGuardValue(holeForm.protectionGuardMoc)) {
-          protMoc = holeForm.protectionGuardMoc;
-        } else if (isRealGuardValue(activeItem.protectionGuardMoc)) {
-          protMoc = activeItem.protectionGuardMoc;
-        } else {
-          const mat = holeForm.guard?.material === 'SS304' ? 'SS 304' : (holeForm.guard?.material === 'Alu' ? 'Aluminum' : (holeForm.guard?.material || 'SS 304'));
-          const sides = holeForm.guard?.sides === 'Both side' ? 'Both Sides' : (holeForm.guard?.sides === 'One side' ? 'One Side' : (holeForm.guard?.sides || 'Both Sides'));
-          protMoc = `${mat} (${sides})`;
-        }
-      }
-      const blob = await getSalesOrderItemDrawing(salesOrderId, activeItem._id, false, {
-        filterType: fType,
-        constructionType: fType,
-        protectionGuardMoc: protMoc,
-        hasGuard: hasGuard ? 'true' : 'false'
-      });
+      const blob = await getSalesOrderItemDrawing(
+        salesOrderId,
+        activeItem._id,
+        false,
+        buildDrawingQueryParams(activeItem)
+      );
       const url = window.URL.createObjectURL(blob);
       const printWindow = window.open(url, '_blank');
       if (printWindow) {
@@ -509,26 +519,12 @@ const SalesOrderDrawingWorkspaceModal = ({
     if (!activeItem) return;
     setActionLoading(true);
     try {
-      const fType = holeForm.filterType || activeItem.filterType || activeItem.constructionType || 'FLANGE';
-      const hasGuard = Boolean(holeForm.guard?.hasGuard || isRealGuardValue(holeForm.protectionGuardMoc) || isRealGuardValue(activeItem.protectionGuardMoc));
-      let protMoc = 'NO Protection Grid';
-      if (hasGuard) {
-        if (isRealGuardValue(holeForm.protectionGuardMoc)) {
-          protMoc = holeForm.protectionGuardMoc;
-        } else if (isRealGuardValue(activeItem.protectionGuardMoc)) {
-          protMoc = activeItem.protectionGuardMoc;
-        } else {
-          const mat = holeForm.guard?.material === 'SS304' ? 'SS 304' : (holeForm.guard?.material === 'Alu' ? 'Aluminum' : (holeForm.guard?.material || 'SS 304'));
-          const sides = holeForm.guard?.sides === 'Both side' ? 'Both Sides' : (holeForm.guard?.sides === 'One side' ? 'One Side' : (holeForm.guard?.sides || 'Both Sides'));
-          protMoc = `${mat} (${sides})`;
-        }
-      }
-      const blob = await getSalesOrderItemDrawing(salesOrderId, activeItem._id, true, {
-        filterType: fType,
-        constructionType: fType,
-        protectionGuardMoc: protMoc,
-        hasGuard: hasGuard ? 'true' : 'false'
-      });
+      const blob = await getSalesOrderItemDrawing(
+        salesOrderId,
+        activeItem._id,
+        true,
+        buildDrawingQueryParams(activeItem)
+      );
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1181,6 +1177,23 @@ const SalesOrderDrawingWorkspaceModal = ({
                           <span className="text-[10px] text-slate-400 mt-0.5 block">Shown on Drawing PDF</span>
                         </div>
 
+                        {/* Manual Drawing Remarks / Notes (Optional) */}
+                        <div className="pt-1">
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                            Drawing Remarks / Notes <span className="text-slate-400 font-normal">(Optional)</span>
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={holeForm.drawingRemarks ?? ''}
+                            onChange={(e) => setHoleForm({ ...holeForm, drawingRemarks: e.target.value })}
+                            className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                            placeholder="Enter custom drawing notes or special instructions (supports multiple lines)..."
+                          />
+                          <span className="text-[10px] text-slate-400 mt-0.5 block">
+                            Displayed below the standard notes on the generated Drawing PDF for this item.
+                          </span>
+                        </div>
+
                         {/* Protection Guard (MOC) Configuration */}
                         <div className="pt-2 border-t border-slate-100 space-y-2">
                           <div className="flex items-center justify-between">
@@ -1629,6 +1642,16 @@ const SalesOrderDrawingWorkspaceModal = ({
                         <li>TEST CERTIFICATES WILL BE AS PER APPROVED DRAWINGS ONLY</li>
                         <li>GENERAL DIMENSIONAL TOLERANCE: {holeForm.tolerance || activeItem?.tolerance || '± 2 mm'}</li>
                       </ol>
+                      {(holeForm.drawingRemarks ?? activeItem?.drawingRemarks ?? '').trim() && (
+                        <div className="pt-2 border-t border-slate-100">
+                          <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wide mb-1">
+                            Drawing Remarks / Notes
+                          </div>
+                          <p className="text-xs text-slate-700 font-mono whitespace-pre-wrap break-words bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                            {(holeForm.drawingRemarks ?? activeItem?.drawingRemarks ?? '').trim()}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
