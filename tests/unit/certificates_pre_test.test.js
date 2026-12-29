@@ -764,12 +764,26 @@ describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () =>
       const tags = apiEndpoints[mutName].invalidatesTags(
         { inspectionRequest: { _id: "req1", workOrder: "wo55" } },
         null,
-        { requestId: "req1" }
+        { requestId: "req1", workOrderId: "wo55" }
       );
       assert.ok(tags.some((t) => t.type === "Certificates" && t.id === "WO_PREFILL_wo55"), `${mutName} must invalidate WO_PREFILL_wo55`);
       assert.ok(tags.some((t) => t.type === "Certificates" && t.id === "WO_wo55"), `${mutName} must invalidate WO_wo55`);
       assert.ok(!tags.some((t) => t.type === "WorkOrders" && t.id === "LIST"), `${mutName} must avoid blanket WorkOrders LIST invalidation`);
     }
+
+    const submitReq = apiEndpoints.submitCoilQcInspection.query({
+      requestId: "req1",
+      workOrderId: "wo55",
+      inspectionRows: { pressureTest: { observation: "145 PSI", remark: "OK" } },
+    });
+    assert.equal("workOrderId" in (submitReq.data || {}), false, "submitCoilQcInspection must strip workOrderId from HTTP body");
+
+    const returnReq = apiEndpoints.returnCoilQcInspection.query({
+      requestId: "req1",
+      workOrderId: "wo55",
+      returnReason: "Needs update",
+    });
+    assert.equal("workOrderId" in (returnReq.data || {}), false, "returnCoilQcInspection must strip workOrderId from HTTP body");
 
     const genTags = apiEndpoints.generateCertificate.invalidatesTags(
       { certificate: { _id: "cert1", workOrder: "wo55" } },

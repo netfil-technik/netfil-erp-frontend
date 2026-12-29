@@ -16,6 +16,7 @@ import {
   formatCertDateDisplay,
   formatCertDateInput,
   getCoilWorkflowBadgeMeta,
+  resolveCoilCertificateTemplate,
 } from '../../constants/certificateTypes';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -50,9 +51,14 @@ const SourceSpecRow = ({ label, value, mono = false }) => (
   </div>
 );
 
-const buildInitialInspectionState = (defaults = {}, savedSpecRows = null, savedQcRows = null) => {
+const buildInitialInspectionState = (
+  defaults = {},
+  savedSpecRows = null,
+  savedQcRows = null,
+  template = COIL_TEST_TEMPLATE
+) => {
   const state = {};
-  for (const row of COIL_TEST_TEMPLATE.inspectionRows) {
+  for (const row of template.inspectionRows) {
     const savedSpec = savedSpecRows?.[row.key] || {};
     const savedQc = savedQcRows?.[row.key] || {};
     state[row.key] = {
@@ -73,9 +79,9 @@ const buildInitialSideState = (rows = [], defaults = {}, savedSide = null) => {
   return state;
 };
 
-const buildInitialMocState = (defaults = {}, savedMoc = null) => {
+const buildInitialMocState = (defaults = {}, savedMoc = null, template = COIL_TEST_TEMPLATE) => {
   const state = {};
-  for (const mr of COIL_TEST_TEMPLATE.mocRows) {
+  for (const mr of template.mocRows) {
     const saved = savedMoc?.[mr.key] || {};
     const def = defaults?.[mr.key] || {};
     state[mr.key] = {
@@ -149,10 +155,15 @@ const CoilTestCertificateModal = ({
         coilTesting: snap.coilTesting || '',
         finMaterial: snap.finMaterial || '',
         tubeMaterial: snap.tubeMaterial || '',
-        standardUsed: snap.standardUsed || COIL_TEST_TEMPLATE.standardUsed,
+        standardUsed: snap.standardUsed || resolveCoilCertificateTemplate(snap.coilTypeCode || reissueCertificateData.coilTypeCode, reissueCertificateData).standardUsed,
+        templateCode: snap.templateCode || '',
+        specSourceType: snap.specSourceType || '',
+        specSourceLabel: snap.specSourceLabel || '',
         inspectionDefaults: {
           fpi: snap.fpiSpec || '',
           headerConnectionOd: snap.tubeDia || '',
+          headerConnInletOd: snap.tubeDia || '',
+          headerConnOutletOd: snap.tubeDia || '',
           pressureTest: snap.coilTesting || '',
         },
         airSideDefaults: {},
@@ -176,6 +187,15 @@ const CoilTestCertificateModal = ({
   }, [isReissue, reissueCertificateData, prefillResponse]);
 
   const activeRequest = source?.inspectionRequest || null;
+  const activeTemplate = useMemo(() => {
+    if (!isReissue && source?.coilTemplate?.inspectionRows?.length) {
+      return source.coilTemplate;
+    }
+    return resolveCoilCertificateTemplate(
+      source?.coilTypeCode || reissueCertificateData?.coilTypeCode || activeRequest?.coilTypeCode,
+      isReissue ? reissueCertificateData : (activeRequest || source)
+    );
+  }, [isReissue, source, reissueCertificateData, activeRequest]);
   const workflowStatus = activeRequest?.status || '';
   const qcOutcome = activeRequest?.qcResults?.overallQcResult || 'PENDING';
   const isSpecEditable =
@@ -241,10 +261,10 @@ const CoilTestCertificateModal = ({
       setSourceUnitRef(snap.sourceUnitRef || '');
       setBatchNo(tr.batchNo || snap.batchNo || reissueCertificateData.workOrderNo || '');
       setCoilOrientation(tr.coilOrientation || '');
-      setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, tr.inspectionRows, tr.inspectionRows));
-      setAirSide(buildInitialSideState(COIL_TEST_TEMPLATE.airSideRows, source?.airSideDefaults, tr.airSide));
-      setLiquidSide(buildInitialSideState(COIL_TEST_TEMPLATE.liquidSideRows, source?.liquidSideDefaults, tr.liquidSide));
-      setMocRows(buildInitialMocState(source?.mocDefaults, tr.mocRows));
+      setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, tr.inspectionRows, tr.inspectionRows, activeTemplate));
+      setAirSide(buildInitialSideState(activeTemplate.airSideRows, source?.airSideDefaults, tr.airSide));
+      setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source?.liquidSideDefaults, tr.liquidSide));
+      setMocRows(buildInitialMocState(source?.mocDefaults, tr.mocRows, activeTemplate));
       setPreparedBy(tr.preparedBy || '');
       setCheckedBy(tr.checkedBy || '');
       setApprovedBy(tr.approvedBy || '');
@@ -256,10 +276,10 @@ const CoilTestCertificateModal = ({
       setSourceUnitRef(activeRequest.sourceUnitRef || (source?.isSerialized ? (source?.availableSourceUnits?.[0] || '') : ''));
       setBatchNo(sp.batchNo || source?.batchNo || source?.workOrderNo || '');
       setCoilOrientation(sp.coilOrientation || source?.coilOrientation || '');
-      setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, sp.inspectionRows, qc.inspectionRows));
-      setAirSide(buildInitialSideState(COIL_TEST_TEMPLATE.airSideRows, source?.airSideDefaults, sp.airSide));
-      setLiquidSide(buildInitialSideState(COIL_TEST_TEMPLATE.liquidSideRows, source?.liquidSideDefaults, sp.liquidSide));
-      setMocRows(buildInitialMocState(source?.mocDefaults, sp.mocRows));
+      setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, sp.inspectionRows, qc.inspectionRows, activeTemplate));
+      setAirSide(buildInitialSideState(activeTemplate.airSideRows, source?.airSideDefaults, sp.airSide));
+      setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source?.liquidSideDefaults, sp.liquidSide));
+      setMocRows(buildInitialMocState(source?.mocDefaults, sp.mocRows, activeTemplate));
       setPreparedBy(sp.preparedBy || '');
       setCheckedBy(sp.checkedBy || '');
       setApprovedBy(sp.approvedBy || '');
@@ -269,16 +289,16 @@ const CoilTestCertificateModal = ({
       setSourceUnitRef(source.isSerialized ? (source.availableSourceUnits?.[0] || '') : '');
       setBatchNo(source.batchNo || source.workOrderNo || '');
       setCoilOrientation(source.coilOrientation || '');
-      setInspectionRows(buildInitialInspectionState(source.inspectionDefaults));
-      setAirSide(buildInitialSideState(COIL_TEST_TEMPLATE.airSideRows, source.airSideDefaults));
-      setLiquidSide(buildInitialSideState(COIL_TEST_TEMPLATE.liquidSideRows, source.liquidSideDefaults));
-      setMocRows(buildInitialMocState(source.mocDefaults));
+      setInspectionRows(buildInitialInspectionState(source.inspectionDefaults, null, null, activeTemplate));
+      setAirSide(buildInitialSideState(activeTemplate.airSideRows, source.airSideDefaults));
+      setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source.liquidSideDefaults));
+      setMocRows(buildInitialMocState(source.mocDefaults, null, activeTemplate));
       setPreparedBy('');
       setCheckedBy('');
       setApprovedBy('');
       setComments('');
     }
-  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest]);
+  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest, activeTemplate]);
 
   const handleInspectionChange = (rowKey, field, val) => {
     setInspectionRows((prev) => ({
@@ -303,7 +323,7 @@ const CoilTestCertificateModal = ({
   // Build strict Certificate-Team-only Specification payload (NEVER includes QC observation or remark)
   const buildSpecOnlyPayload = () => {
     const specInspection = {};
-    for (const r of COIL_TEST_TEMPLATE.inspectionRows) {
+    for (const r of activeTemplate.inspectionRows) {
       const entry = inspectionRows[r.key] || {};
       specInspection[r.key] = {
         specification: String(entry.specification ?? '').trim(),
@@ -312,17 +332,17 @@ const CoilTestCertificateModal = ({
     }
 
     const cleanAir = {};
-    for (const r of COIL_TEST_TEMPLATE.airSideRows) {
+    for (const r of activeTemplate.airSideRows) {
       cleanAir[r.key] = String(airSide[r.key] ?? '').trim();
     }
 
     const cleanLiq = {};
-    for (const r of COIL_TEST_TEMPLATE.liquidSideRows) {
+    for (const r of activeTemplate.liquidSideRows) {
       cleanLiq[r.key] = String(liquidSide[r.key] ?? '').trim();
     }
 
     const cleanMoc = {};
-    for (const mr of COIL_TEST_TEMPLATE.mocRows) {
+    for (const mr of activeTemplate.mocRows) {
       const entry = mocRows[mr.key] || {};
       cleanMoc[mr.key] = {
         moc: String(entry.moc ?? '').trim(),
@@ -355,9 +375,10 @@ const CoilTestCertificateModal = ({
     if (source.isSerialized && !sourceUnitRef) {
       return 'Please select the Work Order unit reference to inspect.';
     }
-    const ptSpec = String(inspectionRows.pressureTest?.specification || '').trim();
-    if (!ptSpec) {
-      return 'Please enter Specification for Hydraulic/Nitrogen Pressure Test before sending to QC.';
+    const reqRow = activeTemplate.inspectionRows.find((r) => r.required || r.key === 'pressureTest');
+    const ptSpec = reqRow ? String(inspectionRows[reqRow.key]?.specification || '').trim() : '';
+    if (reqRow && !ptSpec) {
+      return `Please enter Specification for ${reqRow.description} before sending to QC.`;
     }
     return '';
   };
@@ -489,12 +510,13 @@ const CoilTestCertificateModal = ({
       setFormError('Test Date is required.');
       return;
     }
-    const ptRow = inspectionRows.pressureTest || {};
-    if (!String(ptRow.observation || '').trim() || !normalizeCoilRemarkOption(ptRow.remark)) {
-      setFormError('Please enter measured Observation and Remark (OK or FAILED) for Hydraulic/Nitrogen Pressure Test.');
+    const reqRow = activeTemplate.inspectionRows.find((r) => r.required || r.key === 'pressureTest');
+    const ptRow = reqRow ? (inspectionRows[reqRow.key] || {}) : {};
+    if (reqRow && (!String(ptRow.observation || '').trim() || !normalizeCoilRemarkOption(ptRow.remark))) {
+      setFormError(`Please enter measured Observation and Remark (OK or FAILED) for ${reqRow.description}.`);
       return;
     }
-    for (const r of COIL_TEST_TEMPLATE.inspectionRows) {
+    for (const r of activeTemplate.inspectionRows) {
       const rawRem = String(inspectionRows[r.key]?.remark ?? '').trim();
       if (rawRem && !ALLOWED_COIL_REMARKS.includes(rawRem.toUpperCase())) {
         setFormError(`Invalid remark for ${r.description}. Allowed values: ${ALLOWED_COIL_REMARKS.join(', ')}.`);
@@ -508,7 +530,7 @@ const CoilTestCertificateModal = ({
 
     try {
       const cleanInspection = {};
-      for (const r of COIL_TEST_TEMPLATE.inspectionRows) {
+      for (const r of activeTemplate.inspectionRows) {
         const entry = inspectionRows[r.key] || {};
         cleanInspection[r.key] = {
           specification: String(entry.specification ?? '').trim(),
@@ -577,7 +599,7 @@ const CoilTestCertificateModal = ({
       footer={
         <div className="flex flex-wrap items-center justify-between w-full gap-2">
           <div className="text-[11px] text-slate-500">
-            {COIL_TEST_TEMPLATE.standardUsed} • Certificate Team sets specifications; QC Team records observations & remarks.
+            {source?.standardUsed || activeTemplate.standardUsed} • Certificate Team sets specifications; QC Team records observations & remarks.
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -718,7 +740,7 @@ const CoilTestCertificateModal = ({
                 Work Order, AHU & Coil Details (Fetched from ERP)
               </div>
               <span className="text-[11px] font-medium text-emerald-700 flex items-center gap-1">
-                <CheckCircle2 size={12} /> Fetched from ERP
+                <CheckCircle2 size={12} /> {source.specSourceLabel || 'Fetched from ERP'}
               </span>
             </div>
 
@@ -814,7 +836,7 @@ const CoilTestCertificateModal = ({
               </span>
               <span className="text-[11px] text-slate-500">
                 {isReissue
-                  ? 'Hydraulic/Nitrogen Pressure Test Observation & Remark are required'
+                  ? 'Pressure Test Observation & Remark are required'
                   : 'Specifications owned by Certificate Team • Observations & OK/FAILED Remarks owned by QC Team'}
               </span>
             </div>
@@ -822,18 +844,18 @@ const CoilTestCertificateModal = ({
               <table className="w-full border-collapse text-xs">
                 <thead className="bg-slate-50/70 text-slate-600 border-b border-slate-200">
                   <tr>
-                    <th className="px-2.5 py-2 text-center w-12">Sr.No.</th>
-                    <th className="px-2.5 py-2 text-left min-w-[170px]">Description</th>
-                    <th className="px-2.5 py-2 text-left min-w-[140px]">Specification</th>
-                    <th className="px-2.5 py-2 text-left min-w-[140px]">Observation (QC)</th>
-                    <th className="px-2.5 py-2 text-left min-w-[120px]">Remark (QC)</th>
-                    <th className="px-2.5 py-2 text-left min-w-[130px]">Test Method/Instrument</th>
+                    <th className="px-2.5 py-2 text-center w-12">{activeTemplate.inspectionColumnLabels?.srNo || 'Sr.No.'}</th>
+                    <th className="px-2.5 py-2 text-left min-w-[170px]">{activeTemplate.inspectionColumnLabels?.description || 'Description'}</th>
+                    <th className="px-2.5 py-2 text-left min-w-[140px]">{activeTemplate.inspectionColumnLabels?.specification || 'Specification'}</th>
+                    <th className="px-2.5 py-2 text-left min-w-[140px]">{activeTemplate.inspectionColumnLabels?.observation || 'Observation'} (QC)</th>
+                    <th className="px-2.5 py-2 text-left min-w-[120px]">{activeTemplate.inspectionColumnLabels?.remark || 'Remark'} (QC)</th>
+                    <th className="px-2.5 py-2 text-left min-w-[130px]">{activeTemplate.inspectionColumnLabels?.method || 'Test Method/Instrument'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {COIL_TEST_TEMPLATE.inspectionRows.map((row) => {
+                  {activeTemplate.inspectionRows.map((row) => {
                     const entry = inspectionRows[row.key] || {};
-                    const isPressure = row.key === 'pressureTest';
+                    const isPressure = Boolean(row.required || row.key === 'pressureTest');
                     return (
                       <tr key={row.key} className="hover:bg-slate-50/50">
                         <td className="px-2.5 py-1.5 text-center font-mono text-slate-500 font-semibold">
@@ -938,14 +960,14 @@ const CoilTestCertificateModal = ({
             </div>
           </div>
 
-          {/* Section D: Air Side & Liquid Side Information */}
+          {/* Section D: Air Side & Liquid/Steam Side Information */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <div className="bg-slate-50 px-3.5 py-2 border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-800">
-                Air Side Information
+                {activeTemplate.airSideTitle || 'Air Side Information'}
               </div>
               <div className="p-3 space-y-2">
-                {COIL_TEST_TEMPLATE.airSideRows.map((r) => (
+                {activeTemplate.airSideRows.map((r) => (
                   <div key={r.key} className="grid grid-cols-12 items-center gap-2 text-xs">
                     <div className="col-span-6 font-medium text-slate-700">{r.label}</div>
                     <div className="col-span-4">
@@ -959,7 +981,7 @@ const CoilTestCertificateModal = ({
                       />
                     </div>
                     <div className="col-span-2 text-center font-mono text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded py-1.5">
-                      {r.uom}
+                      {r.uom || '—'}
                     </div>
                   </div>
                 ))}
@@ -968,10 +990,10 @@ const CoilTestCertificateModal = ({
 
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <div className="bg-slate-50 px-3.5 py-2 border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-800">
-                Liquid Side Information
+                {activeTemplate.liquidSideTitle || 'Liquid Side Information'}
               </div>
               <div className="p-3 space-y-2">
-                {COIL_TEST_TEMPLATE.liquidSideRows.map((r) => (
+                {activeTemplate.liquidSideRows.map((r) => (
                   <div key={r.key} className="grid grid-cols-12 items-center gap-2 text-xs">
                     <div className="col-span-6 font-medium text-slate-700">{r.label}</div>
                     <div className="col-span-4">
@@ -985,7 +1007,7 @@ const CoilTestCertificateModal = ({
                       />
                     </div>
                     <div className="col-span-2 text-center font-mono text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded py-1.5">
-                      {r.uom}
+                      {r.uom || '—'}
                     </div>
                   </div>
                 ))}
@@ -997,25 +1019,25 @@ const CoilTestCertificateModal = ({
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <div className="bg-slate-50 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                Material of Construction
+                {activeTemplate.mocTitle || 'Material of Construction'}
               </span>
               <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
                 <ShieldCheck size={13} className="text-blue-600" />
-                {COIL_TEST_TEMPLATE.standardUsed}
+                {source?.standardUsed || activeTemplate.standardUsed}
               </span>
             </div>
             <div className="p-3">
               <table className="w-full border-collapse text-xs">
                 <thead className="text-slate-600 border-b border-slate-200">
                   <tr>
-                    <th className="py-1.5 px-2 text-left">Description</th>
-                    <th className="py-1.5 px-2 text-left">MOC</th>
-                    <th className="py-1.5 px-2 text-left">Thickness / Size</th>
-                    <th className="py-1.5 px-2 text-left w-24">UOM</th>
+                    <th className="py-1.5 px-2 text-left">{activeTemplate.mocColumns?.description || 'Description'}</th>
+                    <th className="py-1.5 px-2 text-left">{activeTemplate.mocColumns?.moc || 'MOC'}</th>
+                    <th className="py-1.5 px-2 text-left">{activeTemplate.mocColumns?.thickness || 'Thickness / Size'}</th>
+                    <th className="py-1.5 px-2 text-left w-24">{activeTemplate.mocColumns?.uom || 'UOM'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {COIL_TEST_TEMPLATE.mocRows.map((mr) => {
+                  {activeTemplate.mocRows.map((mr) => {
                     const entry = mocRows[mr.key] || {};
                     return (
                       <tr key={mr.key}>

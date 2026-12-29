@@ -809,4 +809,162 @@ describe("Coil Test Certificate - Frontend", () => {
     assert.equal(submittedPayload.paoTestResult, "OK");
     assert.equal(submittedPayload.remark, "Passes");
   });
+
+  test("7. Coil modals & Detail view render dynamic parameters for STEAM, PRE_HEATER_STEAM, DE_FREEZE, and CHW while preserving legacy history", async () => {
+    const steamTpl = certificateTypes.resolveCoilCertificateTemplate("STEAM");
+    const preTpl = certificateTypes.resolveCoilCertificateTemplate("PRE_HEATER_STEAM");
+    const dfTpl = certificateTypes.resolveCoilCertificateTemplate("DE_FREEZE");
+    const chwTpl = certificateTypes.resolveCoilCertificateTemplate("BRINE");
+
+    assert.equal(steamTpl.templateCode, "STEAM");
+    assert.equal(preTpl.templateCode, "PRE_HEATER_STEAM");
+    assert.equal(dfTpl.templateCode, "DE_FREEZE");
+    assert.equal(chwTpl.templateCode, "CHW");
+
+    // Legacy untagged snapshot with old CHW keys still resolves CHW safely
+    const legacyResolved = certificateTypes.resolveCoilCertificateTemplate("STEAM", {
+      sourceSnapshot: { coilTypeCode: "STEAM" },
+      testResults: {
+        inspectionRows: { headerConnectionOd: { specification: "33 mm", observation: "33 mm", remark: "OK" } },
+        liquidSide: { waterMassFlow: "1.02" },
+      },
+    });
+    assert.equal(legacyResolved.templateCode, "CHW");
+
+    // Render CoilTestCertificateModal for DE_FREEZE with Drawing Source badge
+    const specHooks = createHooks();
+    let draftBody = null;
+    const modSpec = await compileJsxModule("src/pages/certificates/CoilTestCertificateModal.jsx", (specifier) => {
+      if (specifier === "react") return specHooks.React;
+      if (specifier === "../../components/ui/Modal") return ({ isOpen, title, children, footer }) => (isOpen ? { type: "div", props: { children: [title, children, footer] } } : null);
+      if (specifier === "../../components/ui/Button") return (props) => ({ type: "button", props });
+      if (specifier === "../../components/ui/Alert") return ({ message }) => ({ type: "div", props: { children: message } });
+      if (specifier === "../../components/ui/StatusBadge") return ({ label }) => ({ type: "span", props: { children: label } });
+      if (specifier === "../../components/ui/FormField") {
+        return {
+          FormField: ({ label, children }) => ({ type: "div", props: { label, children } }),
+          Input: (props) => ({ type: "input", props }),
+          Select: (props) => ({ type: "select", props }),
+          Textarea: (props) => ({ type: "textarea", props }),
+        };
+      }
+      if (specifier === "../../context/AuthContext") {
+        return { useAuth: () => ({ hasPermission: () => true }) };
+      }
+      if (specifier === "../../constants/certificateTypes") return certificateTypes;
+      if (specifier === "lucide-react") return new Proxy({}, { get: (_, prop) => (props) => ({ type: String(prop), props }) });
+      if (specifier === "../../features/certificates/certificatesApi") {
+        return {
+          useGetCertificatePrefillQuery: () => ({
+            data: {
+              prefill: {
+                workOrderId: "wo-df-1",
+                workOrderNo: "WO-DF-001",
+                workOrderItemId: "woi-df-1",
+                customerName: "Cipla CleanTech",
+                coilTypeCode: "DE_FREEZE",
+                coilDescription: "De-Freeze Coil",
+                templateCode: "DE_FREEZE",
+                specSourceLabel: "Technical Drawing (DRW-DF-09)",
+                standardUsed: "Testing According to AHRI Std.- 410",
+                inspectionDefaults: { finLength: "406", overallLengthTp: "480", overallLengthBp: "475", capillary: "150", pressureTest: "130 PSI" },
+                airSideDefaults: { airFlowRate: "1800", initialAirPressureDrop: "0.25", maxAirPressureDrop: "0.55" },
+                liquidSideDefaults: { heatingMedium: "SATURATED STEAM", steamMassFlow: "44.2", steamPressure: "2.0" },
+                mocDefaults: {},
+                serialNumbers: [],
+                isSerialized: false,
+                inspectionRequest: null,
+              },
+            },
+            isLoading: false,
+            error: null,
+            refetch: () => {},
+          }),
+          useGenerateCertificateMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
+          useReissueCertificateMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
+          useSaveCoilInspectionDraftMutation: () => [(body) => { draftBody = body; return { unwrap: async () => ({ message: "Saved" }) }; }, { isLoading: false }],
+          useSendCoilInspectionToQcMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
+        };
+      }
+      return () => null;
+    });
+
+    const SpecModal = modSpec.default;
+    specHooks.reset();
+    let specTree = SpecModal({ isOpen: true, onClose: () => {}, workOrderId: "wo-df-1", workOrderItemId: "woi-df-1", certificateType: "COIL_TEST_CERTIFICATE" });
+    specHooks.reset();
+    specTree = SpecModal({ isOpen: true, onClose: () => {}, workOrderId: "wo-df-1", workOrderItemId: "woi-df-1", certificateType: "COIL_TEST_CERTIFICATE" });
+    const specTxt = textContent(specTree);
+    assert.match(specTxt, /Technical Drawing \(DRW-DF-09\)/);
+    assert.match(specTxt, /Overall Length - TP/);
+    assert.match(specTxt, /Overall Length - BP/);
+    assert.match(specTxt, /Capillary/);
+    assert.match(specTxt, /Steam Side Information/i);
+    assert.match(specTxt, /Heating Medium/);
+    assert.match(specTxt, /Initial Air Pressure Drop/);
+    assert.match(specTxt, /MATERIAL MOC/);
+    assert.match(specTxt, /Testing According to AHRI Std\.- 410/);
+
+    const saveBtn = collectNodes(specTree, (n) => n.type === "button" && textContent(n).includes("Save Draft"))[0];
+    await saveBtn.props.onClick();
+    assert.equal(draftBody.inspectionRows.overallLengthTp.specification, "480");
+    assert.equal(draftBody.inspectionRows.pressureTest.testMethod, "AQ");
+    assert.equal(draftBody.liquidSide.heatingMedium, "SATURATED STEAM");
+
+    // Render CertificateDetailModal for STEAM (non-legacy)
+    const detHooks = createHooks();
+    const modDet = await compileJsxModule("src/pages/certificates/CertificateDetailModal.jsx", (specifier) => {
+      if (specifier === "react") return detHooks.React;
+      if (specifier === "../../components/ui/Modal") return ({ isOpen, title, children }) => (isOpen ? { type: "div", props: { children: [title, children] } } : null);
+      if (specifier === "../../components/ui/Button") return (props) => ({ type: "button", props });
+      if (specifier === "../../components/ui/StatusBadge") return ({ label }) => ({ type: "span", props: { children: label } });
+      if (specifier === "../../components/ui/Alert") return ({ message }) => ({ type: "div", props: { children: message } });
+      if (specifier === "../../services/certificateService") return { downloadCertificatePdf: async () => {}, openCertificatePdf: async () => {} };
+      if (specifier === "../../constants/certificateTypes") return certificateTypes;
+      if (specifier === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
+      if (specifier === "lucide-react") return new Proxy({}, { get: (_, prop) => (props) => ({ type: String(prop), props }) });
+      if (specifier === "../../features/certificates/certificatesApi") {
+        return {
+          useGetCertificateByIdQuery: () => ({
+            data: {
+              certificate: {
+                _id: "cert-stm-1",
+                certificateNumber: "CERT-CT-000099",
+                certificateType: "COIL_TEST_CERTIFICATE",
+                coilTypeCode: "STEAM",
+                serialNumber: "1226/000099",
+                workOrderNo: "WO-000102",
+                customerName: "Bharat Biologics",
+                quantity: 1,
+                uomCode: "No",
+                testedDate: "2026-12-28",
+                sourceSnapshot: { templateCode: "STEAM", coilTypeCode: "STEAM", coilDescription: "Steam Coil" },
+                testResults: {
+                  inspectionRows: {
+                    headerConnInletOd: { specification: "38", observation: "38", remark: "OK", testMethod: "V.C." },
+                    headerConnOutletOd: { specification: "25", observation: "25", remark: "OK", testMethod: "V.C." },
+                    pressureTest: { specification: "145 PSI", observation: "145 PSI", remark: "OK", testMethod: "HT" },
+                  },
+                  liquidSide: { liquidTypePercent: "100", steamMassFlow: "62.5" },
+                },
+              },
+              revisionHistory: [],
+            },
+            isLoading: false,
+            error: null,
+          }),
+        };
+      }
+      return () => null;
+    });
+
+    const DetModal = modDet.default;
+    detHooks.reset();
+    const detTree = DetModal({ isOpen: true, onClose: () => {}, certificateId: "cert-stm-1" });
+    const detTxt = textContent(detTree);
+    assert.match(detTxt, /Header Conn Inlet \(OD\)/);
+    assert.match(detTxt, /Header Conn Outlet \(OD\)/);
+    assert.match(detTxt, /Steam Mass Flow \(kg\/hr\)/);
+    assert.equal(detTxt.includes("U Bend Height"), false);
+  });
 });

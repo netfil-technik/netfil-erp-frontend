@@ -17,6 +17,7 @@ import {
   PRE_TEST_SAMPLE_COMMENT_TEMPLATE,
   formatCertDateDisplay,
   getCoilWorkflowBadgeMeta,
+  resolveCoilCertificateTemplate,
 } from '../../constants/certificateTypes';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -32,9 +33,9 @@ import {
 
 const ALLOWED_REMARKS = COIL_TEST_TEMPLATE.remarkOptions || ['OK', 'FAILED'];
 
-const buildInitialQcRows = (savedQcRows = null) => {
+const buildInitialQcRows = (savedQcRows = null, template = COIL_TEST_TEMPLATE) => {
   const out = {};
-  for (const row of COIL_TEST_TEMPLATE.inspectionRows) {
+  for (const row of template.inspectionRows) {
     const saved = savedQcRows?.[row.key] || {};
     const remUpper = String(saved.remark ?? '').trim().toUpperCase();
     out[row.key] = {
@@ -79,6 +80,10 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
   const spec = reqDoc?.specificationSnapshot || {};
   const specRows = spec?.inspectionRows || {};
   const savedQc = reqDoc?.qcResults || {};
+  const activeTemplate = useMemo(
+    () => resolveCoilCertificateTemplate(reqDoc?.coilTypeCode || src?.coilTypeCode, reqDoc),
+    [reqDoc, src?.coilTypeCode]
+  );
 
   // Coil QC state
   const [qcRows, setQcRows] = useState(() => buildInitialQcRows());
@@ -111,7 +116,7 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
     const qc = reqDoc.qcResults || {};
     const sSnap = reqDoc.sourceSnapshot || {};
 
-    setQcRows(buildInitialQcRows(qc.inspectionRows));
+    setQcRows(buildInitialQcRows(qc.inspectionRows, activeTemplate));
     setQcNotes(qc.qcNotes || '');
 
     setInitialPressureDrop(qc.initialPressureDrop || '');
@@ -133,7 +138,7 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
     setShowReturnBox(false);
     setReturnReason('');
     setFormError('');
-  }, [isOpen, reqDoc?._id, reqDoc?.status, reqDoc?.updatedAt]);
+  }, [isOpen, reqDoc?._id, reqDoc?.status, reqDoc?.updatedAt, activeTemplate]);
 
   const isInProgress = reqDoc?.status === 'QC_IN_PROGRESS';
   const canEditQcFields = Boolean(canInspect && isInProgress);
@@ -148,11 +153,12 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
   const liveOutcome = useMemo(() => {
     if (isCoil) {
       const failedList = [];
-      for (const r of COIL_TEST_TEMPLATE.inspectionRows) {
+      for (const r of activeTemplate.inspectionRows) {
         const entry = qcRows[r.key] || {};
         if (entry.remark === 'FAILED') failedList.push(r.description);
       }
-      const pt = qcRows.pressureTest || {};
+      const reqRow = activeTemplate.inspectionRows.find((r) => r.required || r.key === 'pressureTest');
+      const pt = reqRow ? (qcRows[reqRow.key] || {}) : {};
       const ptReady = Boolean(String(pt.observation || '').trim() && ALLOWED_REMARKS.includes(pt.remark));
       if (failedList.length > 0) return { verdict: 'FAILED', failedList };
       if (ptReady) return { verdict: 'PASSED', failedList: [] };
@@ -170,7 +176,7 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
       return { verdict: 'PENDING', failedList: [] };
     }
     return { verdict: 'PENDING', failedList: [] };
-  }, [isCoil, isPreTest, isPao, qcRows, preTestResult, paoTestResult]);
+  }, [isCoil, isPreTest, isPao, qcRows, preTestResult, paoTestResult, activeTemplate]);
 
   const handleQcRowChange = (rowKey, field, val) => {
     setQcRows((prev) => ({
@@ -202,14 +208,15 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
     let submitBody = {};
 
     if (isCoil) {
-      const pt = qcRows.pressureTest || {};
-      if (!String(pt.observation || '').trim() || !ALLOWED_REMARKS.includes(pt.remark)) {
-        setFormError('Please enter measured Observation and select OK or FAILED Remark for Hydraulic/Nitrogen Pressure Test.');
+      const reqRow = activeTemplate.inspectionRows.find((r) => r.required || r.key === 'pressureTest');
+      const pt = reqRow ? (qcRows[reqRow.key] || {}) : {};
+      if (reqRow && (!String(pt.observation || '').trim() || !ALLOWED_REMARKS.includes(pt.remark))) {
+        setFormError(`Please enter measured Observation and select OK or FAILED Remark for ${reqRow.description}.`);
         return;
       }
 
       const cleanInspectionRows = {};
-      for (const r of COIL_TEST_TEMPLATE.inspectionRows) {
+      for (const r of activeTemplate.inspectionRows) {
         const entry = qcRows[r.key] || {};
         const obs = String(entry.observation ?? '').trim();
         const rem = String(entry.remark ?? '').trim().toUpperCase();
@@ -540,19 +547,19 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
                   <table className="w-full border-collapse text-xs">
                     <thead className="bg-slate-50/70 text-slate-600 border-b border-slate-200">
                       <tr>
-                        <th className="px-2.5 py-2 text-center w-12">Sr.No.</th>
-                        <th className="px-2.5 py-2 text-left min-w-[170px]">Description</th>
-                        <th className="px-2.5 py-2 text-left min-w-[140px]">Specification (Locked)</th>
-                        <th className="px-2.5 py-2 text-left min-w-[145px]">Observation (QC)</th>
-                        <th className="px-2.5 py-2 text-left min-w-[120px]">Remark (QC)</th>
-                        <th className="px-2.5 py-2 text-left min-w-[120px]">Test Method/Instrument</th>
+                        <th className="px-2.5 py-2 text-center w-12">{activeTemplate.inspectionColumnLabels?.srNo || 'Sr.No.'}</th>
+                        <th className="px-2.5 py-2 text-left min-w-[170px]">{activeTemplate.inspectionColumnLabels?.description || 'Description'}</th>
+                        <th className="px-2.5 py-2 text-left min-w-[140px]">{activeTemplate.inspectionColumnLabels?.specification || 'Specification'} (Locked)</th>
+                        <th className="px-2.5 py-2 text-left min-w-[145px]">{activeTemplate.inspectionColumnLabels?.observation || 'Observation'} (QC)</th>
+                        <th className="px-2.5 py-2 text-left min-w-[120px]">{activeTemplate.inspectionColumnLabels?.remark || 'Remark'} (QC)</th>
+                        <th className="px-2.5 py-2 text-left min-w-[120px]">{activeTemplate.inspectionColumnLabels?.method || 'Test Method/Instrument'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {COIL_TEST_TEMPLATE.inspectionRows.map((row) => {
+                      {activeTemplate.inspectionRows.map((row) => {
                         const specEntry = specRows[row.key] || {};
                         const qcEntry = qcRows[row.key] || {};
-                        const isPressure = row.key === 'pressureTest';
+                        const isPressure = Boolean(row.required || row.key === 'pressureTest');
                         return (
                           <tr key={row.key} className="hover:bg-slate-50/40">
                             <td className="px-2.5 py-1.5 text-center font-mono text-slate-500 font-semibold">{row.srNo}</td>

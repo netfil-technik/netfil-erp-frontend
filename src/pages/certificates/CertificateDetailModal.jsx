@@ -5,7 +5,11 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import { useGetCertificateByIdQuery } from '../../features/certificates/certificatesApi';
 import { downloadCertificatePdf, openCertificatePdf } from '../../services/certificateService';
-import { COIL_TEST_TEMPLATE, formatCertDateDisplay } from '../../constants/certificateTypes';
+import {
+  COIL_TEST_TEMPLATE,
+  formatCertDateDisplay,
+  resolveCoilCertificateTemplate,
+} from '../../constants/certificateTypes';
 import { useAuth } from '../../context/AuthContext';
 import { Download, History, Printer, RefreshCw } from 'lucide-react';
 
@@ -40,6 +44,7 @@ const CertificateDetailModal = ({
   const revisionHistory = data?.revisionHistory || [];
   const src = cert?.sourceSnapshot || {};
   const tr = cert?.testResults || {};
+  const coilTemplate = resolveCoilCertificateTemplate(cert?.coilTypeCode || src?.coilTypeCode, cert);
 
   const handleOpenPdf = async () => {
     if (!cert?._id) return;
@@ -185,21 +190,21 @@ const CertificateDetailModal = ({
                   <table className="w-full border-collapse text-xs">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
-                        <th className="px-2.5 py-1.5 text-center w-12">Sr.No.</th>
-                        <th className="px-2.5 py-1.5 text-left">Description</th>
-                        <th className="px-2.5 py-1.5 text-center">Specification</th>
-                        <th className="px-2.5 py-1.5 text-center">Observation</th>
-                        <th className="px-2.5 py-1.5 text-center">Remark</th>
-                        <th className="px-2.5 py-1.5 text-center">Test Method/Instrument</th>
+                        <th className="px-2.5 py-1.5 text-center w-12">{coilTemplate.inspectionColumnLabels?.srNo || 'Sr.No.'}</th>
+                        <th className="px-2.5 py-1.5 text-left">{coilTemplate.inspectionColumnLabels?.description || 'Description'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.specification || 'Specification'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.observation || 'Observation'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.remark || 'Remark'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.method || 'Test Method/Instrument'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {COIL_TEST_TEMPLATE.inspectionRows.map((row) => {
+                      {coilTemplate.inspectionRows.map((row) => {
                         const r = tr?.inspectionRows?.[row.key] || {};
                         const fallbackSpec =
                           row.key === 'fpi'
                             ? src.fpiSpec
-                            : row.key === 'headerConnectionOd'
+                            : row.key === 'headerConnectionOd' || row.key === 'headerConnInletOd' || row.key === 'headerConnOutletOd'
                               ? src.tubeDia
                               : row.key === 'pressureTest'
                                 ? src.coilTesting
@@ -223,13 +228,13 @@ const CertificateDetailModal = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
-                    Air Side Information
+                    {coilTemplate.airSideTitle || 'Air Side Information'}
                   </h4>
                   <div className="grid grid-cols-2 gap-2">
-                    {COIL_TEST_TEMPLATE.airSideRows.map((r) => (
+                    {coilTemplate.airSideRows.map((r) => (
                       <DetailCell
                         key={r.key}
-                        label={`${r.label} (${r.uom})`}
+                        label={r.uom ? `${r.label} (${r.uom})` : r.label}
                         value={tr?.airSide?.[r.key]}
                       />
                     ))}
@@ -237,13 +242,13 @@ const CertificateDetailModal = ({
                 </div>
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
-                    Liquid Side Information
+                    {coilTemplate.liquidSideTitle || 'Liquid Side Information'}
                   </h4>
                   <div className="grid grid-cols-2 gap-2">
-                    {COIL_TEST_TEMPLATE.liquidSideRows.map((r) => (
+                    {coilTemplate.liquidSideRows.map((r) => (
                       <DetailCell
                         key={r.key}
-                        label={`${r.label} (${r.uom})`}
+                        label={r.uom ? `${r.label} (${r.uom})` : r.label}
                         value={tr?.liquidSide?.[r.key]}
                       />
                     ))}
@@ -253,10 +258,10 @@ const CertificateDetailModal = ({
 
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
-                  Material of Construction
+                  {coilTemplate.mocTitle || 'Material of Construction'}
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {COIL_TEST_TEMPLATE.mocRows.map((mr) => {
+                  {coilTemplate.mocRows.map((mr) => {
                     const entry = tr?.mocRows?.[mr.key] || {};
                     const fallbackMoc =
                       mr.key === 'coilFins' ? src.finMaterial : mr.key === 'tube' ? src.tubeMaterial : '';
@@ -267,7 +272,7 @@ const CertificateDetailModal = ({
                   })}
                 </div>
                 <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                  {src.standardUsed || COIL_TEST_TEMPLATE.standardUsed}
+                  {src.standardUsed || coilTemplate.standardUsed}
                 </div>
               </div>
             </>

@@ -192,7 +192,7 @@ export const certificatesApi = apiSlice.injectEndpoints({
       },
     }),
     sendCoilInspectionToQc: builder.mutation({
-      query: ({ requestId, ...data }) => ({
+      query: ({ requestId, workOrderId: _woId, ...data }) => ({
         url: `/certificates/inspections/${requestId}/send-to-qc`,
         method: 'post',
         data,
@@ -225,7 +225,7 @@ export const certificatesApi = apiSlice.injectEndpoints({
       },
     }),
     submitCoilQcInspection: builder.mutation({
-      query: ({ requestId, ...data }) => ({
+      query: ({ requestId, workOrderId: _woId, ...data }) => ({
         url: `/certificates/qc-inspections/${requestId}/submit`,
         method: 'post',
         data,
@@ -242,7 +242,7 @@ export const certificatesApi = apiSlice.injectEndpoints({
       },
     }),
     returnCoilQcInspection: builder.mutation({
-      query: ({ requestId, ...data }) => ({
+      query: ({ requestId, workOrderId: _woId, ...data }) => ({
         url: `/certificates/qc-inspections/${requestId}/return`,
         method: 'post',
         data,
