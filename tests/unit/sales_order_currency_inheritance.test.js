@@ -1103,7 +1103,10 @@ describe("Sales Order Module Enhancements - Frontend", () => {
           "./components/WorkOrderAttachmentsSection": { __esModule: true, default: () => null },
           "../certificates/PreTestCertificateModal": { __esModule: true, default: () => null },
           "../certificates/PaoLeakTestCertificateModal": { __esModule: true, default: () => null },
+          "../certificates/CoilTestCertificateModal": { __esModule: true, default: () => null },
           "../certificates/CertificateDetailModal": { __esModule: true, default: () => null },
+          "../../constants/certificateTypes": { __esModule: true, getCoilWorkflowBadgeMeta: () => null },
+          "../../services/workOrderService": { __esModule: true, printWorkOrderPdf: () => {}, downloadWorkOrderStickersPdf: () => {} },
         })
     );
     const wdrt = createHooksRuntime();
@@ -1167,6 +1170,7 @@ describe("Sales Order Module Enhancements - Frontend", () => {
           "./WorkOrderActionModal": { __esModule: true, default: () => null },
           "./MaterialIssueModal": { __esModule: true, default: () => null },
           "./ProductionExecutionModal": { __esModule: true, default: () => null },
+          "./FilterBarcodeScannerModal": { __esModule: true, default: () => null },
         })
     );
     const wlrt = createHooksRuntime();

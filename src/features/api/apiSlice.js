@@ -54,6 +54,7 @@ export const apiSlice = createApi({
     'AhuMeta',
     'AhuCoilTypes',
     'Certificates',
+    'CoilQcInspections',
   ],
   endpoints: () => ({}),
 });

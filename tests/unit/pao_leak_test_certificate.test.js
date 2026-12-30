@@ -150,7 +150,8 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
                     quantity: 1,
                     uomCode: "Nos",
                     isEligible: true,
-                    canGenerate: true,
+                    canPrepareSpec: true,
+                    canGenerate: false,
                     certificateStatus: "NOT_GENERATED",
                     serialPreviewFormat: "1226/XXXXXX",
                     activeCertificates: [],
@@ -194,18 +195,23 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
     assert.match(txt, /PAO Leak Test/);
     assert.match(txt, /M\/s\. ACG Pharma Tech\. Pvt\. Ltd\./);
     assert.match(txt, /EU13\/H13/);
-    assert.match(txt, /Generate PAO/);
+    assert.match(txt, /Prepare Spec \/ Send to QC/);
   });
 
-  test("2. PaoLeakTestCertificateModal leaves measured inputs empty, enforces ISO leakage limit, preserves on error, and renders CertificateDetailModal", async () => {
+  test("2. PaoLeakTestCertificateModal enforces Cert->QC split, shows approved QC results read-only, generates final cert, and renders CertificateDetailModal", async () => {
     const hooks = createHooks();
     const { React } = hooks;
-    let submittedPayload = null;
+    let draftPayload = null;
+    let sendPayload = null;
+    let generatedPayload = null;
     let failFirst = true;
+    let mockWorkflow = null;
 
     const modalMod = await compileJsxModule("src/pages/certificates/PaoLeakTestCertificateModal.jsx", (id) => {
       if (id === "react") return { ...React, default: React };
       if (id === "lucide-react") return iconStub;
+      if (id.includes("AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id.includes("StatusBadge")) return ({ label, status }) => React.createElement("span", {}, label || status);
       if (id.includes("certificateTypes")) return certificateTypes;
       if (id.includes("certificatesApi")) {
         return {
@@ -237,20 +243,41 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
                 serialPreviewFormat: "1226/XXXXXX",
                 missingCriticalFields: [],
                 missingSpecFields: [],
+                inspectionRequest: mockWorkflow,
+                coilWorkflow: mockWorkflow,
               },
             },
             isLoading: false,
             error: null,
+            refetch: () => {},
           }),
-          useGenerateCertificateMutation: () => [
+          useSaveCoilInspectionDraftMutation: () => [
             (payload) => ({
               unwrap: async () => {
                 if (failFirst) {
                   failFirst = false;
                   throw { data: { message: "Temporary network error" } };
                 }
-                submittedPayload = payload;
-                return { certificate: { _id: "pao1", certificateType: "PAO_LEAK_TEST", serialNumber: "1226/000001" } };
+                draftPayload = payload;
+                return { inspectionRequest: { _id: "req-pao-1", status: "DRAFT" }, message: "Draft saved" };
+              },
+            }),
+            { isLoading: false },
+          ],
+          useSendCoilInspectionToQcMutation: () => [
+            (payload) => ({
+              unwrap: async () => {
+                sendPayload = payload;
+                return { inspectionRequest: { _id: "req-pao-1", status: "PENDING_QC" }, message: "Sent to QC" };
+              },
+            }),
+            { isLoading: false },
+          ],
+          useGenerateCertificateMutation: () => [
+            (payload) => ({
+              unwrap: async () => {
+                generatedPayload = payload;
+                return { certificate: { _id: "pao1", certificateType: "PAO_LEAK_TEST", serialNumber: "1226/000001", certificateNumber: "CERT-PAO-000001" } };
               },
             }),
             { isLoading: false },
@@ -284,44 +311,48 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
     assert.match(txt, /Aerosol Photometer/);
     assert.match(txt, /650 ft³\/min OR 1104 m³\/hr/);
     assert.match(txt, /AS PER ISO-14644-1 LEAKAGE SHOULD NOT BE MORE THAN 0\.01%/);
+    // Certificate Team cannot enter measured Upstream Conc or Leakage (%) in spec mode
+    assert.equal(collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("0.000%")).length, 0);
 
-    // Measured PAO fields MUST start blank (never auto-filled "100%", "OK", "Passes", or "QC")
-    const upInput = collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("100%"))[0];
-    const leakInput = collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("0.000%"))[0];
-    const resultSelect = collectNodes(tree, (n) => n.type === "select")[0];
-    assert.equal(upInput.props.value, "");
-    assert.equal(leakInput.props.value, "");
-    assert.equal(resultSelect.props.value, "");
-
-    // Attempting >0.01% with OK must fail client validation cleanly
-    upInput.props.onChange({ target: { value: "100%" } });
-    leakInput.props.onChange({ target: { value: "0.025%" } });
-    resultSelect.props.onChange({ target: { value: "OK" } });
-    tree = render();
-    await collectNodes(tree, (n) => n.type === "form")[0].props.onSubmit({ preventDefault: () => {} });
-    tree = render();
-    assert.match(textContent(tree), /0\.01%/);
-
-    // Fix leakage to 0.000%, trigger transient API failure -> measured inputs preserved, retry succeeds
-    collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("0.000%"))[0]
-      .props.onChange({ target: { value: "0.000%" } });
-    collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("Passes"))[0]
-      .props.onChange({ target: { value: "Passes" } });
-    tree = render();
-    await collectNodes(tree, (n) => n.type === "form")[0].props.onSubmit({ preventDefault: () => {} });
+    // Trigger transient API failure -> batchNo preserved -> retry Send to QC succeeds
+    const sendBtn1 = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Send to QC"))[0];
+    await sendBtn1.props.onClick();
     tree = render();
     assert.match(textContent(tree), /Temporary network error/);
-    assert.equal(
-      collectNodes(tree, (n) => n.type === "input" && String(n.props?.placeholder || "").includes("0.000%"))[0].props.value,
-      "0.000%"
-    );
 
-    await collectNodes(tree, (n) => n.type === "form")[0].props.onSubmit({ preventDefault: () => {} });
-    assert.equal(submittedPayload.certificateType, "PAO_LEAK_TEST");
-    assert.equal(submittedPayload.testResults.upstreamConcentration, "100%");
-    assert.equal(submittedPayload.testResults.leakagePercentage, "0.000%");
-    assert.equal(submittedPayload.testResults.paoTestResult, "OK");
-    assert.equal(submittedPayload.testResults.remark, "Passes");
+    const sendBtn2 = collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Send to QC"))[0];
+    await sendBtn2.props.onClick();
+    assert.equal(draftPayload.certificateType, "PAO_LEAK_TEST");
+    assert.equal(draftPayload.batchNo, "XC061");
+    assert.equal(sendPayload.requestId, "req-pao-1");
+
+    // Stage 3: Ready for Certificate after QC PASS -> shows approved measurements read-only & generates certificate
+    mockWorkflow = {
+      _id: "req-pao-1",
+      requestNumber: "QC-PAO-000001",
+      status: "READY_FOR_CERTIFICATE",
+      specificationSnapshot: { batchNo: "XC061", equipmentCodeArea: "AHU FILTER", testedDate: "2026-12-03" },
+      qcResults: {
+        upstreamConcentration: "100%",
+        leakagePercentage: "0.000%",
+        paoTestResult: "OK",
+        remark: "Passes",
+        witnessedBy: "Client QA Engineer",
+        overallQcResult: "PASSED",
+      },
+    };
+    render();
+    const reviewTree = render();
+    const reviewTxt = textContent(reviewTree);
+    assert.match(reviewTxt, /100%/);
+    assert.match(reviewTxt, /0\.000%/);
+    assert.match(reviewTxt, /Passes/);
+    const genBtn = collectNodes(reviewTree, (n) => n.type === "button" && textContent(n).includes("Generate PAO Certificate"))[0];
+    assert.ok(genBtn);
+    await genBtn.props.onClick();
+    assert.equal(generatedPayload.certificateType, "PAO_LEAK_TEST");
+    assert.equal(generatedPayload.coilInspectionRequestId, "req-pao-1");
+    assert.equal(generatedPayload.testResults, undefined);
 
     // Verify CertificateDetailModal displays PAO Leak Test fields cleanly
     const detailHooks = createHooks();
@@ -400,6 +431,7 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
       if (id === "react") return { ...React, default: React };
       if (id === "lucide-react") return iconStub;
       if (id.includes("AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id.includes("certificateTypes")) return certificateTypes;
       if (id.includes("workOrdersApi")) {
         return {
           useGetWorkOrderByIdQuery: () => ({
@@ -456,7 +488,9 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
                       certificateName: "PAO Leak Test",
                       applicable: true,
                       certificateStatus: "NOT_GENERATED",
+                      canPrepareSpec: false,
                       canGenerate: true,
+                      inspectionWorkflow: { status: "READY_FOR_CERTIFICATE", overallQcResult: "PASSED", requestNumber: "QC-PAO-000001" },
                       availableSourceUnits: ["U-1"],
                       activeCertificate: null,
                       activeCertificates: [],
@@ -477,7 +511,8 @@ describe("PAO Leak Test Certificate - Frontend Tests", () => {
                       certificateName: "Pre-Test Certificate",
                       applicable: true,
                       certificateStatus: "NOT_GENERATED",
-                      canGenerate: true,
+                      canPrepareSpec: true,
+                      canGenerate: false,
                       activeCertificate: null,
                       activeCertificates: [],
                     },

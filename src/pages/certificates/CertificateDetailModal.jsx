@@ -5,7 +5,11 @@ import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
 import { useGetCertificateByIdQuery } from '../../features/certificates/certificatesApi';
 import { downloadCertificatePdf, openCertificatePdf } from '../../services/certificateService';
-import { formatCertDateDisplay } from '../../constants/certificateTypes';
+import {
+  COIL_TEST_TEMPLATE,
+  formatCertDateDisplay,
+  resolveCoilCertificateTemplate,
+} from '../../constants/certificateTypes';
 import { useAuth } from '../../context/AuthContext';
 import { Download, History, Printer, RefreshCw } from 'lucide-react';
 
@@ -40,6 +44,7 @@ const CertificateDetailModal = ({
   const revisionHistory = data?.revisionHistory || [];
   const src = cert?.sourceSnapshot || {};
   const tr = cert?.testResults || {};
+  const coilTemplate = resolveCoilCertificateTemplate(cert?.coilTypeCode || src?.coilTypeCode, cert);
 
   const handleOpenPdf = async () => {
     if (!cert?._id) return;
@@ -65,17 +70,18 @@ const CertificateDetailModal = ({
   };
 
   const isPao = cert?.certificateType === 'PAO_LEAK_TEST';
+  const isCoil = cert?.certificateType === 'COIL_TEST_CERTIFICATE';
+
+  const modalHeading = cert
+    ? `${isCoil ? 'Coil Test Certificate' : isPao ? 'PAO Leak Test Certificate' : 'Pre-Test Certificate'}: ${cert.certificateNumber}`
+    : 'Certificate Details';
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={
-        cert
-          ? `${isPao ? 'PAO Leak Test Certificate' : 'Pre-Test Certificate'}: ${cert.certificateNumber}`
-          : 'Certificate Details'
-      }
-      maxWidth="900px"
+      title={modalHeading}
+      maxWidth="960px"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div className="flex flex-wrap items-center gap-2">
@@ -107,7 +113,7 @@ const CertificateDetailModal = ({
       }
     >
       {pdfError && <Alert type="danger" message={pdfError} onClose={() => setPdfError('')} />}
-      {error && (
+      {error && !error?.isCancelled && (
         <Alert
           type="danger"
           message={error?.data?.message || error?.message || 'Failed to load certificate'}
@@ -158,7 +164,119 @@ const CertificateDetailModal = ({
           </div>
 
           {/* Filter / Product Details */}
-          {isPao ? (
+          {isCoil ? (
+            <>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  AHU & Coil Identification Snapshot
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <DetailCell label="Description" value={src.coilDescription || src.coilTypeLabel} />
+                  <DetailCell label="Coil Size (Inch)" value={src.coilSizeInch} mono />
+                  <DetailCell label="Coil Size (mm)" value={src.coilSizeMm} mono />
+                  <DetailCell label="Capacity" value={src.capacityDisplay} />
+                  <DetailCell label="Batch No." value={tr.batchNo || src.batchNo || cert.workOrderNo} mono />
+                  <DetailCell label="Coil Orientation" value={tr.coilOrientation} />
+                  <DetailCell label="Sr.No." value={cert.serialNumber} mono />
+                  <DetailCell label="AHU Name" value={src.ahuName || src.itemName} />
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  Inspection & Measurement Results
+                </h4>
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-center w-12">{coilTemplate.inspectionColumnLabels?.srNo || 'Sr.No.'}</th>
+                        <th className="px-2.5 py-1.5 text-left">{coilTemplate.inspectionColumnLabels?.description || 'Description'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.specification || 'Specification'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.observation || 'Observation'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.remark || 'Remark'}</th>
+                        <th className="px-2.5 py-1.5 text-center">{coilTemplate.inspectionColumnLabels?.method || 'Test Method/Instrument'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {coilTemplate.inspectionRows.map((row) => {
+                        const r = tr?.inspectionRows?.[row.key] || {};
+                        const fallbackSpec =
+                          row.key === 'fpi'
+                            ? src.fpiSpec
+                            : row.key === 'headerConnectionOd' || row.key === 'headerConnInletOd' || row.key === 'headerConnOutletOd'
+                              ? src.tubeDia
+                              : row.key === 'pressureTest'
+                                ? src.coilTesting
+                                : '';
+                        return (
+                          <tr key={row.key}>
+                            <td className="px-2.5 py-1.5 text-center font-mono text-slate-500">{row.srNo}</td>
+                            <td className="px-2.5 py-1.5 font-semibold text-slate-800">{row.description}</td>
+                            <td className="px-2.5 py-1.5 text-center">{r.specification || fallbackSpec || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-center font-medium">{r.observation || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-center">{r.remark || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-center">{r.testMethod || row.defaultMethod}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                    {coilTemplate.airSideTitle || 'Air Side Information'}
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    {coilTemplate.airSideRows.map((r) => (
+                      <DetailCell
+                        key={r.key}
+                        label={r.uom ? `${r.label} (${r.uom})` : r.label}
+                        value={tr?.airSide?.[r.key]}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                    {coilTemplate.liquidSideTitle || 'Liquid Side Information'}
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    {coilTemplate.liquidSideRows.map((r) => (
+                      <DetailCell
+                        key={r.key}
+                        label={r.uom ? `${r.label} (${r.uom})` : r.label}
+                        value={tr?.liquidSide?.[r.key]}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  {coilTemplate.mocTitle || 'Material of Construction'}
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {coilTemplate.mocRows.map((mr) => {
+                    const entry = tr?.mocRows?.[mr.key] || {};
+                    const fallbackMoc =
+                      mr.key === 'coilFins' ? src.finMaterial : mr.key === 'tube' ? src.tubeMaterial : '';
+                    const val = [entry.moc || fallbackMoc, entry.thickness, entry.uom || mr.defaultUom]
+                      .filter(Boolean)
+                      .join(' • ');
+                    return <DetailCell key={mr.key} label={mr.description} value={val} />;
+                  })}
+                </div>
+                <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                  {src.standardUsed || coilTemplate.standardUsed}
+                </div>
+              </div>
+            </>
+          ) : isPao ? (
             <>
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">

@@ -81,7 +81,14 @@ const RequirementList = () => {
     return args;
   }, [page, pageSize, urlEmployeeId, urlFromDate, urlToDate, statusFilter, typeFilter, partyFilter, debouncedSearch]);
 
-  const { data: reqsData, isLoading: reqsLoading, isFetching: reqsFetching, error: reqsError, refetch: refetchReqs } = useGetRequirementsQuery(serverQueryArgs);
+  const { data: reqsData, isLoading: reqsLoading, isFetching: reqsFetching, error: reqsError, refetch: refetchReqs } = useGetRequirementsQuery(
+    serverQueryArgs,
+    {
+      refetchOnMountOrArgChange: true,
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    }
+  );
   const [triggerGetClients] = useLazyGetClientsQuery();
 
   const loading = reqsLoading || reqsFetching;
@@ -115,6 +122,11 @@ const RequirementList = () => {
 
   const totalRequirements = reqsData?.total ?? requirements.length;
   const totalPages = reqsData?.totalPages || 1;
+
+  const liveSelectedRequirement = useMemo(() => {
+    if (!selectedRequirement) return null;
+    return requirements.find((r) => String(r._id) === String(selectedRequirement._id)) || selectedRequirement;
+  }, [selectedRequirement, requirements]);
 
   // Client-side fallback filter only needed when API mock returns an unpaginated array without server filtering
   const filteredRequirements = useMemo(() => {
@@ -719,7 +731,7 @@ const RequirementList = () => {
       />
 
       <RequirementDetailModal
-        requirement={selectedRequirement}
+        requirement={liveSelectedRequirement}
         isOpen={isDetailOpen}
         onClose={() => setIsDetailOpen(false)}
         onEdit={(req) => {
@@ -765,6 +777,10 @@ const RequirementList = () => {
           onClose={() => {
             setIsQuotationDetailOpen(false);
             setSelectedQuotationId(null);
+            refetchReqs();
+          }}
+          onRelease={() => {
+            refetchReqs();
           }}
           canEdit={hasPermission('QUOTATION_EDIT')}
           canRelease={hasPermission('QUOTATION_RELEASE')}

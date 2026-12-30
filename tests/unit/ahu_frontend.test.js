@@ -403,6 +403,32 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     const alertMock = ({ message }) =>
       hooks.React.createElement("div", { "data-alert": "true" }, message);
 
+    const compSectionMock = ({ draftComponents = [], onDraftComponentsChange, activeComponentsOverride = [] }) =>
+      hooks.React.createElement(
+        "div",
+        { "data-testid": "mock-draft-component-section" },
+        `ComponentSection:draft(${draftComponents.length})`,
+        (activeComponentsOverride || []).map((c) =>
+          hooks.React.createElement(
+            "button",
+            {
+              key: c._id,
+              type: "button",
+              "aria-pressed": draftComponents.some((d) => String(d.componentId) === String(c._id)),
+              onClick: () => {
+                if (!onDraftComponentsChange) return;
+                const exists = draftComponents.some((d) => String(d.componentId) === String(c._id));
+                const next = exists
+                  ? draftComponents.filter((d) => String(d.componentId) !== String(c._id))
+                  : [...draftComponents, { componentId: String(c._id), component: c, technicalValues: {} }];
+                onDraftComponentsChange(next);
+              },
+            },
+            c.componentName
+          )
+        )
+      );
+
     const AhuConfigurationModal = await compileJsx(
       "src/pages/ahu/components/AhuConfigurationModal.jsx",
       (id) => {
@@ -410,6 +436,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         if (id === "../../../components/ui/Modal") return modalMock;
         if (id === "../../../components/ui/Button") return buttonMock;
         if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "./AhuComponentSection") return compSectionMock;
         if (id === "./AhuCoilSection") {
           return () => hooks.React.createElement("div", { "data-testid": "mock-draft-coil-section" }, "CoilSectionDraft");
         }
@@ -498,6 +525,9 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") {
+        return ({ mode }) => hooks.React.createElement("div", { "data-component-mode": mode }, `ComponentSection:${mode}`);
+      }
       if (id === "./components/AhuCoilSection") {
         return ({ mode }) => hooks.React.createElement("div", { "data-coil-mode": mode }, `CoilSection:${mode}`);
       }
@@ -592,7 +622,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(createdPayloads[0].outerSkinSpecification.material, "GI PP");
     assert.equal(createdPayloads[0].innerSkinSpecification.material, "SS 304");
     assert.equal(createdPayloads[0].singleSkinSpecification, null);
-    assert.deepEqual(Array.from(createdPayloads[0].componentIds), ["comp-blower"]);
+    assert.deepEqual(JSON.parse(JSON.stringify(createdPayloads[0].componentAssignments)), [{ componentId: "comp-blower" }]);
 
     // Return via Back, switch to Single Skin, advance via Next and submit
     tree = render();
@@ -649,6 +679,9 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") {
+        return ({ mode }) => editHooks.React.createElement("div", { "data-component-mode": mode }, `ComponentSection:${mode}`);
+      }
       if (id === "./components/AhuCoilSection") {
         return ({ mode }) => editHooks.React.createElement("div", { "data-coil-mode": mode }, `CoilSection:${mode}`);
       }
@@ -661,11 +694,16 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       isOpen: true,
       onClose: () => {},
       onSuccess: () => {},
-      ahu: { _id: "ahu-edit", name: "Existing AHU", uom: "uom-nos", coilAssignments: [] },
+      ahu: { _id: "ahu-edit", name: "Existing AHU", uom: "uom-nos", componentAssignments: [], coilAssignments: [] },
     });
     assert.equal(collectNodes(editTree, (n) => n.type === "button" && textContent(n) === "Update AHU").length, 1);
     assert.equal(collectNodes(editTree, (n) => n.type === "button" && textContent(n) === "Next").length, 0);
+    assert.equal(collectNodes(editTree, (n) => n.props?.["data-component-mode"] === "persisted").length, 1);
     assert.equal(collectNodes(editTree, (n) => n.props?.["data-coil-mode"] === "persisted").length, 1);
+    // Persisted component & coil sections must sit outside <form> so AhuTechnicalDetailForm's inner <form> never nests
+    const editFormNode = collectNodes(editTree, (n) => n.type === "form")[0];
+    assert.equal(collectNodes(editFormNode, (n) => n.props?.["data-component-mode"] === "persisted").length, 0);
+    assert.equal(collectNodes(editFormNode, (n) => n.props?.["data-coil-mode"] === "persisted").length, 0);
   });
 
   test("AhuTechnicalDetailForm integrates Filter Item Catalog strictly, supports Blower/Motor/Heater, and marks Magnehelic unavailable", async () => {
@@ -915,6 +953,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       }
       if (id === "./AhuFormModal") return () => null;
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") return AhuComponentSection;
       if (id === "./components/AhuCoilSection") return () => null;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuList import: ${id}`);
@@ -1260,7 +1299,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     assert.equal(textContent(tree).includes("Step 2 – Item Details"), true);
   });
 
-  test("AhuFormModal enters and validates component technical details during AHU creation and submits componentDetails payload", async () => {
+  test("AhuFormModal enters and validates component technical details via AhuComponentSection during AHU creation and submits componentAssignments payload", async () => {
     const hooks = createHooks();
     const ahuConstants = await import("../../src/pages/ahu/ahuConstants.js");
     const createdPayloads = [];
@@ -1301,6 +1340,35 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       }
     );
 
+    const AhuComponentSection = await compileJsx(
+      "src/pages/ahu/components/AhuComponentSection.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../features/ahu/ahuApi") {
+          return {
+            useGetAhuComponentsQuery: () => ({ data: { components: [] }, isLoading: false }),
+            useAddAhuComponentsMutation: () => [() => ({ unwrap: async () => ({}) })],
+            useRemoveAhuComponentMutation: () => [() => ({ unwrap: async () => ({}) })],
+          };
+        }
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/StatusBadge") return statusBadgeMock;
+        if (id === "../../../components/ui/FormField") {
+          return {
+            FormField: ({ label, children }) =>
+              hooks.React.createElement("div", { "data-field": label }, label, children),
+            Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
+          };
+        }
+        if (id === "./AhuTechnicalDetailForm") return AhuTechnicalDetailForm;
+        if (id === "../ahuConstants") return ahuConstants;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuComponentSection import: ${id}`);
+      }
+    );
+
     const AhuConfigurationModal = await compileJsx(
       "src/pages/ahu/components/AhuConfigurationModal.jsx",
       (id) => {
@@ -1311,7 +1379,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         if (id === "./AhuCoilSection") {
           return () => hooks.React.createElement("div", { "data-testid": "mock-draft-coil-section" });
         }
-        if (id === "./AhuTechnicalDetailForm") return AhuTechnicalDetailForm;
+        if (id === "./AhuComponentSection") return AhuComponentSection;
         if (id === "../ahuConstants") return ahuConstants;
         if (id === "lucide-react") return iconStub;
         throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
@@ -1362,6 +1430,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         };
       }
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") return AhuComponentSection;
       if (id === "./components/AhuCoilSection") return () => null;
       if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
       if (id === "lucide-react") return iconStub;
@@ -1387,10 +1456,12 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     });
     tree = render();
 
-    // Select Blower & Motor in Step 2 -> Component Technical Details panel opens
-    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Blower")[0].props.onClick();
+    // Select & Add Blower in Step 2 -> Blower technical detail card appears
+    const compSelect = collectNodes(tree, (n) => n.type === "select" && n.props?.name === "ahuComponentId")[0];
+    compSelect.props.onChange({ target: { value: "comp-blower" } });
     tree = render();
-    assert.equal(collectNodes(tree, (n) => n.props?.["data-testid"] === "ahu-step2-component-details").length, 1);
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add Component"))[0].props.onClick();
+    tree = render();
 
     // Partial Blower entry (capacity without Make/Model) blocks Create AHU with clear error
     const capField = collectNodes(tree, (n) => n.props?.["data-field"] === "Capacity")[0];
@@ -1411,8 +1482,11 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     collectNodes(modelField, (n) => n.type === "input")[0].props.onChange({ target: { value: "RDH-400" } });
     tree = render();
 
-    // Also select Motor (leaving Motor details blank/optional)
-    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Motor")[0].props.onClick();
+    // Also add Motor (leaving Motor details blank/optional)
+    const compSelect2 = collectNodes(tree, (n) => n.type === "select" && n.props?.name === "ahuComponentId")[0];
+    compSelect2.props.onChange({ target: { value: "comp-motor" } });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add Component"))[0].props.onClick();
     tree = render();
 
     // Back -> Next preserves Blower technical details
@@ -1427,8 +1501,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       preventDefault() {},
     });
     assert.equal(createdPayloads.length, 1);
-    assert.deepEqual(Array.from(createdPayloads[0].componentIds), ["comp-blower", "comp-motor"]);
-    assert.deepEqual(JSON.parse(JSON.stringify(createdPayloads[0].componentDetails)), [
+    assert.deepEqual(JSON.parse(JSON.stringify(createdPayloads[0].componentAssignments)), [
       {
         componentId: "comp-blower",
         make: "Nicotra",
@@ -1436,6 +1509,9 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         staticPressure: null,
         efficiency: null,
         capacity: 8500,
+      },
+      {
+        componentId: "comp-motor",
       },
     ]);
   });

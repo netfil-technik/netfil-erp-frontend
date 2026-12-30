@@ -91,7 +91,11 @@ export const quotationsApi = apiSlice.injectEndpoints({
         const tags = [
           { type: 'Quotations', id: 'LIST' },
           { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
         ];
+        const reqId = arg?.requirement || result?.quotation?.requirement?._id || result?.quotation?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
         const pId = arg?.parentQuotation || result?.quotation?.parentQuotation?._id || result?.quotation?.parentQuotation;
         if (pId) tags.push({ type: 'Quotations', id: pId });
         return tags;
@@ -108,7 +112,11 @@ export const quotationsApi = apiSlice.injectEndpoints({
           { type: 'Quotations', id },
           { type: 'Quotations', id: 'LIST' },
           { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
         ];
+        const reqId = data?.requirement || result?.quotation?.requirement?._id || result?.quotation?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
         const pId = data?.parentQuotation || result?.quotation?.parentQuotation?._id || result?.quotation?.parentQuotation;
         if (pId) tags.push({ type: 'Quotations', id: pId });
         return tags;
@@ -120,22 +128,36 @@ export const quotationsApi = apiSlice.injectEndpoints({
         method: 'patch',
         data: { status },
       }),
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'Quotations', id },
-        { type: 'Quotations', id: 'LIST' },
-        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, { id }) => {
+        const tags = [
+          { type: 'Quotations', id },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const reqId = result?.quotation?.requirement?._id || result?.quotation?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     releaseQuotation: builder.mutation({
       query: (id) => ({
         url: `/quotations/${id}/release`,
         method: 'patch',
       }),
-      invalidatesTags: (result, error, id) => [
-        { type: 'Quotations', id },
-        { type: 'Quotations', id: 'LIST' },
-        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, id) => {
+        const tags = [
+          { type: 'Quotations', id },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const reqId = result?.quotation?.requirement?._id || result?.quotation?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     markQuotationLost: builder.mutation({
       query: ({ id, data }) => ({
@@ -143,11 +165,18 @@ export const quotationsApi = apiSlice.injectEndpoints({
         method: 'post',
         data,
       }),
-      invalidatesTags: (result, error, { id }) => [
-        { type: 'Quotations', id },
-        { type: 'Quotations', id: 'LIST' },
-        { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
-      ],
+      invalidatesTags: (result, error, { id }) => {
+        const tags = [
+          { type: 'Quotations', id },
+          { type: 'Quotations', id: 'LIST' },
+          { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+          { type: 'Requirements', id: 'LIST' },
+          { type: 'EmployeeTracking', id: 'SUMMARY' },
+        ];
+        const reqId = result?.quotation?.requirement?._id || result?.quotation?.requirement;
+        if (reqId) tags.push({ type: 'Requirements', id: reqId });
+        return tags;
+      },
     }),
     addQuotationFollowUp: builder.mutation({
       query: ({ id, data }) => ({
@@ -207,6 +236,7 @@ export const quotationsApi = apiSlice.injectEndpoints({
         { type: 'Quotations', id: 'LIST' },
         { type: 'Quotations', id: `AMEND_${id}` },
         { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
+        { type: 'Requirements', id: 'LIST' },
       ],
     }),
     addQuotationItem: builder.mutation({

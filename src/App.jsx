@@ -39,6 +39,7 @@ const OrderBOMList = lazy(() => import('./pages/order-boms/OrderBOMList'));
 const WorkOrderList = lazy(() => import('./pages/work-orders/WorkOrderList'));
 const PreTestCertificateList = lazy(() => import('./pages/certificates/PreTestCertificateList'));
 const PaoLeakTestCertificateList = lazy(() => import('./pages/certificates/PaoLeakTestCertificateList'));
+const CoilTestCertificateList = lazy(() => import('./pages/certificates/CoilTestCertificateList'));
 const CertificateTypePlaceholder = lazy(() => import('./pages/certificates/CertificateTypePlaceholder'));
 const PurchaseRequisitionList = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionList'));
 const PurchaseRequisitionForm = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionForm'));
@@ -61,6 +62,7 @@ const RawMaterialPriceApprovals = lazy(() => import('./pages/inventory/RawMateri
 const InventoryStockList = lazy(() => import('./pages/inventory/InventoryStockList'));
 const StockTransactionsList = lazy(() => import('./pages/inventory/StockTransactionsList'));
 const QualityInspectionList = lazy(() => import('./pages/quality/QualityInspectionList'));
+const CoilQcInspectionList = lazy(() => import('./pages/quality/CoilQcInspectionList'));
 const AdminApprovals = lazy(() => import('./pages/admin/AdminApprovals'));
 
 const ItemListRoute = () => {
@@ -295,6 +297,14 @@ function App() {
                       }
                     />
                     <Route
+                      path="/certificates/coil-test"
+                      element={
+                        <ErrorBoundary level="module" title="Coil Test Certificate Error">
+                          <CoilTestCertificateList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
                       path="/certificates/:typeSlug"
                       element={
                         <ErrorBoundary level="module" title="Certificates Error">
@@ -511,6 +521,26 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Quality Inspection Error">
                           <QualityInspectionList />
+                        </ErrorBoundary>
+                      }
+                    />
+                  </Route>
+
+                  {/* Protected QC Certificate Inspections Routes (Quality Control -> Certificate Inspections) */}
+                  <Route element={<ProtectedRoute requiredPermission={['QC_CERTIFICATE_VIEW', 'QC_COIL_INSPECTION_VIEW']} />}>
+                    <Route
+                      path="/qc/certificate-inspections"
+                      element={
+                        <ErrorBoundary level="module" title="QC Certificate Inspections Error">
+                          <CoilQcInspectionList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/qc/coil-inspections"
+                      element={
+                        <ErrorBoundary level="module" title="QC Coil Inspections Error">
+                          <CoilQcInspectionList initialType="COIL_TEST_CERTIFICATE" />
                         </ErrorBoundary>
                       }
                     />

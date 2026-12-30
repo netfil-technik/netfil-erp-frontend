@@ -2,17 +2,33 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Alert from '../../components/ui/Alert';
+import StatusBadge from '../../components/ui/StatusBadge';
 import { FormField, Input, Select, Textarea } from '../../components/ui/FormField';
 import {
   useGetCertificatePrefillQuery,
   useGenerateCertificateMutation,
   useReissueCertificateMutation,
+  useSaveCoilInspectionDraftMutation,
+  useSendCoilInspectionToQcMutation,
 } from '../../features/certificates/certificatesApi';
 import {
   PRE_TEST_SAMPLE_COMMENT_TEMPLATE,
+  formatCertDateDisplay,
   formatCertDateInput,
+  getCoilWorkflowBadgeMeta,
 } from '../../constants/certificateTypes';
-import { AlertTriangle, Award, CheckCircle2, FileCheck2, Info, Lock, Sparkles } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import {
+  AlertTriangle,
+  Award,
+  CheckCircle2,
+  FileCheck2,
+  Info,
+  Lock,
+  Save,
+  Send,
+  Sparkles,
+} from 'lucide-react';
 
 const SourceSpecRow = ({ label, value, mono = false }) => (
   <div className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5">
@@ -37,20 +53,25 @@ const PreTestCertificateModal = ({
   reissueCertificateData = null,
   onSuccess,
 }) => {
+  const { hasPermission } = useAuth();
+  const canCreateCert = hasPermission('CERTIFICATE_CREATE');
   const isReissue = Boolean(reissueCertificateData?._id);
 
   const {
     data: prefillResponse,
     isLoading: loadingPrefill,
     error: prefillError,
+    refetch: refetchPrefill,
   } = useGetCertificatePrefillQuery(
     { workOrderId, workOrderItemId, certificateType: 'PRE_TEST' },
     { skip: !isOpen || isReissue || !workOrderId || !workOrderItemId }
   );
 
+  const [saveDraftMutation, { isLoading: savingDraft }] = useSaveCoilInspectionDraftMutation();
+  const [sendToQcMutation, { isLoading: sendingToQc }] = useSendCoilInspectionToQcMutation();
   const [generateCertificate, { isLoading: generating }] = useGenerateCertificateMutation();
   const [reissueCertificate, { isLoading: reissuing }] = useReissueCertificateMutation();
-  const submitting = generating || reissuing;
+  const submitting = savingDraft || sendingToQc || generating || reissuing;
 
   const source = useMemo(() => {
     if (isReissue && reissueCertificateData) {
@@ -88,10 +109,30 @@ const PreTestCertificateModal = ({
         serialPreviewFormat: reissueCertificateData.serialNumber || '',
         missingCriticalFields: [],
         missingSpecFields: [],
+        inspectionRequest: null,
       };
     }
     return prefillResponse?.prefill || null;
   }, [isReissue, reissueCertificateData, prefillResponse]);
+
+  const activeRequest = source?.inspectionRequest || null;
+  const workflowStatus = activeRequest?.status || '';
+  const qcOutcome = activeRequest?.qcResults?.overallQcResult || 'PENDING';
+  const isSpecEditable =
+    !isReissue &&
+    canCreateCert &&
+    (!activeRequest || workflowStatus === 'DRAFT' || workflowStatus === 'RETURNED_FOR_CORRECTION');
+  const isReviewMode =
+    !isReissue &&
+    Boolean(activeRequest) &&
+    ['PENDING_QC', 'QC_IN_PROGRESS', 'QC_SUBMITTED', 'READY_FOR_CERTIFICATE', 'GENERATED'].includes(workflowStatus);
+  const canGenerateFinal = Boolean(
+    !isReissue &&
+      canCreateCert &&
+      activeRequest &&
+      workflowStatus === 'READY_FOR_CERTIFICATE' &&
+      qcOutcome === 'PASSED'
+  );
 
   const [testedDate, setTestedDate] = useState(formatCertDateInput());
   const [sourceUnitRef, setSourceUnitRef] = useState('');
@@ -112,11 +153,14 @@ const PreTestCertificateModal = ({
       return;
     }
 
+    const reqKey = activeRequest
+      ? `${activeRequest._id}:${activeRequest.status}:${activeRequest.updatedAt || activeRequest.specRevisionCount || 0}`
+      : 'new';
     const initKey =
       isReissue && reissueCertificateData?._id
         ? `reissue:${reissueCertificateData._id}:${reissueCertificateData.revisionNumber || 0}`
         : source
-          ? `create:${source.workOrderId}:${source.workOrderItemId}`
+          ? `create:${source.workOrderId}:${source.workOrderItemId}:${reqKey}`
           : '';
 
     if (!initKey || lastInitKeyRef.current === initKey) {
@@ -139,6 +183,18 @@ const PreTestCertificateModal = ({
       setFilterCleaning(tr.filterCleaning || snap.filterCleaning || '');
       setTestedAsPer(tr.testedAsPer || snap.testedAsPer || '');
       setComments(reissueCertificateData.comments || '');
+    } else if (activeRequest) {
+      const sp = activeRequest.specificationSnapshot || {};
+      const qc = activeRequest.qcResults || {};
+      setTestedDate(formatCertDateInput(sp.testedDate));
+      setSourceUnitRef(activeRequest.sourceUnitRef || (source?.isSerialized ? (source?.availableSourceUnits?.[0] || '') : ''));
+      setInitialPressureDrop(qc.initialPressureDrop || '');
+      setFinalPressureDrop(qc.finalPressureDrop || '');
+      setOperatingTemperature(qc.operatingTemperature || '');
+      setMaximumOperatingTemperature(qc.maximumOperatingTemperature || '');
+      setFilterCleaning(qc.filterCleaning || source?.filterCleaning || '');
+      setTestedAsPer(qc.testedAsPer || source?.testedAsPer || '');
+      setComments(qc.comments || qc.qcNotes || '');
     } else if (source) {
       setTestedDate(formatCertDateInput());
       setSourceUnitRef(source.isSerialized ? (source.availableSourceUnits?.[0] || '') : '');
@@ -150,10 +206,104 @@ const PreTestCertificateModal = ({
       setTestedAsPer(source.testedAsPer || '');
       setComments('');
     }
-  }, [isOpen, isReissue, reissueCertificateData, source]);
+  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest]);
 
   const hasMasterFilterCleaning = !isReissue && Boolean(source?.filterCleaning && String(source.filterCleaning).trim());
   const hasMasterTestedAsPer = !isReissue && Boolean(source?.testedAsPer && String(source.testedAsPer).trim());
+
+  const handleSaveDraft = async () => {
+    if (submitting || !isSpecEditable || !source) return;
+    setFormError('');
+    if (!testedDate) {
+      setFormError('Date Tested is required.');
+      return;
+    }
+    if (source.isSerialized && !activeRequest && !sourceUnitRef) {
+      setFormError('Please select the Work Order unit reference.');
+      return;
+    }
+
+    try {
+      const res = await saveDraftMutation({
+        ...(activeRequest?._id ? { requestId: activeRequest._id } : {}),
+        certificateType: 'PRE_TEST',
+        workOrderId: source.workOrderId,
+        workOrderItemId: source.workOrderItemId,
+        ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
+        testedDate,
+      }).unwrap();
+      refetchPrefill();
+      if (onSuccess) onSuccess(null, res?.message || 'Pre-Test request draft saved.');
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to save Pre-Test request draft.');
+    }
+  };
+
+  const handleSendToQc = async () => {
+    if (submitting || !isSpecEditable || !source) return;
+    setFormError('');
+    if (source.missingCriticalFields?.length > 0) {
+      setFormError(`Missing required ERP source data: ${source.missingCriticalFields.join(', ')}`);
+      return;
+    }
+    if (!testedDate) {
+      setFormError('Date Tested is required.');
+      return;
+    }
+    if (source.isSerialized && !activeRequest && !sourceUnitRef) {
+      setFormError('Please select the Work Order unit reference to inspect.');
+      return;
+    }
+
+    try {
+      let targetReqId = activeRequest?._id;
+      if (!targetReqId) {
+        const draftRes = await saveDraftMutation({
+          certificateType: 'PRE_TEST',
+          workOrderId: source.workOrderId,
+          workOrderItemId: source.workOrderItemId,
+          ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
+          testedDate,
+        }).unwrap();
+        targetReqId = draftRes?.inspectionRequest?._id;
+      }
+      if (!targetReqId) {
+        setFormError('Unable to initialize Pre-Test inspection request.');
+        return;
+      }
+      const qcRes = await sendToQcMutation({
+        requestId: targetReqId,
+        workOrderId: source.workOrderId,
+        testedDate,
+      }).unwrap();
+      if (onSuccess) {
+        onSuccess(null, qcRes?.message || 'Pre-Test request sent to Quality Control (PENDING_QC).');
+      }
+      onClose();
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to send Pre-Test request to QC.');
+    }
+  };
+
+  const handleGenerateFinalCertificate = async () => {
+    if (submitting || !canGenerateFinal || !source || !activeRequest) return;
+    setFormError('');
+    try {
+      const result = await generateCertificate({
+        workOrderId: source.workOrderId,
+        workOrderItemId: source.workOrderItemId,
+        certificateType: 'PRE_TEST',
+        coilInspectionRequestId: activeRequest._id,
+        ...(activeRequest.sourceUnitRef ? { sourceUnitRef: activeRequest.sourceUnitRef } : {}),
+      }).unwrap();
+      if (onSuccess) {
+        onSuccess(result?.certificate, `Pre-Test Certificate ${result?.certificate?.certificateNumber || ''} generated.`);
+      }
+      onClose();
+    } catch (err) {
+      setFormError(err?.data?.message || err?.message || 'Failed to generate Pre-Test Certificate.');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -165,21 +315,23 @@ const PreTestCertificateModal = ({
       return;
     }
 
+    if (!isReissue) {
+      if (canGenerateFinal) {
+        await handleGenerateFinalCertificate();
+      } else if (isSpecEditable) {
+        await handleSendToQc();
+      }
+      return;
+    }
+
     if (source.missingCriticalFields?.length > 0) {
       setFormError(`Missing required ERP source data: ${source.missingCriticalFields.join(', ')}`);
       return;
     }
-
     if (!testedDate) {
       setFormError('Date Tested is required.');
       return;
     }
-
-    if (source.isSerialized && !isReissue && !sourceUnitRef) {
-      setFormError('Please select the Work Order unit reference to certify.');
-      return;
-    }
-
     if (
       !initialPressureDrop.trim() ||
       !finalPressureDrop.trim() ||
@@ -191,14 +343,15 @@ const PreTestCertificateModal = ({
       );
       return;
     }
-
-    if (isReissue && !revisionReason.trim()) {
+    if (!revisionReason.trim()) {
       setFormError('Please provide a reason for reissuing this certificate.');
       return;
     }
 
     try {
-      const payload = {
+      const result = await reissueCertificate({
+        certificateId: reissueCertificateData._id,
+        workOrderId: reissueCertificateData.workOrder?._id || reissueCertificateData.workOrder,
         testedDate,
         testResults: {
           initialPressureDrop: initialPressureDrop.trim(),
@@ -209,39 +362,19 @@ const PreTestCertificateModal = ({
           testedAsPer: testedAsPer.trim(),
         },
         comments: comments.trim(),
-      };
-
-      let result;
-      if (isReissue) {
-        result = await reissueCertificate({
-          certificateId: reissueCertificateData._id,
-          workOrderId: reissueCertificateData.workOrder?._id || reissueCertificateData.workOrder,
-          ...payload,
-          revisionReason: revisionReason.trim(),
-        }).unwrap();
-      } else {
-        result = await generateCertificate({
-          workOrderId: source.workOrderId,
-          workOrderItemId: source.workOrderItemId,
-          certificateType: 'PRE_TEST',
-          ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
-          ...payload,
-        }).unwrap();
-      }
+        revisionReason: revisionReason.trim(),
+      }).unwrap();
 
       if (onSuccess) {
         onSuccess(result?.certificate);
       }
       onClose();
     } catch (err) {
-      // Preserve all user-entered test inputs when a recoverable API error occurs
-      setFormError(
-        err?.data?.message || err?.message || 'Failed to save Pre-Test Certificate.'
-      );
+      setFormError(err?.data?.message || err?.message || 'Failed to reissue Pre-Test Certificate.');
     }
   };
 
-  const prefillErrMsg = prefillError
+  const prefillErrMsg = (prefillError && !prefillError?.isCancelled)
     ? prefillError?.data?.message || prefillError?.message || 'Failed to fetch Work Order details'
     : '';
 
@@ -253,7 +386,9 @@ const PreTestCertificateModal = ({
 
   const readOnlySerialDisplay = isReissue
     ? (reissueCertificateData?.serialNumber || '—')
-    : `Auto-generated on save (${source?.serialPreviewFormat || 'MMYY/000001'})`;
+    : `Auto-generated on final PDF (${source?.serialPreviewFormat || 'MMYY/000001'})`;
+
+  const wfBadgeMeta = getCoilWorkflowBadgeMeta(workflowStatus, qcOutcome);
 
   return (
     <Modal
@@ -262,30 +397,63 @@ const PreTestCertificateModal = ({
       title={
         isReissue
           ? `Reissue Pre-Test Certificate — ${reissueCertificateData?.certificateNumber || ''}`
-          : 'Generate Pre-Test Certificate'
+          : isReviewMode
+            ? `Pre-Test Inspection Review${activeRequest?.requestNumber ? ` — ${activeRequest.requestNumber}` : ''}`
+            : 'Pre-Test Certificate — Prepare & Send to QC'
       }
       maxWidth="920px"
       footer={
-        <div className="flex items-center justify-between w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div className="text-[11px] text-slate-500">
             {source?.workOrderNo ? `Source: ${source.workOrderNo}` : ''}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onClose} disabled={submitting}>
-              Cancel
+              Close
             </Button>
-            <Button
-              variant="primary"
-              onClick={handleSubmit}
-              disabled={submitting || loadingPrefill || !source || (source?.missingCriticalFields?.length > 0)}
-            >
-              <Award size={15} className="mr-1.5" />
-              {submitting
-                ? 'Saving...'
-                : isReissue
-                  ? 'Confirm Reissue & Save'
-                  : 'Generate Certificate'}
-            </Button>
+            {isReissue && (
+              <Button
+                variant="primary"
+                onClick={handleSubmit}
+                disabled={submitting || loadingPrefill || !source}
+              >
+                <Award size={15} className="mr-1.5" />
+                {submitting ? 'Saving...' : 'Confirm Reissue & Save'}
+              </Button>
+            )}
+            {isSpecEditable && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSaveDraft}
+                  loading={savingDraft}
+                  disabled={submitting || loadingPrefill || !source}
+                >
+                  <Save size={14} className="mr-1.5" /> Save Draft
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={handleSendToQc}
+                  loading={sendingToQc}
+                  disabled={submitting || loadingPrefill || !source || (source?.missingCriticalFields?.length > 0)}
+                >
+                  <Send size={14} className="mr-1.5" /> Send to QC
+                </Button>
+              </>
+            )}
+            {canGenerateFinal && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={handleGenerateFinalCertificate}
+                loading={generating}
+                disabled={submitting || loadingPrefill || !source}
+              >
+                <Award size={15} className="mr-1.5" /> Generate Certificate PDF
+              </Button>
+            )}
           </div>
         </div>
       }
@@ -303,7 +471,62 @@ const PreTestCertificateModal = ({
           {source.missingCriticalFields?.length > 0 && (
             <Alert
               type="danger"
-              message={`Cannot generate certificate. Missing required source fields: ${source.missingCriticalFields.join(', ')}`}
+              message={`Cannot proceed. Missing required source fields: ${source.missingCriticalFields.join(', ')}`}
+            />
+          )}
+
+          {!isReissue && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeRequest?.requestNumber && (
+                    <span className="font-mono text-xs font-bold text-slate-900">{activeRequest.requestNumber}</span>
+                  )}
+                  <StatusBadge status={wfBadgeMeta.status} label={wfBadgeMeta.label} />
+                  {qcOutcome !== 'PENDING' && (
+                    <StatusBadge
+                      status={qcOutcome === 'PASSED' ? 'active' : 'rejected'}
+                      label={`QC Result: ${qcOutcome}`}
+                    />
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isSpecEditable
+                    ? 'Step 1 (Certificate Team): Verify Filter specs & Send to QC.'
+                    : workflowStatus === 'READY_FOR_CERTIFICATE'
+                      ? 'QC Passed: Review measurements and generate Certificate PDF.'
+                      : 'Read-only status view.'}
+                </div>
+              </div>
+              {activeRequest?.specSubmittedAt && (
+                <div className="text-[11px] text-slate-600">
+                  Sent to QC by <strong>{activeRequest.specSubmittedBy?.fullName || activeRequest.specSubmittedBy?.username || 'Certificate Team'}</strong> ({formatCertDateDisplay(activeRequest.specSubmittedAt)})
+                  {activeRequest.qcSubmittedAt && (
+                    <> • QC Submitted by <strong>{activeRequest.qcSubmittedBy?.fullName || activeRequest.qcSubmittedBy?.username || 'QC'}</strong> ({formatCertDateDisplay(activeRequest.qcSubmittedAt)})</>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isReissue && workflowStatus === 'RETURNED_FOR_CORRECTION' && activeRequest?.returnReason && (
+            <Alert
+              type="warning"
+              message={`Returned by QC (${activeRequest.returnedBy?.fullName || activeRequest.returnedBy?.username || 'QC'}): ${activeRequest.returnReason}. Review & Send to QC again.`}
+            />
+          )}
+
+          {!isReissue && (workflowStatus === 'PENDING_QC' || workflowStatus === 'QC_IN_PROGRESS') && (
+            <Alert
+              type="info"
+              message="Pre-Test request is with Quality Control. Actual measurements (Pressure Drop, Temperatures, Remarks) must be submitted by QC before PDF generation is enabled."
+            />
+          )}
+
+          {!isReissue && qcOutcome === 'FAILED' && (
+            <Alert
+              type="danger"
+              message="QC inspection marked Pre-Test Inspection as FAILED. Final Certificate PDF claiming successful testing cannot be generated."
             />
           )}
 
@@ -349,13 +572,15 @@ const PreTestCertificateModal = ({
             </div>
           </div>
 
-          {/* Certificate Information: Date Tested + Read-Only Auto-Generated Serial Number */}
+          {/* Certificate Information: Date Tested + Auto Serial + Unit Ref */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 rounded-xl border border-slate-200 bg-white p-3.5">
             <FormField label="Date Tested" required>
               <Input
                 type="date"
                 value={testedDate}
                 onChange={(e) => setTestedDate(e.target.value)}
+                disabled={isReviewMode}
+                readOnly={isReviewMode}
                 required
               />
             </FormField>
@@ -365,7 +590,7 @@ const PreTestCertificateModal = ({
               helper={
                 isReissue
                   ? 'Original certificate serial number preserved across revisions.'
-                  : 'Consecutive MMYY/000001 sequence assigned atomically upon saving.'
+                  : 'Consecutive MMYY/000001 sequence assigned atomically upon final certificate generation.'
               }
             >
               <Input
@@ -377,7 +602,7 @@ const PreTestCertificateModal = ({
               />
             </FormField>
 
-            {source.isSerialized && !isReissue && source.serialNumbers?.length > 0 && (
+            {source.isSerialized && !isReissue && !activeRequest && source.serialNumbers?.length > 0 && (
               <div className="md:col-span-2">
                 <FormField
                   label="Work Order Unit Reference"
@@ -405,11 +630,12 @@ const PreTestCertificateModal = ({
             )}
           </div>
 
-          {/* Section B: Measured Test Results & Verification */}
+          {/* Section B: Measured Test Results (QC Team Only on Create/Review; Editable ONLY on Reissue) */}
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-              <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                Measured Test Results & Verification (Tester Entry)
+              <div className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                {!isReissue && <Lock size={13} className="text-slate-400" />}
+                {isReissue ? 'Measured Test Results (Reissue Edit)' : 'Measured Test Results (QC Team Only — Read-Only)'}
               </div>
               {(source.ratedInitialPressureDrop || source.ratedFinalPressureDrop || source.ratedTemperature) && (
                 <div className="text-[11px] bg-blue-50 text-blue-800 border border-blue-200 rounded px-2 py-0.5 flex items-center gap-1.5">
@@ -424,98 +650,60 @@ const PreTestCertificateModal = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <FormField label="Initial Pressure Drop" required>
-                <Input
-                  value={initialPressureDrop}
-                  onChange={(e) => setInitialPressureDrop(e.target.value)}
-                  placeholder="Enter measured Init ΔP (e.g. 25 mm WC)"
-                  required
-                />
-              </FormField>
-
-              <FormField label="Final Pressure Drop" required>
-                <Input
-                  value={finalPressureDrop}
-                  onChange={(e) => setFinalPressureDrop(e.target.value)}
-                  placeholder="Enter measured Final ΔP (e.g. 70 mm WC)"
-                  required
-                />
-              </FormField>
-
-              <FormField label="Operating Temperature" required>
-                <Input
-                  value={operatingTemperature}
-                  onChange={(e) => setOperatingTemperature(e.target.value)}
-                  placeholder="Enter measured temp (e.g. 28 °C)"
-                  required
-                />
-              </FormField>
-
-              <FormField label="Maximum Operating Temperature" required>
-                <Input
-                  value={maximumOperatingTemperature}
-                  onChange={(e) => setMaximumOperatingTemperature(e.target.value)}
-                  placeholder="Enter max operating temp (e.g. 120 °C)"
-                  required
-                />
-              </FormField>
-
-              <FormField
-                label={hasMasterFilterCleaning ? 'Filter Cleaning (Auto-Fetched)' : 'Filter Cleaning'}
-              >
-                <Input
-                  value={filterCleaning}
-                  onChange={(e) => setFilterCleaning(e.target.value)}
-                  readOnly={hasMasterFilterCleaning}
-                  disabled={hasMasterFilterCleaning}
-                  className={hasMasterFilterCleaning ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''}
-                  placeholder="e.g. Non-Cleanable / Cleanable"
-                />
-              </FormField>
-
-              <FormField
-                label={hasMasterTestedAsPer ? 'Air Filter Tested As Per (Auto-Fetched)' : 'Air Filter Tested As Per'}
-              >
-                <Input
-                  value={testedAsPer}
-                  onChange={(e) => setTestedAsPer(e.target.value)}
-                  readOnly={hasMasterTestedAsPer}
-                  disabled={hasMasterTestedAsPer}
-                  className={hasMasterTestedAsPer ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''}
-                  placeholder="e.g. EN 1822 / ASHRAE 52.2"
-                />
-              </FormField>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-semibold text-slate-700">Comments / Remarks</label>
-                <button
-                  type="button"
-                  onClick={() => setComments((prev) => prev || PRE_TEST_SAMPLE_COMMENT_TEMPLATE)}
-                  className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Sparkles size={11} /> Insert Sample Comment Wording
-                </button>
+            {isReissue ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <FormField label="Initial Pressure Drop" required>
+                    <Input value={initialPressureDrop} onChange={(e) => setInitialPressureDrop(e.target.value)} required />
+                  </FormField>
+                  <FormField label="Final Pressure Drop" required>
+                    <Input value={finalPressureDrop} onChange={(e) => setFinalPressureDrop(e.target.value)} required />
+                  </FormField>
+                  <FormField label="Operating Temperature" required>
+                    <Input value={operatingTemperature} onChange={(e) => setOperatingTemperature(e.target.value)} required />
+                  </FormField>
+                  <FormField label="Maximum Operating Temperature" required>
+                    <Input value={maximumOperatingTemperature} onChange={(e) => setMaximumOperatingTemperature(e.target.value)} required />
+                  </FormField>
+                  <FormField label={hasMasterFilterCleaning ? 'Filter Cleaning (Auto-Fetched)' : 'Filter Cleaning'}>
+                    <Input value={filterCleaning} onChange={(e) => setFilterCleaning(e.target.value)} readOnly={hasMasterFilterCleaning} disabled={hasMasterFilterCleaning} />
+                  </FormField>
+                  <FormField label={hasMasterTestedAsPer ? 'Air Filter Tested As Per (Auto-Fetched)' : 'Air Filter Tested As Per'}>
+                    <Input value={testedAsPer} onChange={(e) => setTestedAsPer(e.target.value)} readOnly={hasMasterTestedAsPer} disabled={hasMasterTestedAsPer} />
+                  </FormField>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700">Comments / Remarks</label>
+                    <button
+                      type="button"
+                      onClick={() => setComments((prev) => prev || PRE_TEST_SAMPLE_COMMENT_TEMPLATE)}
+                      className="text-[11px] font-medium text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles size={11} /> Insert Sample Comment Wording
+                    </button>
+                  </div>
+                  <Textarea rows={2} value={comments} onChange={(e) => setComments(e.target.value)} />
+                </div>
+                <FormField label="Revision / Reissue Reason" required>
+                  <Input
+                    value={revisionReason}
+                    onChange={(e) => setRevisionReason(e.target.value)}
+                    placeholder="Explain why this certificate is being revised/reissued"
+                    required
+                  />
+                </FormField>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-cert-pretest-qc-locked="true">
+                <SourceSpecRow label="Initial Pressure Drop" value={initialPressureDrop || 'Entered by QC'} />
+                <SourceSpecRow label="Final Pressure Drop" value={finalPressureDrop || 'Entered by QC'} />
+                <SourceSpecRow label="Operating Temperature" value={operatingTemperature || 'Entered by QC'} />
+                <SourceSpecRow label="Max Operating Temperature" value={maximumOperatingTemperature || 'Entered by QC'} />
+                <SourceSpecRow label="Filter Cleaning" value={filterCleaning || 'Entered by QC'} />
+                <SourceSpecRow label="Air Filter Tested As Per" value={testedAsPer || 'Entered by QC'} />
+                <SourceSpecRow label="QC Comments / Remarks" value={comments || 'Entered by QC'} />
               </div>
-              <Textarea
-                rows={2}
-                value={comments}
-                onChange={(e) => setComments(e.target.value)}
-                placeholder="Enter actual test observations or certificate remarks..."
-              />
-            </div>
-
-            {isReissue && (
-              <FormField label="Revision / Reissue Reason" required>
-                <Input
-                  value={revisionReason}
-                  onChange={(e) => setRevisionReason(e.target.value)}
-                  placeholder="Explain why this certificate is being revised/reissued"
-                  required
-                />
-              </FormField>
             )}
           </div>
         </form>

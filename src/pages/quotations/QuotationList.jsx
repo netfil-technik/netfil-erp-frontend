@@ -140,7 +140,11 @@ const QuotationList = () => {
     isLoading: loading,
     error: queryError,
     refetch: refetchQuotations,
-  } = useGetQuotationsQuery(queryParams);
+  } = useGetQuotationsQuery(queryParams, {
+    refetchOnMountOrArgChange: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  });
 
   const {
     data: remindersData,

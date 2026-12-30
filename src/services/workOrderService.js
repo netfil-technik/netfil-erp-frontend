@@ -80,6 +80,49 @@ export const downloadWorkOrderPdf = async (workOrderId, workOrderNo = 'WorkOrder
   }
 };
 
+export const downloadWorkOrderStickersPdf = async (workOrderId, workOrderNo = 'WorkOrder') => {
+  try {
+    const response = await api.get(`/work-orders/${workOrderId}/filter-stickers/pdf`, {
+      responseType: 'blob'
+    });
+    const safeWoNo = String(workOrderNo || 'WorkOrder').trim() || 'WorkOrder';
+    const blob = new Blob([response.data], { type: 'application/pdf' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeWoNo}-Filter-Stickers.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    if (error?.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        const parsed = JSON.parse(text);
+        if (parsed?.message) {
+          error.message = parsed.message;
+        }
+      } catch {
+        // Ignore blob JSON parse fallback
+      }
+    }
+    console.error('Failed to download Filter Stickers PDF:', error);
+    throw error;
+  }
+};
+
+export const lookupWorkOrderFilterBySerial = async (serialNumber) => {
+  const cleaned = String(serialNumber ?? '').trim();
+  if (!cleaned) {
+    throw new Error('Please enter or scan a filter serial number.');
+  }
+  const response = await api.get('/work-orders/filter-serial', {
+    params: { serialNumber: cleaned }
+  });
+  return response.data;
+};
+
 // ===================================================
 // WORK ORDER DOCUMENT ATTACHMENT ENDPOINTS
 // ===================================================
