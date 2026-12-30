@@ -191,9 +191,20 @@ const STEAM_LIQUID_SIDE_ROWS = [
   { key: 'designPressure', label: 'Design Pressure', uom: 'kg/cm²' },
 ];
 
+export const COIL_TEMPLATE_FAMILIES = {
+  CHW: 'CHW',
+  STEAM: 'STEAM',
+};
+
+export const COIL_TEMPLATE_FAMILY_LABELS = {
+  CHW: 'CHW',
+  STEAM: 'STEAM COIL',
+};
+
 export const COIL_CERTIFICATE_TEMPLATES = {
   CHW: {
     templateCode: 'CHW',
+    templateFamily: COIL_TEMPLATE_FAMILIES.CHW,
     title: 'TEST CERTIFICATE',
     descriptionDefault: 'Chilled Water Coil',
     metadataLayout: 'STANDARD',
@@ -232,6 +243,7 @@ export const COIL_CERTIFICATE_TEMPLATES = {
   },
   STEAM: {
     templateCode: 'STEAM',
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
     title: 'TEST CERTIFICATE',
     descriptionDefault: 'Steam Coil',
     metadataLayout: 'STANDARD',
@@ -254,6 +266,7 @@ export const COIL_CERTIFICATE_TEMPLATES = {
   },
   PRE_HEATER_STEAM: {
     templateCode: 'PRE_HEATER_STEAM',
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
     title: 'TEST CERTIFICATE',
     descriptionDefault: 'PRE HEATER STEAM COIL',
     metadataLayout: 'STANDARD',
@@ -276,6 +289,7 @@ export const COIL_CERTIFICATE_TEMPLATES = {
   },
   DE_FREEZE: {
     templateCode: 'DE_FREEZE',
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
     title: 'TEST CERTIFICATE',
     descriptionDefault: 'DE FREEZE STEAM COIL',
     metadataLayout: 'DE_FREEZE',
@@ -326,13 +340,87 @@ export const COIL_CERTIFICATE_TEMPLATES = {
 
 export const COIL_TYPE_TO_TEMPLATE_CODE = {
   CHW: 'CHW',
+  CHILLED_WATER: 'CHW',
+  CHILLED_WATER_COIL: 'CHW',
   BRINE: 'CHW',
-  HOT_WATER: 'CHW',
-  THERMIC_FLUID: 'CHW',
+  BRIAN: 'CHW',
+  BRINE_COIL: 'CHW',
+  DY: 'CHW',
+  DY_COIL: 'CHW',
+  THERMIC_FLUID: 'STEAM',
+  THERMIC_FLUID_COIL: 'STEAM',
+  THERMIC: 'STEAM',
   STEAM: 'STEAM',
+  STEAM_COIL: 'STEAM',
   WIRE_WOUND_STEAM: 'STEAM',
+  HOT_WATER: 'STEAM',
+  HOT_WATER_COIL: 'STEAM',
   PRE_HEATER_STEAM: 'PRE_HEATER_STEAM',
   DE_FREEZE: 'DE_FREEZE',
+};
+
+export const COIL_MATERIAL_UTILITY_CONFIG = {
+  CHW: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.CHW,
+    tubeOptions: ['COPPER', 'SS'],
+    fineOptions: ['ALUMINIUM', 'SS PLATE'],
+    utilityOptions: ['CHW'],
+  },
+  BRINE: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.CHW,
+    tubeOptions: ['COPPER', 'SS'],
+    fineOptions: ['ALUMINIUM', 'SS PLATE'],
+    utilityOptions: ['BRINE'],
+  },
+  DY: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.CHW,
+    tubeOptions: [],
+    fineOptions: [],
+    utilityOptions: [],
+  },
+  THERMIC_FLUID: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
+    tubeOptions: ['SS'],
+    fineOptions: ['SS'],
+    utilityOptions: ['THERMIC'],
+  },
+  STEAM: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
+    tubeOptions: ['COPPER', 'SS'],
+    fineOptions: ['ALUMINIUM', 'SS WIRE'],
+    utilityOptions: ['STEAM'],
+  },
+  HOT_WATER: {
+    templateFamily: COIL_TEMPLATE_FAMILIES.STEAM,
+    tubeOptions: ['COPPER', 'SS'],
+    fineOptions: ['ALUMINIUM', 'SS'],
+    utilityOptions: ['HOT'],
+  },
+};
+
+export const normalizeCoilTypeKey = (coilTypeCode = '') => {
+  const raw = String(coilTypeCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!raw) return '';
+  if (raw === 'BRIAN' || raw === 'BRINE_COIL' || raw === 'BRINE') return 'BRINE';
+  if (raw === 'CHW' || raw === 'CHILLED_WATER' || raw === 'CHILLED_WATER_COIL') return 'CHW';
+  if (raw === 'DY' || raw === 'DY_COIL') return 'DY';
+  if (raw === 'THERMIC' || raw === 'THERMIC_FLUID' || raw === 'THERMIC_FLUID_COIL' || raw === 'THERMIC_FUILD') return 'THERMIC_FLUID';
+  if (raw === 'HOT_WATER' || raw === 'HOT_WATER_COIL') return 'HOT_WATER';
+  if (raw === 'PRE_HEATER_STEAM' || raw === 'PREHEATER_STEAM' || raw === 'PRE_HEATER') return 'PRE_HEATER_STEAM';
+  if (raw === 'DE_FREEZE' || raw === 'DEFREEZE') return 'DE_FREEZE';
+  if (raw === 'STEAM' || raw === 'STEAM_COIL' || raw === 'WIRE_WOUND_STEAM') return 'STEAM';
+  if (raw.includes('THERMIC')) return 'THERMIC_FLUID';
+  if (raw.includes('HOT_WATER') || raw.includes('HOTWATER')) return 'HOT_WATER';
+  if (raw.includes('DE_FREEZE') || raw.includes('DEFREEZE')) return 'DE_FREEZE';
+  if (raw.includes('PRE_HEATER') || raw.includes('PREHEATER')) return 'PRE_HEATER_STEAM';
+  if (raw.includes('BRINE') || raw.includes('BRIAN')) return 'BRINE';
+  if (raw.includes('STEAM')) return 'STEAM';
+  if (raw.includes('CHILLED')) return 'CHW';
+  return raw;
 };
 
 const hasNonEmptyString = (val) => val !== undefined && val !== null && String(val).trim() !== '';
@@ -382,6 +470,10 @@ export const resolveCoilCertificateTemplate = (coilTypeCode = '', context = null
     return COIL_CERTIFICATE_TEMPLATES[explicitTemplate];
   }
 
+  const normalizedKey = normalizeCoilTypeKey(coilTypeCode);
+  if (normalizedKey && COIL_TYPE_TO_TEMPLATE_CODE[normalizedKey]) {
+    return COIL_CERTIFICATE_TEMPLATES[COIL_TYPE_TO_TEMPLATE_CODE[normalizedKey]];
+  }
   const code = String(coilTypeCode || '').trim().toUpperCase();
   if (COIL_TYPE_TO_TEMPLATE_CODE[code]) {
     return COIL_CERTIFICATE_TEMPLATES[COIL_TYPE_TO_TEMPLATE_CODE[code]];
@@ -392,10 +484,132 @@ export const resolveCoilCertificateTemplate = (coilTypeCode = '', context = null
   if (code.includes('PRE_HEATER') || code.includes('PREHEATER') || code.includes('PRE-HEATER')) {
     return COIL_CERTIFICATE_TEMPLATES.PRE_HEATER_STEAM;
   }
-  if (code.includes('STEAM')) {
+  if (code.includes('THERMIC') || code.includes('HOT_WATER') || code.includes('HOT WATER') || code.includes('STEAM')) {
     return COIL_CERTIFICATE_TEMPLATES.STEAM;
   }
   return COIL_CERTIFICATE_TEMPLATES.CHW;
+};
+
+export const getCoilTemplateFamily = (coilTypeCode = '', context = null) => {
+  const normalizedKey = normalizeCoilTypeKey(coilTypeCode);
+  if (normalizedKey && COIL_MATERIAL_UTILITY_CONFIG[normalizedKey]) {
+    return COIL_MATERIAL_UTILITY_CONFIG[normalizedKey].templateFamily;
+  }
+  const template = resolveCoilCertificateTemplate(coilTypeCode, context);
+  return template?.templateFamily || COIL_TEMPLATE_FAMILIES.CHW;
+};
+
+export const getCoilMaterialUtilityConfig = (coilTypeCode = '', context = null) => {
+  const coilTypeKey = normalizeCoilTypeKey(coilTypeCode) || 'CHW';
+  const directConfig = COIL_MATERIAL_UTILITY_CONFIG[coilTypeKey];
+  if (directConfig) {
+    return {
+      coilTypeKey,
+      templateFamily: directConfig.templateFamily,
+      templateFamilyLabel: COIL_TEMPLATE_FAMILY_LABELS[directConfig.templateFamily] || directConfig.templateFamily,
+      tubeOptions: [...directConfig.tubeOptions],
+      fineOptions: [...directConfig.fineOptions],
+      utilityOptions: [...directConfig.utilityOptions],
+      hasTubeOptions: directConfig.tubeOptions.length > 0,
+      hasFineOptions: directConfig.fineOptions.length > 0,
+      hasUtilityOptions: directConfig.utilityOptions.length > 0,
+    };
+  }
+
+  const templateFamily = getCoilTemplateFamily(coilTypeCode, context);
+  const fallbackConfig = templateFamily === COIL_TEMPLATE_FAMILIES.STEAM
+    ? COIL_MATERIAL_UTILITY_CONFIG.STEAM
+    : COIL_MATERIAL_UTILITY_CONFIG.CHW;
+
+  return {
+    coilTypeKey,
+    templateFamily,
+    templateFamilyLabel: COIL_TEMPLATE_FAMILY_LABELS[templateFamily] || templateFamily,
+    tubeOptions: [...fallbackConfig.tubeOptions],
+    fineOptions: [...fallbackConfig.fineOptions],
+    utilityOptions: [...fallbackConfig.utilityOptions],
+    hasTubeOptions: fallbackConfig.tubeOptions.length > 0,
+    hasFineOptions: fallbackConfig.fineOptions.length > 0,
+    hasUtilityOptions: fallbackConfig.utilityOptions.length > 0,
+  };
+};
+
+export const normalizeCoilOptionValue = (value, allowedOptions = []) => {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw === '-' || raw === '—') return '';
+  const normalized = raw.toUpperCase().replace(/\s+/g, ' ');
+  const match = (allowedOptions || []).find(
+    (opt) => String(opt).trim().toUpperCase().replace(/\s+/g, ' ') === normalized
+  );
+  return match || '';
+};
+
+export const validateCoilMaterialUtilitySelections = ({
+  coilTypeCode = '',
+  context = null,
+  tube,
+  fine,
+  utility,
+  allowedDynamicUtility = '',
+  requireConfiguredFields = false,
+} = {}) => {
+  const config = getCoilMaterialUtilityConfig(coilTypeCode, context);
+
+  const resolveField = ({ rawVal, fieldLabel, options, dynamicAllowed = '' }) => {
+    const trimmed = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
+    const isBlank = trimmed === '' || trimmed === '-' || trimmed === '—';
+
+    if (isBlank) {
+      if (requireConfiguredFields && options.length > 0) {
+        return { valid: false, value: '', message: `${fieldLabel} selection is required for ${config.coilTypeKey}` };
+      }
+      return { valid: true, value: '' };
+    }
+
+    if (options.length === 0) {
+      if (dynamicAllowed && trimmed.toUpperCase() === String(dynamicAllowed).trim().toUpperCase()) {
+        return { valid: true, value: String(dynamicAllowed).trim() };
+      }
+      return {
+        valid: false,
+        value: '',
+        message: `${fieldLabel} has no predefined options for ${config.coilTypeKey} coil type`,
+      };
+    }
+
+    const matched = normalizeCoilOptionValue(trimmed, options);
+    if (!matched) {
+      return {
+        valid: false,
+        value: '',
+        message: `Invalid ${fieldLabel} '${trimmed}' for ${config.coilTypeKey}. Allowed options: ${options.join(', ')}`,
+      };
+    }
+    return { valid: true, value: matched };
+  };
+
+  const tubeCheck = resolveField({ rawVal: tube, fieldLabel: 'Tube', options: config.tubeOptions });
+  if (!tubeCheck.valid) return { valid: false, statusCode: 400, message: tubeCheck.message };
+
+  const fineCheck = resolveField({ rawVal: fine, fieldLabel: 'Fine', options: config.fineOptions });
+  if (!fineCheck.valid) return { valid: false, statusCode: 400, message: fineCheck.message };
+
+  const utilityCheck = resolveField({
+    rawVal: utility,
+    fieldLabel: 'Utility',
+    options: config.utilityOptions,
+    dynamicAllowed: allowedDynamicUtility,
+  });
+  if (!utilityCheck.valid) return { valid: false, statusCode: 400, message: utilityCheck.message };
+
+  return {
+    valid: true,
+    config,
+    templateFamily: config.templateFamily,
+    tube: tubeCheck.value,
+    fine: fineCheck.value,
+    utility: utilityCheck.value,
+  };
 };
 
 export const COIL_TEST_TEMPLATE = COIL_CERTIFICATE_TEMPLATES.CHW;

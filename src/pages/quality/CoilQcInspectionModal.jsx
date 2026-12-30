@@ -459,6 +459,10 @@ const CoilQcInspectionModal = ({ isOpen, onClose, requestId, onSuccess }) => {
               <SpecReadOnlyCell label="Coil Size (mm)" value={src.coilSizeMm} mono />
               <SpecReadOnlyCell label="Batch No." value={spec.batchNo || src.batchNo} mono />
               <SpecReadOnlyCell label="Coil Orientation" value={spec.coilOrientation || '—'} />
+              <SpecReadOnlyCell label="Template Family" value={spec.templateFamily || src.templateFamily || '—'} />
+              <SpecReadOnlyCell label="Tube" value={spec.tube || spec.mocRows?.tube?.moc || '—'} />
+              <SpecReadOnlyCell label="Fine" value={spec.fine || spec.mocRows?.coilFins?.moc || '—'} />
+              <SpecReadOnlyCell label="Utility" value={spec.utility || '—'} />
             </div>
           )}
 
