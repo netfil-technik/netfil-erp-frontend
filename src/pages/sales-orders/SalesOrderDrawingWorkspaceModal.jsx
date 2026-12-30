@@ -253,7 +253,7 @@ const SalesOrderDrawingWorkspaceModal = ({
   const populateHoleForm = (item) => {
     if (!item) return;
     const filterType = (item.filterType || item.constructionType || 'FLANGE').toUpperCase();
-    const isBox = filterType === 'BOX';
+    const isBox = ['BOX', 'DIN', 'LUG'].includes(filterType);
     const confirmed = item.confirmedHoleDetails || {};
 
     let rawCount = 12;
@@ -421,13 +421,16 @@ const SalesOrderDrawingWorkspaceModal = ({
     setError('');
     setSuccessMsg('');
 
-    const isBox = holeForm.filterType === 'BOX';
+    const resolvedSaveType = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(String(holeForm.filterType || '').toUpperCase())
+      ? String(holeForm.filterType).toUpperCase()
+      : 'FLANGE';
+    const isBox = ['BOX', 'DIN', 'LUG'].includes(resolvedSaveType);
     const isZeroHoles = isBox || Number(holeForm.holeCount) === 0;
 
     try {
       const payload = {
-        filterType: isBox ? 'BOX' : 'FLANGE',
-        constructionType: isBox ? 'BOX' : 'FLANGE',
+        filterType: resolvedSaveType,
+        constructionType: resolvedSaveType,
         confirmedHoleDetails: isZeroHoles ? { L: '-', M: '-', dia: '-', X: '-', Y: '-' } : {
           L: Number(holeForm.L),
           M: Number(holeForm.M),

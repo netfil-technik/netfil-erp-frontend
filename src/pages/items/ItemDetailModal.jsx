@@ -157,7 +157,9 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     !isCombinationItem && item.faceVelocity ? { label: isCartridgeItem ? 'Face / Media Velocity' : 'Face Velocity', value: `${item.faceVelocity} FPM` } : null,
     item.media ? { label: 'Media', value: item.media } : null,
     itemConstType ? { label: 'Construction', value: itemConstType } : null,
-    item.flangeType ? { label: 'Flange Profile', value: item.flangeType?.designName || item.flangeType?.designCode } : null,
+    (item.flangeType && (item.flangeType?.designName || item.flangeType?.drawingName || item.flangeType?.designCode))
+      ? { label: 'Flange Profile', value: item.flangeType?.designName || item.flangeType?.drawingName || item.flangeType?.designCode }
+      : null,
     item.moc ? { label: 'MOC', value: item.moc } : null,
     item.bonding ? { label: 'Bonding Adhesive', value: formatBondingDisplay(item.bonding) } : null,
     (item.temperatureRange || (item.temperatureRating !== null && item.temperatureRating !== undefined))
@@ -778,7 +780,9 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
                     <span className="text-[10px] uppercase font-semibold text-slate-500">Face Velocity</span>
-                    <div className="font-bold text-slate-800 mt-0.5">{item.faceVelocity || 500} FPM</div>
+                    <div className="font-bold text-slate-800 mt-0.5">
+                      {isCartridgeItem ? (item.faceVelocity ? `${item.faceVelocity} FPM` : '—') : `${item.faceVelocity || 500} FPM`}
+                    </div>
                   </div>
                 </div>
               </div>

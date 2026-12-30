@@ -23,6 +23,7 @@ import {
   useGetCategorySpecificationsQuery,
   useGetUOMsQuery,
   useGetFilterGradesQuery,
+  useGetFlangeDesignsQuery,
   useGetSpecificationsQuery,
   useLazyLookupFaceVelocityQuery,
 } from '../../features/masterData/masterDataApi';
@@ -283,6 +284,7 @@ const ItemFormModal = ({
   const useRawCheckDupHook = useCheckDuplicateRawMaterialMutation || (() => [() => ({ unwrap: async () => ({}) })]);
   const useRawCreateHook = useCreateRawMaterialMutation || (() => [() => ({ unwrap: async () => ({}) })]);
   const useRawUploadImgHook = useUploadRawMaterialImageMutation || (() => [() => ({ unwrap: async () => ({}) })]);
+  const useFlangeDesignsHook = useGetFlangeDesignsQuery || (() => ({ data: null, isLoading: false }));
 
   const { data: rawFormDataRes, isLoading: loadingRawFormData } = useRawFormDataHook(undefined, {
     skip: !isOpen || !rawMaterialOnly,
@@ -308,6 +310,10 @@ const ItemFormModal = ({
   const { data: uomsRes, isLoading: loadingUoms } = useGetUOMsQuery({}, { skip: !isOpen || rawMaterialOnly });
   const { data: binsRes, isLoading: loadingBins } = useGetBinsQuery({}, { skip: !isOpen || rawMaterialOnly });
   const { data: fgsRes, isLoading: loadingFgs } = useGetFilterGradesQuery({}, { skip: !isOpen || rawMaterialOnly });
+  const { data: flangeDesignsRes, isLoading: loadingFlangeDesigns } = useFlangeDesignsHook(
+    { status: 'active' },
+    { skip: !isOpen || rawMaterialOnly || formData.productType !== 'FILTER' }
+  );
   const { data: allSpecsRes } = useGetSpecificationsQuery({}, { skip: !isOpen || rawMaterialOnly });
 
   // Dynamic next Item Code preview based on Filter Type
@@ -464,6 +470,13 @@ const ItemFormModal = ({
     const raw = fgsRes?.filterGrades || [];
     return Array.isArray(raw) ? raw.filter((f) => f.status === 'active') : [];
   }, [fgsRes]);
+
+  const flangeDesigns = useMemo(() => {
+    const raw = flangeDesignsRes?.flangeDesigns || flangeDesignsRes?.designs || [];
+    return Array.isArray(raw)
+      ? raw.filter((fd) => fd.status === 'active' && fd.constructionType === 'FLANGE' && fd.designCode !== 'BOX-001')
+      : [];
+  }, [flangeDesignsRes]);
 
   // Helper to extract micron rating from a FilterGrade document
   const getMicronForGrade = useCallback((fgId) => {
@@ -1167,8 +1180,8 @@ const ItemFormModal = ({
     const effConstruction = (filterType || formData.constructionType || formData.filterType || '').toUpperCase().trim();
     const isFlange = effConstruction === 'FLANGE';
     const isBox = effConstruction === 'BOX';
-    const isCartridge = effConstruction === 'CARTRIDGE';
-    const isCombination = effConstruction === 'COMBINATION';
+    const isCartridge = selectedFilterType === 'CARTRIDGE' || effConstruction === 'CARTRIDGE' || effConstruction === 'DIN' || effConstruction === 'LUG';
+    const isCombination = selectedFilterType === 'COMBINATION' || effConstruction === 'COMBINATION';
 
     if (isCartridge) {
       let validationError = '';
@@ -1269,7 +1282,7 @@ const ItemFormModal = ({
       isCartridge: false,
       isCombination,
     };
-  }, [formData.filterLength, formData.filterWidth, formData.filterDepth, formData.outerDiameter, formData.innerDiameter, filterType, formData.constructionType, formData.filterType]);
+  }, [formData.filterLength, formData.filterWidth, formData.filterDepth, formData.outerDiameter, formData.innerDiameter, filterType, formData.constructionType, formData.filterType, selectedFilterType]);
 
   // Alias for backwards compatibility
   const calculatedOverallDimensions = calculatedInnerDimensions;
@@ -2511,20 +2524,16 @@ const ItemFormModal = ({
           return 'Please select a compatible Grade Variant before proceeding.';
         }
         if (isCartridge) {
-          if (formData.outerDiameter !== '' && (Number(formData.outerDiameter) <= 0 || isNaN(Number(formData.outerDiameter)))) {
+          if (!formData.outerDiameter || Number(formData.outerDiameter) <= 0 || isNaN(Number(formData.outerDiameter))) {
             return 'Outer Diameter must be a positive number in MM.';
           }
-          if (formData.innerDiameter !== '' && (Number(formData.innerDiameter) <= 0 || isNaN(Number(formData.innerDiameter)))) {
+          if (!formData.innerDiameter || Number(formData.innerDiameter) <= 0 || isNaN(Number(formData.innerDiameter))) {
             return 'Inner Diameter / Core Diameter must be a positive number in MM.';
           }
-          if (
-            formData.outerDiameter !== '' &&
-            formData.innerDiameter !== '' &&
-            Number(formData.innerDiameter) >= Number(formData.outerDiameter)
-          ) {
+          if (Number(formData.innerDiameter) >= Number(formData.outerDiameter)) {
             return 'Inner Diameter / Core Diameter must be less than Outer Diameter.';
           }
-          if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
+          if (!formData.filterLength || Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength))) {
             return 'Length / Height must be a positive number in MM.';
           }
           if (formData.faceVelocity !== '' && (Number(formData.faceVelocity) <= 0 || isNaN(Number(formData.faceVelocity)))) {
@@ -2534,13 +2543,13 @@ const ItemFormModal = ({
             return 'Airflow (CFM) must be a positive number.';
           }
         } else {
-          if (formData.filterLength !== '' && (Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength)))) {
+          if (!formData.filterLength || Number(formData.filterLength) <= 0 || isNaN(Number(formData.filterLength))) {
             return 'Outer Filter Length must be a positive number in MM.';
           }
-          if (formData.filterWidth !== '' && (Number(formData.filterWidth) <= 0 || isNaN(Number(formData.filterWidth)))) {
+          if (!formData.filterWidth || Number(formData.filterWidth) <= 0 || isNaN(Number(formData.filterWidth))) {
             return 'Outer Filter Width must be a positive number in MM.';
           }
-          if (formData.filterDepth !== '' && (Number(formData.filterDepth) <= 0 || isNaN(Number(formData.filterDepth)))) {
+          if (!formData.filterDepth || Number(formData.filterDepth) <= 0 || isNaN(Number(formData.filterDepth))) {
             return 'Outer Filter Depth must be a positive number in MM.';
           }
           if (isFlange) {
@@ -2684,7 +2693,7 @@ const ItemFormModal = ({
     if (isEditMode) {
       const updateArg = multipartFormData
         ? { id: item._id, formData: multipartFormData }
-        : { id: item._id, ...submitPayload };
+        : { id: item._id, ...submitPayload, ...(confirmDuplicate ? { confirmDuplicate: true } : {}) };
       const res = await updateItemMutation(updateArg).unwrap();
       savedItem = res.item || res;
     } else {
@@ -2854,6 +2863,7 @@ const ItemFormModal = ({
         // Filter specific fields
         filterType: formData.productType === 'FILTER' ? selectedFilterType : '',
         constructionType: formData.productType === 'FILTER' ? filterType : '',
+        flangeType: (formData.productType === 'FILTER' && effectiveConstruction === 'FLANGE' && formData.flangeType) ? formData.flangeType : null,
         combinationStages: formData.productType === 'FILTER' && isCombination ? comboStagesPayload : [],
         filterGrade: formData.productType === 'FILTER'
           ? (isCombination ? (primaryComboStage?.filterGrade || null) : (formData.filterGrade || null))
@@ -3006,7 +3016,7 @@ const ItemFormModal = ({
     } catch (err) {
       const concurrentDuplicates = err?.data?.duplicates || err?.response?.data?.duplicates;
       const errCode = err?.data?.code || err?.response?.data?.code;
-      if (!isEditMode && pendingContext && errCode === 'DUPLICATE_ITEM_CONFIGURATION' && Array.isArray(concurrentDuplicates) && concurrentDuplicates.length > 0) {
+      if (pendingContext && errCode === 'DUPLICATE_ITEM_CONFIGURATION' && Array.isArray(concurrentDuplicates) && concurrentDuplicates.length > 0) {
         setDuplicateCheckState({
           open: true,
           duplicates: concurrentDuplicates,
@@ -4136,6 +4146,29 @@ const ItemFormModal = ({
                   </span>
                 </div>
               )}
+
+              {filterType === 'FLANGE' && (
+                <div className="pt-1">
+                  <FormField
+                    label="Flange Type / Profile (Optional)"
+                    helperText="Optional Flange profile specification stored for FLANGE construction."
+                  >
+                    <Select
+                      name="flangeType"
+                      value={formData.flangeType}
+                      onChange={handleChange}
+                      disabled={submitting || loadingFlangeDesigns}
+                    >
+                      <option value="">-- Select Flange Type (Optional) --</option>
+                      {flangeDesigns.map((fd) => (
+                        <option key={fd._id} value={fd._id}>
+                          {fd.designName || fd.drawingName}{fd.designCode ? ` (${fd.designCode})` : ''}{fd.flangeSize ? ` • ${fd.flangeSize}` : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                </div>
+              )}
             </div>
 
             {/* 3.4 Grade Variant, Media & Engineering Drawing Assignment */}
@@ -5182,6 +5215,18 @@ const ItemFormModal = ({
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Construction</span>
                         <strong className="text-xs text-purple-700 font-bold">{filterType || 'BOX'}</strong>
                       </div>
+
+                      {filterType === 'FLANGE' && formData.flangeType && (
+                        <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                          <span className="text-[10px] text-slate-500 uppercase block font-semibold">Flange Type</span>
+                          <strong className="text-xs text-emerald-700 font-bold">
+                            {(() => {
+                              const fd = flangeDesigns.find((f) => String(f._id) === String(formData.flangeType));
+                              return fd ? `${fd.designName || fd.drawingName}${fd.designCode ? ` (${fd.designCode})` : ''}` : formData.flangeType;
+                            })()}
+                          </strong>
+                        </div>
+                      )}
 
                       <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 uppercase block font-semibold">Rate / Unit (₹)</span>

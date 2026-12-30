@@ -793,31 +793,47 @@ const QuotationFormModal = ({
     }
 
     const isFlange = constructionTypeVal === 'FLANGE';
+    const isCartridge = ['DIN', 'LUG'].includes(String(constructionTypeVal || '').toUpperCase())
+      || String(dims.filterType || itemObj?.filterType || '').toUpperCase() === 'CARTRIDGE';
     const bw = Number(dims.bodyWidth || dims.width) || 0;
     const bh = Number(dims.bodyHeight || dims.height) || 0;
     const bd = Number(dims.depth || dims.length) || 0;
+    const cartOd = Number(dims.outerDiameter ?? itemObj?.outerDiameter) || 0;
+    const cartId = Number(dims.innerDiameter ?? itemObj?.innerDiameter) || 0;
+    const cartLen = Number(dims.outerLength ?? dims.length ?? dims.depth ?? itemObj?.outerLength) || 0;
     const ofw = isFlange ? (Number(dims.overallFlangeWidth || dims.flangeWidth) || (bw > 0 ? bw + 60 : undefined)) : undefined;
     const ofh = isFlange ? (Number(dims.overallFlangeHeight || dims.flangeHeight) || (bh > 0 ? bh + 60 : undefined)) : undefined;
     const fpm = Number(dims.faceVelocity || 500);
 
-    let computedCfm = dims.cfm;
-    const cfmOuterW = isFlange ? (ofw || bw) : (Number(dims.outerWidth) || bw);
-    const cfmOuterH = isFlange ? (ofh || bh) : (Number(dims.outerLength) || bh);
-    const recalculated = calculateOuterFilterCfm(cfmOuterW, cfmOuterH, fpm, dims.unit || 'mm');
-    if (recalculated !== null) {
-      computedCfm = recalculated;
+    let computedCfm = dims.cfm ?? itemObj?.cfm;
+    if (!isCartridge) {
+      const cfmOuterW = isFlange ? (ofw || bw) : (Number(dims.outerWidth) || bw);
+      const cfmOuterH = isFlange ? (ofh || bh) : (Number(dims.outerLength) || bh);
+      const recalculated = calculateOuterFilterCfm(cfmOuterW, cfmOuterH, fpm, dims.unit || 'mm');
+      if (recalculated !== null) {
+        computedCfm = recalculated;
+      }
     }
 
     const cleanDims = {
       ...dims,
       itemGroupType: 'FILTER',
       constructionType: constructionTypeVal,
+      ...(dims.filterType || itemObj?.filterType ? { filterType: dims.filterType || itemObj?.filterType } : {}),
+      ...(isCartridge && cartOd > 0 ? { outerDiameter: cartOd } : {}),
+      ...(isCartridge && cartId > 0 ? { innerDiameter: cartId } : {}),
+      ...(isCartridge && cartLen > 0 ? { outerLength: cartLen, length: cartLen } : {}),
+      ...((Array.isArray(dims.combinationStages) && dims.combinationStages.length > 0)
+        ? {}
+        : (Array.isArray(itemObj?.combinationStages) && itemObj.combinationStages.length > 0
+          ? { combinationStages: itemObj.combinationStages }
+          : {})),
       bodyWidth: bw || undefined,
       bodyHeight: bh || undefined,
       depth: bd || undefined,
       width: bw || dims.width,
       height: bh || dims.height,
-      length: bd || dims.length,
+      length: bd || (isCartridge && cartLen > 0 ? cartLen : dims.length),
       overallFlangeWidth: ofw,
       overallFlangeHeight: ofh,
       overallFlangeDepth: isFlange ? bd : undefined,
@@ -828,7 +844,12 @@ const QuotationFormModal = ({
       cfm: computedCfm,
     };
 
-    if (isFlange && bw && bh && bd) {
+    if (isCartridge && (cartOd > 0 || cartLen > 0)) {
+      const dimStr = `OD ${cartOd || '—'} × ID ${cartId || '—'} × L ${cartLen || '—'} ${dims.unit || 'mm'}`;
+      if (!remarksText.includes('OD ') && !remarksText.includes('OD:')) {
+        remarksText = remarksText ? `${remarksText} (${dimStr})` : dimStr;
+      }
+    } else if (isFlange && bw && bh && bd) {
       const dimStr = `BOX: ${bw}×${bh}×${bd} mm | Flange: ${ofw}×${ofh}×${bd} mm`;
       if (!remarksText.includes('BOX:')) {
         remarksText = remarksText ? `${remarksText} (${dimStr})` : dimStr;
