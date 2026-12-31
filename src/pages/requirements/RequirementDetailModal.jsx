@@ -745,12 +745,16 @@ const RequirementDetailModal = ({
 
             <div>
               <span style={{ color: 'var(--neutral-500)' }}>Created By: </span>
-              <span>{createdBy ? (createdBy.username || createdBy.email) : 'System'} ({formatDateTime(requirement.createdAt)})</span>
+              <span className="font-mono font-medium">
+                {createdBy ? (createdBy.employee?.employeeCode || createdBy.employeeCode || '—') : 'System'} ({formatDateTime(requirement.createdAt)})
+              </span>
             </div>
 
             <div>
               <span style={{ color: 'var(--neutral-500)' }}>Last Updated: </span>
-              <span>{updatedBy ? (updatedBy.username || updatedBy.email) : 'System'} ({formatDateTime(requirement.updatedAt)})</span>
+              <span className="font-mono font-medium">
+                {updatedBy ? (updatedBy.employee?.employeeCode || updatedBy.employeeCode || '—') : 'System'} ({formatDateTime(requirement.updatedAt)})
+              </span>
             </div>
           </div>
         </div>

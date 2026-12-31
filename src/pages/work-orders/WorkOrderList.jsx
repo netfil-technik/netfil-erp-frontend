@@ -132,6 +132,7 @@ const WorkOrderList = () => {
     const term = searchTerm.toLowerCase();
     return workOrders.filter((w) => {
       const woNo = (w.workOrderNo || '').toLowerCase();
+      const ahuNo = (w.ahuNo || '').toLowerCase();
       const obomCode = (w.orderBOM?.orderBOMCode || '').toLowerCase();
       const soNo = (w.salesOrder?.salesOrderNo || '').toLowerCase();
       const custPo = (w.customerPoNumber || w.salesOrder?.customerPoNumber || '').toLowerCase();
@@ -141,6 +142,7 @@ const WorkOrderList = () => {
       const remarks = (w.remarks || '').toLowerCase();
       return (
         woNo.includes(term) ||
+        ahuNo.includes(term) ||
         obomCode.includes(term) ||
         soNo.includes(term) ||
         custPo.includes(term) ||
@@ -166,26 +168,33 @@ const WorkOrderList = () => {
         header: 'Work Order No.',
         sortable: true,
         render: (val, row) => (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedWorkOrderId(row._id);
-              setIsDetailOpen(true);
-            }}
-            style={{
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              cursor: 'pointer',
-              fontWeight: 700,
-              color: 'var(--primary-700)',
-              textAlign: 'left'
-            }}
-            className="font-mono hover:underline"
-            title="View Work Order Details & Component Requirements"
-          >
-            {val}
-          </button>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedWorkOrderId(row._id);
+                setIsDetailOpen(true);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontWeight: 700,
+                color: 'var(--primary-700)',
+                textAlign: 'left'
+              }}
+              className="font-mono hover:underline"
+              title="View Work Order Details & Component Requirements"
+            >
+              {val}
+            </button>
+            {row.ahuNo && (
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#4338ca', marginTop: '2px' }} className="font-mono">
+                {row.ahuNo}
+              </div>
+            )}
+          </div>
         )
       },
       {

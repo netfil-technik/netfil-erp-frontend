@@ -163,7 +163,7 @@ const PurchaseOrderDetail = () => {
       {/* PAGE HEADER */}
       <PageHeader
         title={`Purchase Order: ${po.poNumber}`}
-        subtitle={`Created on ${new Date(po.poDate).toLocaleDateString('en-GB')} by ${po.createdBy?.fullName || po.createdBy?.username || 'System'}`}
+        subtitle={`Created on ${new Date(po.poDate).toLocaleDateString('en-GB')} by ${po.createdBy?.employee?.employeeCode || po.createdBy?.employeeCode || 'System'}`}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -598,7 +598,7 @@ const PurchaseOrderDetail = () => {
                         <StatusBadge status={am.status || 'APPROVED'} />
                       </td>
                       <td className="px-3 py-2.5 text-slate-700">
-                        {am.createdBy?.fullName || am.createdBy?.username || '—'}
+                        {am.createdBy?.employee?.employeeCode || am.createdBy?.employeeCode || '—'}
                       </td>
                       <td className="px-3 py-2.5 text-slate-600">
                         {am.createdAt ? new Date(am.createdAt).toLocaleDateString('en-GB') : '—'}
@@ -651,7 +651,7 @@ const PurchaseOrderDetail = () => {
                   <div className="flex items-center gap-2">
                     <StatusBadge status={hist.status} label={STATUS_DISPLAY_MAP[hist.status] || hist.status} />
                     <span className="text-slate-600">
-                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.fullName || hist.performedBy?.username || 'User'}</strong>
+                      by <strong className="font-semibold text-slate-800">{hist.performedBy?.employee?.employeeCode || hist.performedBy?.employeeCode || '—'}</strong>
                     </span>
                   </div>
                   {hist.remarks && (

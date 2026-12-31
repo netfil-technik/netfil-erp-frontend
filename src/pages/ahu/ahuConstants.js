@@ -310,12 +310,17 @@ export function formatFilterCatalogOption(item) {
   if (!item || typeof item !== 'object') {
     return { value: '', label: '', secondaryLabel: '', rawItem: null };
   }
-  const gradeName = item.filterGrade?.filterGrade || '';
-  const standard = item.filterGrade?.eurovent || item.filterGrade?.iso || '';
-  const dims =
-    item.outerLength && item.outerWidth && item.outerDepth
+  const isComb = String(item.filterType || '').toUpperCase() === 'COMBINATION' && Array.isArray(item.combinationStages) && item.combinationStages.length === 2;
+  const gradeName = isComb
+    ? item.combinationStages.map((s) => s.filterGrade?.filterGrade || 'Grade').join(' + ')
+    : (item.filterGrade?.filterGrade || '');
+  const standard = isComb ? '' : (item.filterGrade?.eurovent || item.filterGrade?.iso || '');
+  const isCart = String(item.filterType || '').toUpperCase() === 'CARTRIDGE' || ['DIN', 'LUG'].includes(String(item.constructionType || '').toUpperCase());
+  const dims = isCart && item.outerDiameter
+    ? `OD ${item.outerDiameter}×ID ${item.innerDiameter || '—'}×L ${item.outerLength || '—'}`
+    : (item.outerLength && item.outerWidth && item.outerDepth
       ? `${item.outerLength}×${item.outerWidth}×${item.outerDepth}`
-      : '';
+      : '');
   const metaParts = [
     item.resolvedFilterCategoryLabel || FILTER_STAGE_LABELS[item.filterCategory] || '',
     gradeName ? `Grade: ${gradeName}${standard ? ` (${standard})` : ''}` : '',

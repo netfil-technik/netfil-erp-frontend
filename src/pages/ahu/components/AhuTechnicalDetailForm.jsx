@@ -631,13 +631,15 @@ const AhuTechnicalDetailForm = ({
                   <div className="text-slate-800">{selectedCatalogDoc.moc || '—'}</div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">Dimensions (L×W×D)</div>
+                  <div className="text-[11px] text-slate-500">Dimensions</div>
                   <div className="text-slate-800">
-                    {selectedCatalogDoc.outerLength &&
-                    selectedCatalogDoc.outerWidth &&
-                    selectedCatalogDoc.outerDepth
-                      ? `${selectedCatalogDoc.outerLength} × ${selectedCatalogDoc.outerWidth} × ${selectedCatalogDoc.outerDepth} mm`
-                      : '—'}
+                    {(String(selectedCatalogDoc.filterType || '').toUpperCase() === 'CARTRIDGE' || ['DIN', 'LUG'].includes(String(selectedCatalogDoc.constructionType || '').toUpperCase())) && selectedCatalogDoc.outerDiameter
+                      ? `OD ${selectedCatalogDoc.outerDiameter} × ID ${selectedCatalogDoc.innerDiameter || '—'} × L ${selectedCatalogDoc.outerLength || '—'} mm`
+                      : (selectedCatalogDoc.outerLength &&
+                        selectedCatalogDoc.outerWidth &&
+                        selectedCatalogDoc.outerDepth
+                          ? `${selectedCatalogDoc.outerLength} × ${selectedCatalogDoc.outerWidth} × ${selectedCatalogDoc.outerDepth} mm`
+                          : '—')}
                   </div>
                 </div>
                 <div>

@@ -38,7 +38,7 @@ const PurchaseOrderAmendmentDetailModal = ({ isOpen, onClose, amendment }) => {
           <div>
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Created By:</span>
             <span className="font-medium text-slate-800">
-              {amendment.createdBy?.fullName || amendment.createdBy?.username || '—'}
+              {amendment.createdBy?.employee?.employeeCode || amendment.createdBy?.employeeCode || '—'}
             </span>
           </div>
 

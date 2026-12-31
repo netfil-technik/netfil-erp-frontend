@@ -277,11 +277,11 @@ const MasterBOMDetailModal = ({ isOpen, bomId, onClose, onBOMUpdated }) => {
               </div>
               <div>
                 <span style={{ color: 'var(--neutral-500)' }}>Created By: </span>
-                <strong>{bom.createdBy?.fullName || bom.createdBy?.username || 'System'}</strong>
+                <strong>{bom.createdBy?.employee?.employeeCode || bom.createdBy?.employeeCode || 'System'}</strong>
               </div>
               <div>
                 <span style={{ color: 'var(--neutral-500)' }}>Released By: </span>
-                <strong>{bom.releasedBy?.fullName || bom.releasedBy?.username || '-'}</strong>
+                <strong>{bom.releasedBy?.employee?.employeeCode || bom.releasedBy?.employeeCode || '-'}</strong>
               </div>
             </div>
           </div>

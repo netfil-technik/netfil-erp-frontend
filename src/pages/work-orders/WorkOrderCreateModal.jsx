@@ -95,6 +95,9 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
 
   // Items selection map: salesOrderItemId -> { selected: boolean, qty: number, remarks: string }
   const [itemSelections, setItemSelections] = useState({});
+  const [workOrderNo, setWorkOrderNo] = useState('');
+  const [ahuNoMode, setAhuNoMode] = useState('AUTO');
+  const [ahuNo, setAhuNo] = useState('');
 
   // RTK Query for Sales Order Preview
   const {
@@ -143,6 +146,20 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
       }
     });
     return { selectedCount, totalQty };
+  }, [previewItems, itemSelections]);
+
+  const hasSelectedAhuItem = useMemo(() => {
+    return previewItems.some((it) => {
+      const state = itemSelections[it.salesOrderItemId];
+      const isSelected = state && state.selected && Number(state.qty) > 0;
+      return isSelected && (
+        Boolean(it.isAhu) ||
+        it.productType === 'AHU' ||
+        it.dimensions?.itemGroupType === 'AHU' ||
+        Boolean(it.dimensions?.ahuId) ||
+        it.itemCategory === 'AHU'
+      );
+    });
   }, [previewItems, itemSelections]);
 
   const handleToggleSelectAll = (select) => {
@@ -220,11 +237,26 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
     if (!isOpen) return;
     setError('');
     setCreatedWO(null);
+    setWorkOrderNo('');
+    setAhuNoMode('AUTO');
+    setAhuNo('');
     if (initialOrderBOM) {
       setMode('BOM');
       setSelectedOrderBOMId(initialOrderBOM._id || '');
     }
   }, [isOpen, initialOrderBOM]);
+
+  const isBomAhu = useMemo(() => {
+    if (!selectedOrderBOM) return false;
+    const p = selectedOrderBOM.parentItem || {};
+    const soIt = selectedOrderBOM.salesOrderItem || {};
+    return (
+      p.productType === 'AHU' ||
+      p.itemCategory === 'AHU' ||
+      soIt.dimensions?.itemGroupType === 'AHU' ||
+      Boolean(soIt.dimensions?.ahuId)
+    );
+  }, [selectedOrderBOM]);
 
   useEffect(() => {
     if (!selectedOrderBOMId) {
@@ -280,7 +312,15 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         }
       }
 
+      if (hasSelectedAhuItem && ahuNoMode === 'MANUAL' && !ahuNo.trim()) {
+        setError('Please enter an AHU No. or select Auto Generate');
+        return;
+      }
+
+      const trimmedWorkOrderNo = workOrderNo.trim().toUpperCase();
+
       const payload = {
+        ...(trimmedWorkOrderNo ? { workOrderNo: trimmedWorkOrderNo } : {}),
         salesOrderId: selectedSalesOrderId,
         plantId: soPlantId || undefined,
         customerPoNumber: customerPoNumber.trim(),
@@ -292,6 +332,12 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         plannedStartDate: soPlannedStartDate || null,
         plannedEndDate: soPlannedEndDate || null,
         remarks: soRemarks.trim(),
+        ...(hasSelectedAhuItem
+          ? {
+              ahuNoMode,
+              ...(ahuNoMode === 'MANUAL' ? { ahuNo: ahuNo.trim().toUpperCase() } : {})
+            }
+          : {}),
         items: payloadItems
       };
 
@@ -330,7 +376,15 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         return;
       }
 
+      if (isBomAhu && ahuNoMode === 'MANUAL' && !ahuNo.trim()) {
+        setError('Please enter an AHU No. or select Auto Generate');
+        return;
+      }
+
+      const trimmedWorkOrderNo = workOrderNo.trim().toUpperCase();
+
       const payload = {
+        ...(trimmedWorkOrderNo ? { workOrderNo: trimmedWorkOrderNo } : {}),
         salesOrderId,
         salesOrderItemId,
         orderBOMId: selectedOrderBOM._id,
@@ -338,7 +392,13 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
         plantId: targetPlantId,
         plannedStartDate: bomPlannedStartDate || undefined,
         plannedEndDate: bomPlannedEndDate || undefined,
-        remarks: bomRemarks.trim()
+        remarks: bomRemarks.trim(),
+        ...(isBomAhu
+          ? {
+              ahuNoMode,
+              ...(ahuNoMode === 'MANUAL' ? { ahuNo: ahuNo.trim().toUpperCase() } : {})
+            }
+          : {})
       };
 
       try {
@@ -443,9 +503,14 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
           </p>
 
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg max-w-md mx-auto text-left text-xs space-y-1.5">
-            <div className="flex justify-between">
+            <div className="flex justify-between items-start">
               <span className="text-slate-500">Work Order No:</span>
-              <span className="font-mono font-bold text-slate-800">{createdWO.workOrderNo}</span>
+              <div className="text-right">
+                <div className="font-mono font-bold text-slate-800">{createdWO.workOrderNo}</div>
+                {createdWO.ahuNo && (
+                  <div className="font-mono font-bold text-indigo-700 text-[11px]">{createdWO.ahuNo}</div>
+                )}
+              </div>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Customer PO No:</span>
@@ -506,24 +571,42 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
           {/* ================================================================= */}
           {mode === 'SALES_ORDER' && (
             <div className="space-y-4">
-              {/* Step 1: Select Sales Order */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Select Sales Order (with Customer PO Reference) *
-                </label>
-                <select
-                  value={selectedSalesOrderId}
-                  onChange={(e) => setSelectedSalesOrderId(e.target.value)}
-                  disabled={loadingSOList || submitting}
-                  className="w-full text-xs font-semibold px-2 py-1.5 border border-slate-300 rounded bg-white"
-                >
-                  <option value="">-- Choose Confirmed Sales Order --</option>
-                  {salesOrders.map((so) => (
-                    <option key={so._id} value={so._id}>
-                      {so.salesOrderNo} — {so.client?.companyName || 'Customer'} (PO: {so.customerPoNumber || 'No PO'}) [Status: {so.status}]
-                    </option>
-                  ))}
-                </select>
+              {/* Step 1: Select Sales Order & Optional Work Order No. */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Select Sales Order (with Customer PO Reference) *
+                  </label>
+                  <select
+                    value={selectedSalesOrderId}
+                    onChange={(e) => setSelectedSalesOrderId(e.target.value)}
+                    disabled={loadingSOList || submitting}
+                    className="w-full text-xs font-semibold px-2 py-1.5 border border-slate-300 rounded bg-white"
+                  >
+                    <option value="">-- Choose Confirmed Sales Order --</option>
+                    {salesOrders.map((so) => (
+                      <option key={so._id} value={so._id}>
+                        {so.salesOrderNo} — {so.client?.companyName || 'Customer'} (PO: {so.customerPoNumber || 'No PO'}) [Status: {so.status}]
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Work Order No. <span className="font-normal text-slate-500 normal-case">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={workOrderNo}
+                    onChange={(e) => setWorkOrderNo(e.target.value.toUpperCase())}
+                    placeholder="Leave blank to auto-generate"
+                    disabled={submitting}
+                    className="w-full text-xs font-mono font-semibold px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    Auto-generated (e.g. WO-000001) if left empty.
+                  </div>
+                </div>
               </div>
 
               {loadingPreview && (
@@ -785,6 +868,62 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
                     </FormField>
                   </div>
 
+                  {hasSelectedAhuItem && (
+                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-indigo-900">
+                            AHU No. Assignment <span className="text-red-500">*</span>
+                          </div>
+                          <div className="text-[11px] text-indigo-700">
+                            Choose Auto Generate or Manual Entry for AHU Work Order No.
+                          </div>
+                        </div>
+                        <div className="inline-flex rounded-md border border-indigo-200 bg-white p-0.5 self-start">
+                          <button
+                            type="button"
+                            onClick={() => setAhuNoMode('AUTO')}
+                            disabled={submitting}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+                              ahuNoMode === 'AUTO'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Auto Generate
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAhuNoMode('MANUAL')}
+                            disabled={submitting}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+                              ahuNoMode === 'MANUAL'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Manual Entry
+                          </button>
+                        </div>
+                      </div>
+
+                      {ahuNoMode === 'AUTO' ? (
+                        <div className="text-[11px] text-indigo-800 bg-white/80 border border-indigo-100 rounded px-2.5 py-1.5">
+                          A unique sequential AHU No. (e.g., <span className="font-mono font-bold">AHU-000001</span>) will be generated automatically.
+                        </div>
+                      ) : (
+                        <Input
+                          type="text"
+                          value={ahuNo}
+                          onChange={(e) => setAhuNo(e.target.value.toUpperCase())}
+                          placeholder="Enter unique AHU No. (e.g., AHU-2026-001)"
+                          className="font-mono"
+                          disabled={submitting}
+                        />
+                      )}
+                    </div>
+                  )}
+
                   <FormField label="Remarks / Production Notes">
                     <Textarea
                       rows={2}
@@ -861,6 +1000,21 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
                   </div>
 
                   <div className="form-grid">
+                    <FormField
+                      label="Work Order No. (Optional)"
+                      helperText="Leave empty to auto-generate (e.g. WO-000001)"
+                      className="full-width"
+                    >
+                      <Input
+                        type="text"
+                        value={workOrderNo}
+                        onChange={(e) => setWorkOrderNo(e.target.value.toUpperCase())}
+                        placeholder="Leave blank to auto-generate"
+                        className="font-mono"
+                        disabled={submitting}
+                      />
+                    </FormField>
+
                     <FormField label="Planned Production Quantity" required>
                       <Input
                         type="number"
@@ -918,6 +1072,62 @@ const WorkOrderCreateModal = ({ isOpen, initialOrderBOM = null, onClose, onSucce
                       />
                     </FormField>
                   </div>
+
+                  {isBomAhu && (
+                    <div className="bg-indigo-50/70 border border-indigo-200 rounded-lg p-3 space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-indigo-900">
+                            AHU No. Assignment <span className="text-red-500">*</span>
+                          </div>
+                          <div className="text-[11px] text-indigo-700">
+                            This Order BOM is for an AHU product. Choose Auto Generate or Manual Entry.
+                          </div>
+                        </div>
+                        <div className="inline-flex rounded-md border border-indigo-200 bg-white p-0.5 self-start">
+                          <button
+                            type="button"
+                            onClick={() => setAhuNoMode('AUTO')}
+                            disabled={submitting}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+                              ahuNoMode === 'AUTO'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Auto Generate
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAhuNoMode('MANUAL')}
+                            disabled={submitting}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
+                              ahuNoMode === 'MANUAL'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Manual Entry
+                          </button>
+                        </div>
+                      </div>
+
+                      {ahuNoMode === 'AUTO' ? (
+                        <div className="text-[11px] text-indigo-800 bg-white/80 border border-indigo-100 rounded px-2.5 py-1.5">
+                          A unique sequential AHU No. (e.g., <span className="font-mono font-bold">AHU-000001</span>) will be generated automatically.
+                        </div>
+                      ) : (
+                        <Input
+                          type="text"
+                          value={ahuNo}
+                          onChange={(e) => setAhuNo(e.target.value.toUpperCase())}
+                          placeholder="Enter unique AHU No. (e.g., AHU-2026-001)"
+                          className="font-mono"
+                          disabled={submitting}
+                        />
+                      )}
+                    </div>
+                  )}
 
                   {obomComponents.length > 0 && (
                     <div>

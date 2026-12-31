@@ -115,8 +115,8 @@ const RawMaterialPriceHistoryModal = ({ rawMaterial, isOpen, onClose }) => {
                         : '—'}
                     </td>
                     <td className="px-3 py-2.5">
-                      <div className="font-medium text-slate-800">
-                        {entry.submittedBy?.fullName || entry.submittedBy?.username || 'System'}
+                      <div className="font-medium font-mono text-slate-800">
+                        {entry.submittedBy?.employee?.employeeCode || entry.submittedBy?.employeeCode || 'System'}
                       </div>
                       <div className="text-[10.5px] text-slate-500">{formatDateTime(entry.submissionDate)}</div>
                     </td>
@@ -126,8 +126,8 @@ const RawMaterialPriceHistoryModal = ({ rawMaterial, isOpen, onClose }) => {
                     <td className="px-3 py-2.5">
                       {entry.reviewedBy ? (
                         <>
-                          <div className="font-medium text-slate-800">
-                            {entry.reviewedBy?.fullName || entry.reviewedBy?.username}
+                          <div className="font-medium font-mono text-slate-800">
+                            {entry.reviewedBy?.employee?.employeeCode || entry.reviewedBy?.employeeCode || '—'}
                           </div>
                           <div className="text-[10.5px] text-slate-500">{formatDateTime(entry.reviewDate)}</div>
                         </>

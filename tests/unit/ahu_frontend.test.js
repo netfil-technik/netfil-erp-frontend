@@ -204,6 +204,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     const hoverMod = { exports: {} };
     vm.runInNewContext(compiledHover.code, { module: hoverMod, exports: hoverMod.exports });
 
+    const dispatchedActions = [];
     const hooks = createHooks();
     let currentUser = {
       id: "u1",
@@ -218,10 +219,10 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         if (id === "react-router-dom") {
           return {
             Outlet: () => hooks.React.createElement("main", {}, "PAGE"),
-            NavLink: ({ to, children }) =>
+            NavLink: ({ to, children, onClick, ...rest }) =>
               hooks.React.createElement(
                 "a",
-                { href: to },
+                { href: to, onClick, ...rest },
                 typeof children === "function" ? children({ isActive: false }) : children
               ),
             useNavigate: () => () => { },
@@ -240,18 +241,18 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         }
         if (id === "../app/hooks") {
           return {
-            useAppDispatch: () => () => { },
+            useAppDispatch: () => (action) => dispatchedActions.push(action),
             useAppSelector: (sel) => sel,
           };
         }
         if (id === "../features/ui/uiSlice") {
           return {
-            toggleSidebar: () => ({}),
-            setSidebarCollapsed: () => ({}),
-            toggleMobileSidebar: () => ({}),
-            setMobileSidebarOpen: () => ({}),
-            toggleNavGroup: () => ({}),
-            setNavGroups: () => ({}),
+            toggleSidebar: () => ({ type: "ui/toggleSidebar" }),
+            setSidebarCollapsed: () => ({ type: "ui/setSidebarCollapsed" }),
+            toggleMobileSidebar: () => ({ type: "ui/toggleMobileSidebar" }),
+            setMobileSidebarOpen: () => ({ type: "ui/setMobileSidebarOpen" }),
+            toggleNavGroup: (groupId) => ({ type: "ui/toggleNavGroup", payload: groupId }),
+            setNavGroups: (groups) => ({ type: "ui/setNavGroups", payload: groups }),
             setSearchModalOpen: () => ({}),
             setSearchQuery: () => ({}),
             selectSidebarCollapsed: false,
@@ -280,13 +281,15 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     // 1. User without AHU permissions sees /items, and no separate AHU sidebar links
     hooks.reset();
     let tree = MainLayout({});
-    let links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    let sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    let links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
     assert.equal(links.includes("/ahus"), false);
     assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Master"), false);
+    assert.equal(textContent(sidebar).includes("AHU Components"), false);
 
-    // 2. Even Admin / AHU_VIEW / AHU_COMPONENT_VIEW users do NOT see a separate AHU Master menu in sidebar
+    // 2. Users with AHU_VIEW and AHU_COMPONENT_VIEW see AHU Master (/ahus) with AHU Components (/ahu-components) as its only subchild
     currentUser = {
       id: "u2",
       roles: [
@@ -299,11 +302,39 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     };
     hooks.reset();
     tree = MainLayout({});
-    links = collectNodes(tree, (n) => n.type === "a").map((a) => a.props.href);
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/items"), true);
+    assert.equal(links.includes("/ahus"), true);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Master"), true);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
+    const ahuMasterLink = collectNodes(sidebar, (n) => n.type === "a" && n.props?.href === "/ahus")[0];
+    assert.ok(ahuMasterLink, "Expected AHU Master link");
+    dispatchedActions.length = 0;
+    let defaultPrevented = false;
+    ahuMasterLink.props.onClick({ preventDefault: () => { defaultPrevented = true; } });
+    assert.equal(defaultPrevented, true);
+    assert.deepEqual(dispatchedActions, [{ type: "ui/toggleNavGroup", payload: "ahu-master" }]);
+
+    // 2b. User with only AHU_COMPONENT_VIEW sees AHU Components under AHU Master group toggle, without /ahus link
+    currentUser = {
+      id: "u2b",
+      roles: [
+        {
+          roleName: "ComponentEngineer",
+          permissions: [{ permissionCode: "AHU_COMPONENT_VIEW" }],
+        },
+      ],
+      permissions: [],
+    };
+    hooks.reset();
+    tree = MainLayout({});
+    sidebar = collectNodes(tree, (n) => n.type === "aside")[0];
+    links = collectNodes(sidebar, (n) => n.type === "a").map((a) => a.props.href);
     assert.equal(links.includes("/ahus"), false);
-    assert.equal(links.includes("/ahu-components"), false);
-    assert.equal(textContent(tree).includes("AHU Master"), false);
+    assert.equal(links.includes("/ahu-components"), true);
+    assert.equal(textContent(sidebar).includes("AHU Components"), true);
 
     // 3. ProtectedRoute checks remain enforced for /ahus and /ahu-components
     currentUser = {
@@ -359,6 +390,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuFormModal two-step create validates Step 1 before Step 2, preserves data on Back, handles 409 conflicts, and keeps Edit mode single-step", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const createdPayloads = [];
     let shouldFailDuplicate = false;
@@ -408,6 +440,15 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
         if (id === "./AhuCoilSection") {
           return () => hooks.React.createElement("div", { "data-testid": "mock-draft-coil-section" }, "CoilSectionDraft");
         }
+        if (id === "./AhuTechnicalDetailForm") {
+          return ({ assignment }) =>
+            hooks.React.createElement(
+              "div",
+              { "data-testid": "mock-draft-tech-detail" },
+              assignment?.component?.componentName || ""
+            );
+        }
+        if (id === "../ahuConstants") return ahuConstants;
         if (id === "lucide-react") return iconStub;
         throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
       }
@@ -666,6 +707,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuTechnicalDetailForm integrates Filter Item Catalog strictly, supports Blower/Motor/Heater, and marks Magnehelic unavailable", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const filterCalls = [];
     const detailSubmissions = [];
@@ -828,6 +870,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("AhuList, AhuComponentList, and AhuComponentAssignmentModal enforce permissions, filters, pagination, and assignment sync", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const ahuConstants = await import("../../src/pages/ahu/ahuConstants.js");
     let currentPerms = new Set(["AHU_VIEW", "AHU_COMPONENT_VIEW"]);
@@ -910,6 +953,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
       }
       if (id === "./AhuFormModal") return () => null;
       if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") return AhuComponentSection;
       if (id === "./components/AhuCoilSection") return () => null;
       if (id === "lucide-react") return iconStub;
       throw new Error(`Unexpected AhuList import: ${id}`);
@@ -1107,6 +1151,7 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
   });
 
   test("ItemFormModal Add New Item keeps 4 cards, selects AHU without direct navigation, and opens AHU Catalog only after clicking Next", async () => {
+    const dispatchedActions = [];
     const hooks = createHooks();
     const constSrc = fs.readFileSync(
       path.join(FRONTEND_ROOT, "src/pages/items/components/itemFormConstants.js"),
@@ -1252,5 +1297,222 @@ describe("AHU Module - Frontend Unit & Integration Tests", () => {
     tree = render();
     assert.equal(ahuNavCount, 1);
     assert.equal(textContent(tree).includes("Step 2 – Item Details"), true);
+  });
+
+  test("AhuFormModal enters and validates component technical details via AhuComponentSection during AHU creation and submits componentAssignments payload", async () => {
+    const hooks = createHooks();
+    const ahuConstants = await import("../../src/pages/ahu/ahuConstants.js");
+    const createdPayloads = [];
+    const modalMock = ({ isOpen, children, footer }) =>
+      isOpen ? hooks.React.createElement("div", {}, children, footer) : null;
+    const buttonMock = ({ children, onClick, ...p }) =>
+      hooks.React.createElement("button", { onClick, ...p }, children);
+    const alertMock = ({ message }) =>
+      hooks.React.createElement("div", { "data-alert": "true" }, message);
+    const statusBadgeMock = ({ status, label }) =>
+      hooks.React.createElement("span", { "data-status": status }, label || status);
+
+    const AhuTechnicalDetailForm = await compileJsx(
+      "src/pages/ahu/components/AhuTechnicalDetailForm.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../features/ahu/ahuApi") {
+          return {
+            useCreateAhuComponentDetailMutation: () => [() => ({ unwrap: async () => ({}) })],
+            useUpdateAhuComponentDetailMutation: () => [() => ({ unwrap: async () => ({}) })],
+            useLazyGetAhuFilterOptionsQuery: () => [() => ({ unwrap: async () => ({ filters: [] }) })],
+          };
+        }
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "../../../components/ui/StatusBadge") return statusBadgeMock;
+        if (id === "../../../components/ui/FormField") {
+          return {
+            FormField: ({ label, children }) =>
+              hooks.React.createElement("div", { "data-field": label }, label, children),
+            Input: (p) => hooks.React.createElement("input", p),
+            AsyncSelect: (p) => hooks.React.createElement("div", { "data-async-select": p.name }),
+          };
+        }
+        if (id === "../ahuConstants") return ahuConstants;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuTechnicalDetailForm import: ${id}`);
+      }
+    );
+
+    const AhuComponentSection = await compileJsx(
+      "src/pages/ahu/components/AhuComponentSection.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../features/ahu/ahuApi") {
+          return {
+            useGetAhuComponentsQuery: () => ({ data: { components: [] }, isLoading: false }),
+            useAddAhuComponentsMutation: () => [() => ({ unwrap: async () => ({}) })],
+            useRemoveAhuComponentMutation: () => [() => ({ unwrap: async () => ({}) })],
+          };
+        }
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/StatusBadge") return statusBadgeMock;
+        if (id === "../../../components/ui/FormField") {
+          return {
+            FormField: ({ label, children }) =>
+              hooks.React.createElement("div", { "data-field": label }, label, children),
+            Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
+          };
+        }
+        if (id === "./AhuTechnicalDetailForm") return AhuTechnicalDetailForm;
+        if (id === "../ahuConstants") return ahuConstants;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuComponentSection import: ${id}`);
+      }
+    );
+
+    const AhuConfigurationModal = await compileJsx(
+      "src/pages/ahu/components/AhuConfigurationModal.jsx",
+      (id) => {
+        if (id === "react") return { ...hooks.React, default: hooks.React };
+        if (id === "../../../components/ui/Modal") return modalMock;
+        if (id === "../../../components/ui/Button") return buttonMock;
+        if (id === "../../../components/ui/Alert") return alertMock;
+        if (id === "./AhuCoilSection") {
+          return () => hooks.React.createElement("div", { "data-testid": "mock-draft-coil-section" });
+        }
+        if (id === "./AhuComponentSection") return AhuComponentSection;
+        if (id === "../ahuConstants") return ahuConstants;
+        if (id === "lucide-react") return iconStub;
+        throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
+      }
+    );
+
+    const AhuFormModal = await compileJsx("src/pages/ahu/AhuFormModal.jsx", (id) => {
+      if (id === "react") return { ...hooks.React, default: hooks.React };
+      if (id === "../../features/ahu/ahuApi") {
+        return {
+          useGetAhuMetaQuery: () => ({ data: { meta: null } }),
+          useCreateAhuMutation: () => [
+            (payload) => ({
+              unwrap: async () => {
+                createdPayloads.push(payload);
+                return { ahu: { _id: "ahu-with-details", ...payload } };
+              },
+            }),
+          ],
+          useUpdateAhuMutation: () => [() => ({ unwrap: async () => ({}) })],
+          useGetAhuComponentsQuery: () => ({
+            isLoading: false,
+            data: {
+              components: [
+                { _id: "comp-blower", componentCode: "BLOWER", componentName: "Blower", isActive: true },
+                { _id: "comp-motor", componentCode: "MOTOR", componentName: "Motor", isActive: true },
+              ],
+            },
+          }),
+        };
+      }
+      if (id === "../../features/masterData/masterDataApi") {
+        return { useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "uom-nos", uomCode: "NOS", uomName: "Numbers", status: "active" }] } }) };
+      }
+      if (id === "../../features/products/productsApi") {
+        return { useLazyGetItemsQuery: () => [() => ({ unwrap: async () => ({ items: [] }) })] };
+      }
+      if (id === "../../context/AuthContext") return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id === "../../components/ui/Modal") return modalMock;
+      if (id === "../../components/ui/Button") return buttonMock;
+      if (id === "../../components/ui/Alert") return alertMock;
+      if (id === "../../components/ui/FormField") {
+        return {
+          FormField: ({ children }) => hooks.React.createElement("div", {}, children),
+          Input: (p) => hooks.React.createElement("input", p),
+          Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
+          AsyncSelect: () => null,
+        };
+      }
+      if (id === "./ahuConstants") return ahuConstants;
+      if (id === "./components/AhuComponentSection") return AhuComponentSection;
+      if (id === "./components/AhuCoilSection") return () => null;
+      if (id === "./components/AhuConfigurationModal") return AhuConfigurationModal;
+      if (id === "lucide-react") return iconStub;
+      throw new Error(`Unexpected AhuFormModal import: ${id}`);
+    });
+
+    const render = () => {
+      hooks.reset();
+      return AhuFormModal({ isOpen: true, onClose: () => {}, onSuccess: () => {} });
+    };
+
+    // Step 1 -> Step 2
+    let tree = render();
+    collectNodes(tree, (n) => n.type === "input" && n.props.name === "name")[0].props.onChange({
+      target: { name: "name", value: "AHU With Inline Details" },
+    });
+    collectNodes(tree, (n) => n.type === "select" && n.props.name === "uom")[0].props.onChange({
+      target: { name: "uom", value: "uom-nos" },
+    });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
+    tree = render();
+
+    // Select & Add Blower in Step 2 -> Blower technical detail card appears
+    const compSelect = collectNodes(tree, (n) => n.type === "select" && n.props?.name === "ahuComponentId")[0];
+    compSelect.props.onChange({ target: { value: "comp-blower" } });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add Component"))[0].props.onClick();
+    tree = render();
+
+    // Partial Blower entry (capacity without Make/Model) blocks Create AHU with clear error
+    const capField = collectNodes(tree, (n) => n.props?.["data-field"] === "Capacity")[0];
+    collectNodes(capField, (n) => n.type === "input")[0].props.onChange({ target: { value: "8500" } });
+    tree = render();
+    await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
+      preventDefault() {},
+    });
+    tree = render();
+    assert.match(textContent(tree), /Blower: Make is required/i);
+    assert.equal(createdPayloads.length, 0);
+
+    // Fill required Make & Model for Blower
+    const makeField = collectNodes(tree, (n) => n.props?.["data-field"] === "Make")[0];
+    collectNodes(makeField, (n) => n.type === "input")[0].props.onChange({ target: { value: "Nicotra" } });
+    tree = render();
+    const modelField = collectNodes(tree, (n) => n.props?.["data-field"] === "Model")[0];
+    collectNodes(modelField, (n) => n.type === "input")[0].props.onChange({ target: { value: "RDH-400" } });
+    tree = render();
+
+    // Also add Motor (leaving Motor details blank/optional)
+    const compSelect2 = collectNodes(tree, (n) => n.type === "select" && n.props?.name === "ahuComponentId")[0];
+    compSelect2.props.onChange({ target: { value: "comp-motor" } });
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Add Component"))[0].props.onClick();
+    tree = render();
+
+    // Back -> Next preserves Blower technical details
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Back")[0].props.onClick();
+    tree = render();
+    collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Next")[0].props.onClick({
+      preventDefault() {},
+    });
+    tree = render();
+
+    await collectNodes(tree, (n) => n.type === "button" && textContent(n) === "Create AHU")[0].props.onClick({
+      preventDefault() {},
+    });
+    assert.equal(createdPayloads.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(createdPayloads[0].componentAssignments)), [
+      {
+        componentId: "comp-blower",
+        make: "Nicotra",
+        model: "RDH-400",
+        staticPressure: null,
+        efficiency: null,
+        capacity: 8500,
+      },
+      {
+        componentId: "comp-motor",
+      },
+    ]);
   });
 });

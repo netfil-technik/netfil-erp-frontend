@@ -1154,8 +1154,10 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
       // 1. Resolve Construction Type from selected Item Master
       const itemConst = (selectedItemObj.constructionType || selectedItemObj.filterType || '').toUpperCase().trim();
-      const nextConstruction = (itemConst === 'BOX' || itemConst === 'FLANGE') ? itemConst : 'FLANGE';
+      const nextConstruction = ['BOX', 'FLANGE', 'DIN', 'LUG'].includes(itemConst) ? itemConst : 'FLANGE';
       const isFlange = nextConstruction === 'FLANGE';
+      const isCart = nextConstruction === 'DIN' || nextConstruction === 'LUG' || String(selectedItemObj.filterType || '').toUpperCase() === 'CARTRIDGE';
+      const isComb = String(selectedItemObj.filterType || '').toUpperCase() === 'COMBINATION' || (Array.isArray(selectedItemObj.combinationStages) && selectedItemObj.combinationStages.length > 0);
 
       // 2. Fetch Original Filter Dimensions from Item Master
       const origL = (selectedItemObj.outerLength !== null && selectedItemObj.outerLength !== undefined && selectedItemObj.outerLength !== '')
@@ -1198,10 +1200,12 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
         innerW = origW;
       }
 
-      // 4. Calculate Airflow (CFM) strictly from OUTER dimensions
+      // 4. Calculate Airflow (CFM) strictly from OUTER dimensions (preserve saved CFM for CARTRIDGE)
       const outerL = origL;
       const outerW = origW;
-      const calculatedCfm = calculateFilterCfm(outerL, outerW, itemFpm);
+      const calculatedCfm = isCart
+        ? (selectedItemObj.cfm !== undefined && selectedItemObj.cfm !== null && selectedItemObj.cfm !== '' ? Number(selectedItemObj.cfm) : '')
+        : calculateFilterCfm(outerL, outerW, itemFpm);
 
       // 5. Initial Overall Flange Dimensions (Editable by Sales Team)
       let ofl = '';
@@ -1233,15 +1237,20 @@ const RequirementFormModal = ({ requirement, isOpen, onClose, onSuccess }) => {
 
       // 8. Replace dimensions completely so no previous technical overrides are retained
       const nextDims = {
+        ...(selectedItemObj.filterType ? { filterType: selectedItemObj.filterType } : {}),
+        ...(isCart && selectedItemObj.outerDiameter !== undefined && selectedItemObj.outerDiameter !== null ? { outerDiameter: Number(selectedItemObj.outerDiameter) } : {}),
+        ...(isCart && selectedItemObj.innerDiameter !== undefined && selectedItemObj.innerDiameter !== null ? { innerDiameter: Number(selectedItemObj.innerDiameter) } : {}),
+        ...(isCart && origL !== null ? { outerLength: origL, length: origL } : {}),
+        ...(isComb && Array.isArray(selectedItemObj.combinationStages) ? { combinationStages: selectedItemObj.combinationStages } : {}),
         itemLength: origL !== null ? origL : '',
-        itemBreadth: origW !== null ? origW : '',
-        itemDepth: origD !== null ? origD : '',
+        itemBreadth: isCart ? '' : (origW !== null ? origW : ''),
+        itemDepth: isCart ? '' : (origD !== null ? origD : ''),
         innerLength: innerL !== null ? innerL : '',
-        innerWidth: innerW !== null ? innerW : '',
-        innerDepth: innerD !== null ? innerD : '',
-        bodyWidth: innerW !== null ? innerW : '',
-        bodyHeight: innerL !== null ? innerL : '',
-        depth: origD !== null ? origD : '',
+        innerWidth: isCart ? '' : (innerW !== null ? innerW : ''),
+        innerDepth: isCart ? '' : (innerD !== null ? innerD : ''),
+        bodyWidth: isCart ? '' : (innerW !== null ? innerW : ''),
+        bodyHeight: isCart ? '' : (innerL !== null ? innerL : ''),
+        depth: isCart ? '' : (origD !== null ? origD : ''),
         overallFlangeWidth: ofb,
         overallFlangeHeight: ofl,
         overallFlangeLength: ofl,

@@ -709,7 +709,7 @@ const PurchaseEnquiryForm = () => {
                 <option value="">-- Select Approved PR (Optional) --</option>
                 {approvedPrs.map((pr) => (
                   <option key={pr._id} value={pr._id}>
-                    {pr.prNumber} ({pr.requestingEmployee?.fullName || 'PR'} - {new Date(pr.prDate).toLocaleDateString('en-GB')})
+                    {pr.prNumber} ({pr.requestedBy || pr.requestingEmployee?.fullName || 'PR'} - {new Date(pr.prDate).toLocaleDateString('en-GB')})
                   </option>
                 ))}
               </Select>

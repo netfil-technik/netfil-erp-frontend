@@ -574,6 +574,8 @@ describe("AHU Coil Integration Section - Frontend Tests", () => {
         if (id === "../../../components/ui/Alert") return alertMock;
         if (id === "./AhuComponentSection") return compSectionMock;
         if (id === "./AhuCoilSection") return coilSectionMock;
+        if (id === "./AhuTechnicalDetailForm") return () => null;
+        if (id === "../ahuConstants") return ahuConstants;
         if (id === "lucide-react") return iconStub;
         throw new Error(`Unexpected AhuConfigurationModal import: ${id}`);
       }

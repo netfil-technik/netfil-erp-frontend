@@ -248,11 +248,14 @@ const DrawingMasterList = () => {
 
       // 2. Drawing Type sub-filter
       if (activeTypeFilter === 'BOX') {
-        const isBox = dt === 'BOX' || dt === 'STANDARD' || (!drw.holesSlotHandle && dt !== 'FLANGE');
+        const isBox = dt === 'BOX' || dt === 'STANDARD' || (!drw.holesSlotHandle && !['FLANGE', 'DIN', 'LUG'].includes(dt));
         if (!isBox) return false;
       } else if (activeTypeFilter === 'FLANGE') {
-        const isFlange = dt === 'FLANGE';
-        if (!isFlange) return false;
+        if (dt !== 'FLANGE') return false;
+      } else if (activeTypeFilter === 'DIN') {
+        if (dt !== 'DIN') return false;
+      } else if (activeTypeFilter === 'LUG') {
+        if (dt !== 'LUG') return false;
       }
 
       // 3. Search filter
@@ -478,16 +481,20 @@ const DrawingMasterList = () => {
         key: 'drawingType',
         header: 'Type',
         align: 'center',
-        width: '85px',
+        width: '105px',
         render: (_, row) => {
-          const isFlange = row.drawingType === 'FLANGE';
+          const dt = (row.drawingType || row.constructionType || 'BOX').toUpperCase();
+          const badgeConfig =
+            dt === 'FLANGE'
+              ? { label: 'Flange', cls: 'bg-purple-50 text-purple-700 border-purple-200' }
+              : dt === 'DIN'
+                ? { label: 'DIN', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' }
+                : dt === 'LUG'
+                  ? { label: 'LUG', cls: 'bg-amber-50 text-amber-800 border-amber-200' }
+                  : { label: 'Box', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
           return (
-            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${
-              isFlange
-                ? 'bg-purple-50 text-purple-700 border-purple-200'
-                : 'bg-blue-50 text-blue-700 border-blue-200'
-            }`}>
-              {isFlange ? 'Flange' : 'Box'}
+            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${badgeConfig.cls}`}>
+              {badgeConfig.label}
             </span>
           );
         }
@@ -499,9 +506,14 @@ const DrawingMasterList = () => {
         render: (_, row) => {
           const isFlange = row.drawingType === 'FLANGE';
           if (!isFlange) {
+            const dt = (row.drawingType || '').toUpperCase();
             return (
               <span className="text-[11px] text-slate-400 italic">
-                Box Casing (No Flange)
+                {dt === 'DIN'
+                  ? 'DIN Cartridge (No Flange)'
+                  : dt === 'LUG'
+                    ? 'LUG Cartridge (No Flange)'
+                    : 'Box Casing (No Flange)'}
               </span>
             );
           }
@@ -737,12 +749,18 @@ const DrawingMasterList = () => {
           })}
         </div>
 
-        {/* Secondary Sub-filter Pills: Drawing Type (Box / Flange) - Hidden on Hole Image Management */}
+        {/* Secondary Sub-filter Pills: Drawing Type (Box / Flange / DIN / LUG) - Hidden on Hole Image Management */}
         {activeTab !== 'hole_images' && (
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 shrink-0">
             <span className="text-[10px] font-semibold text-slate-500 uppercase px-1.5 hidden sm:inline">Type:</span>
-            {['ALL', 'BOX', 'FLANGE'].map((typeOption) => {
+            {['ALL', 'BOX', 'FLANGE', 'DIN', 'LUG'].map((typeOption) => {
               const isSelected = activeTypeFilter === typeOption;
+              const typeLabel =
+                typeOption === 'ALL'
+                  ? 'All Types'
+                  : (typeOption === 'DIN' || typeOption === 'LUG')
+                    ? typeOption
+                    : typeOption.charAt(0) + typeOption.slice(1).toLowerCase();
               return (
                 <button
                   key={typeOption}
@@ -754,7 +772,7 @@ const DrawingMasterList = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {typeOption === 'ALL' ? 'All Types' : (typeOption === 'BOX' ? 'Box' : 'Flange')}
+                  {typeLabel}
                 </button>
               );
             })}

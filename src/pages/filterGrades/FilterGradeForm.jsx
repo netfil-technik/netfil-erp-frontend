@@ -231,12 +231,13 @@ const FilterGradeForm = ({ gradeData, isOpen, onClose, onSuccess }) => {
                   </FormField>
                   <FormField label="Construction / Type" fullWidth>
                     <Input
+                      list="filter-grade-construction-options"
                       value={variant.mountingType || variant.filterType}
                       onChange={(e) => {
                         handleVariantChange(index, 'mountingType', e.target.value);
                         handleVariantChange(index, 'filterType', e.target.value);
                       }}
-                      placeholder="e.g. Flange or Box"
+                      placeholder="e.g. Flange, Box, DIN, or LUG"
                     />
                   </FormField>
                   <FormField label="Temperature (°C)" fullWidth>
@@ -286,6 +287,13 @@ const FilterGradeForm = ({ gradeData, isOpen, onClose, onSuccess }) => {
             ))}
           </div>
         </div>
+
+        <datalist id="filter-grade-construction-options">
+          <option value="Box" />
+          <option value="Flange" />
+          <option value="DIN" />
+          <option value="LUG" />
+        </datalist>
       </form>
     </Modal>
   );

@@ -257,19 +257,248 @@ export const isTemperatureCompatible = (variantTempStr, selectedTempStr) => {
 /**
  * Checks whether a Technical Variant is compatible with both Construction Type and Temperature Range.
  */
-export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating } = {}) => {
+/**
+ * High-level Filter Type options selected on Filter Details (Step 2).
+ */
+export const FILTER_TYPE_OPTIONS = [
+  {
+    id: 'NORMAL',
+    label: 'NORMAL FILTER',
+    shortLabel: 'Normal Filter',
+    description: 'Standard single-stage panel/box or flange air filter (BOX / FLANGE)',
+    color: 'blue',
+  },
+  {
+    id: 'CARTRIDGE',
+    label: 'CARTRIDGE FILTER',
+    shortLabel: 'Cartridge Filter',
+    description: 'Cylindrical or pleated filter element (DIN / LUG)',
+    color: 'purple',
+  },
+  {
+    id: 'COMBINATION',
+    label: 'COMBINATION FILTER',
+    shortLabel: 'Combination Filter',
+    description: 'Two-stage multi-grade filter with independent stage specs & media (BOX / FLANGE)',
+    color: 'amber',
+  },
+];
+
+export const FILTER_TYPE_MAP = Object.fromEntries(
+  FILTER_TYPE_OPTIONS.map((opt) => [opt.id, opt])
+);
+
+export const ALLOWED_FILTER_TYPES = FILTER_TYPE_OPTIONS.map((opt) => opt.id);
+
+/**
+ * Normalizes a persisted or incoming Filter item's filterType into NORMAL | CARTRIDGE | COMBINATION.
+ * All legacy filters without filterType (or with legacy BOX/FLANGE/HEPA/PRE_FINE values) map to NORMAL.
+ */
+export const normalizeFilterTypeValue = (filterType = '', constructionType = '', combinationStages = []) => {
+  const rawFt = String(filterType || '').trim().toUpperCase();
+  if (rawFt === 'NORMAL' || rawFt === 'NORMAL FILTER') return 'NORMAL';
+  if (rawFt === 'CARTRIDGE' || rawFt === 'CARTRIDGE FILTER') return 'CARTRIDGE';
+  if (rawFt === 'COMBINATION' || rawFt === 'COMBINATION FILTER') return 'COMBINATION';
+  const rawConst = String(constructionType || '').trim().toUpperCase();
+  if (rawConst === 'DIN' || rawConst === 'LUG') return 'CARTRIDGE';
+  if (Array.isArray(combinationStages) && combinationStages.length > 0) return 'COMBINATION';
+  return 'NORMAL';
+};
+
+/**
+ * Filter Construction Type definitions mapped to their sequential item-code series:
+ * - BOX -> NFB-XXXX
+ * - FLANGE -> NFF-XXXX
+ * - DIN -> NFD-XXXX
+ * - LUG -> NFL-XXXX
+ */
+export const FILTER_CONSTRUCTION_OPTIONS = [
+  {
+    id: 'BOX',
+    label: 'BOX Construction',
+    seriesLabel: 'NFB Series',
+    codePrefix: 'NFB',
+    defaultPreviewCode: 'NFB-0001',
+    description: 'Box casing without flange projection',
+    color: 'blue',
+  },
+  {
+    id: 'FLANGE',
+    label: 'FLANGE Construction',
+    seriesLabel: 'NFF Series',
+    codePrefix: 'NFF',
+    defaultPreviewCode: 'NFF-0001',
+    description: 'With mounting flange & pitch pattern',
+    color: 'emerald',
+  },
+  {
+    id: 'DIN',
+    label: 'DIN Construction',
+    seriesLabel: 'NFD Series',
+    codePrefix: 'NFD',
+    defaultPreviewCode: 'NFD-0001',
+    description: 'DIN head/frame cartridge end-cap mounting',
+    color: 'purple',
+  },
+  {
+    id: 'LUG',
+    label: 'LUG Construction',
+    seriesLabel: 'NFL Series',
+    codePrefix: 'NFL',
+    defaultPreviewCode: 'NFL-0001',
+    description: '3-lug / bayonet twist-lock cartridge mounting',
+    color: 'indigo',
+  },
+];
+
+export const FILTER_CONSTRUCTION_MAP = Object.fromEntries(
+  FILTER_CONSTRUCTION_OPTIONS.map((opt) => [opt.id, opt])
+);
+
+export const ALLOWED_FILTER_CONSTRUCTIONS = FILTER_CONSTRUCTION_OPTIONS.map((opt) => opt.id);
+
+export const CONSTRUCTION_BY_FILTER_TYPE = Object.freeze({
+  NORMAL: ['BOX', 'FLANGE'],
+  CARTRIDGE: ['DIN', 'LUG'],
+  COMBINATION: ['BOX', 'FLANGE'],
+});
+
+export const getConstructionOptionsForFilterType = (selectedFilterType = 'NORMAL') => {
+  const normFt = normalizeFilterTypeValue(selectedFilterType);
+  const allowedIds = CONSTRUCTION_BY_FILTER_TYPE[normFt] || ['BOX', 'FLANGE'];
+  return allowedIds.map((id) => {
+    const base = FILTER_CONSTRUCTION_MAP[id];
+    if (!base) return null;
+    if (normFt === 'COMBINATION') {
+      return {
+        ...base,
+        description: id === 'BOX'
+          ? 'Both filter stages use BOX construction'
+          : 'Higher grade uses FLANGE, lower grade uses BOX based on Grade & Micron',
+      };
+    }
+    return base;
+  }).filter(Boolean);
+};
+
+export const extractFilterGradeNumber = (gradeDocOrStr) => {
+  if (!gradeDocOrStr) return null;
+  const candidates = typeof gradeDocOrStr === 'string'
+    ? [gradeDocOrStr]
+    : [gradeDocOrStr.filterGrade, gradeDocOrStr.eurovent, gradeDocOrStr.iso];
+  for (const raw of candidates) {
+    const s = String(raw || '').trim();
+    if (!s) continue;
+    const m = s.match(/(\d+(?:\.\d+)?)/);
+    if (m) {
+      const num = Number(m[1]);
+      if (Number.isFinite(num)) return num;
+    }
+  }
+  return null;
+};
+
+export const extractMicronNumber = (val) => {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? val : null;
+  const s = String(val).trim();
+  if (!s) return null;
+  const micronMatch =
+    s.match(/(\d+(?:\.\d+)?)\s*(?:µm|um|micron)/i) ||
+    s.match(/@\s*(\d+(?:\.\d+)?)/) ||
+    s.match(/(\d+(?:\.\d+)?)/);
+  if (!micronMatch) return null;
+  const num = Number(micronMatch[1]);
+  return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+const extractStageMicronNumber = (explicitMicron, gradeDoc, variantId = '') => {
+  const direct = extractMicronNumber(explicitMicron);
+  if (direct !== null) return direct;
+  const variants = Array.isArray(gradeDoc?.variants) ? gradeDoc.variants : [];
+  if (variantId && variants.length > 0) {
+    const matchedVar = variants.find((v) => String(v?._id || '') === String(variantId));
+    const fromVar = extractMicronNumber(matchedVar?.efficiency);
+    if (fromVar !== null) return fromVar;
+  }
+  const fromGradeDoc = extractMicronNumber(gradeDoc?.micronRating || gradeDoc?.efficiency);
+  if (fromGradeDoc !== null) return fromGradeDoc;
+  for (const v of variants) {
+    const fromVar = extractMicronNumber(v?.efficiency);
+    if (fromVar !== null) return fromVar;
+  }
+  return null;
+};
+
+export const determineCombinationStageConstructions = (parentConstruction, stage1 = {}, stage2 = {}) => {
+  const normalized = String(parentConstruction || '').trim().toUpperCase();
+  if (normalized !== 'FLANGE') {
+    return { stageConstructions: ['BOX', 'BOX'], primaryIndex: 0 };
+  }
+
+  const g1 = extractFilterGradeNumber(stage1.gradeDoc ?? stage1.filterGrade);
+  const g2 = extractFilterGradeNumber(stage2.gradeDoc ?? stage2.filterGrade);
+  if (g1 !== null && g2 !== null && g1 !== g2) {
+    const stage1IsFlange = g1 > g2;
+    return {
+      stageConstructions: stage1IsFlange ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'],
+      primaryIndex: stage1IsFlange ? 0 : 1,
+    };
+  }
+
+  const m1 = extractStageMicronNumber(stage1.micron ?? stage1.micronRating, stage1.gradeDoc, stage1.variantId);
+  const m2 = extractStageMicronNumber(stage2.micron ?? stage2.micronRating, stage2.gradeDoc, stage2.variantId);
+  if (m1 !== null && m2 !== null && m1 !== m2) {
+    const stage1IsFlange = m1 < m2;
+    return {
+      stageConstructions: stage1IsFlange ? ['FLANGE', 'BOX'] : ['BOX', 'FLANGE'],
+      primaryIndex: stage1IsFlange ? 0 : 1,
+    };
+  }
+
+  return { stageConstructions: ['FLANGE', 'BOX'], primaryIndex: 0 };
+};
+
+export const isVariantCompatible = (v, { filterType, constructionType, temperatureRange, temperatureRating, allVariants } = {}) => {
   if (!v) return false;
 
-  // 1. Construction type compatibility (BOX vs FLANGE)
-  const targetConstruction = (filterType || constructionType || '').toUpperCase().trim();
+  // 1. Construction type compatibility (BOX, FLANGE, DIN, LUG)
+  const rawConstruction = (constructionType || '').toUpperCase().trim();
+  const rawFilterType = (filterType || '').toUpperCase().trim();
+  const targetConstruction = ALLOWED_FILTER_CONSTRUCTIONS.includes(rawConstruction)
+    ? rawConstruction
+    : (ALLOWED_FILTER_CONSTRUCTIONS.includes(rawFilterType) ? rawFilterType : '');
+
   if (targetConstruction) {
     const vType = (v.filterType || v.mountingType || '').toUpperCase().trim();
     if (vType) {
-      if (targetConstruction === 'BOX' && vType.includes('FLANGE') && !vType.includes('BOX')) {
+      if (
+        targetConstruction === 'BOX' &&
+        (vType.includes('FLANGE') || vType.includes('DIN') || vType.includes('LUG') || vType.includes('CARTRIDGE')) &&
+        !vType.includes('BOX')
+      ) {
         return false;
       }
-      if (targetConstruction === 'FLANGE' && vType.includes('BOX') && !vType.includes('FLANGE')) {
+      if (
+        targetConstruction === 'FLANGE' &&
+        (vType.includes('BOX') || vType.includes('DIN') || vType.includes('LUG') || vType.includes('CARTRIDGE')) &&
+        !vType.includes('FLANGE')
+      ) {
         return false;
+      }
+      if (targetConstruction === 'DIN' || targetConstruction === 'LUG') {
+        const matchesThisCart = vType.includes(targetConstruction) || vType.includes('CARTRIDGE');
+        if (!matchesThisCart) {
+          if (Array.isArray(allVariants) && allVariants.length > 0) {
+            const hasDedicated = allVariants.some((entry) => {
+              const et = String(entry?.filterType || entry?.mountingType || '').toUpperCase().trim();
+              return et.includes(targetConstruction) || et.includes('DIN') || et.includes('LUG') || et.includes('CARTRIDGE');
+            });
+            if (hasDedicated) return false;
+          } else {
+            return false;
+          }
+        }
       }
     }
   }
