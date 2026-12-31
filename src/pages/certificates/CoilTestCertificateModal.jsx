@@ -15,7 +15,9 @@ import {
   COIL_TEST_TEMPLATE,
   formatCertDateDisplay,
   formatCertDateInput,
+  getCoilMaterialUtilityConfig,
   getCoilWorkflowBadgeMeta,
+  normalizeCoilOptionValue,
   resolveCoilCertificateTemplate,
 } from '../../constants/certificateTypes';
 import { useAuth } from '../../context/AuthContext';
@@ -196,6 +198,17 @@ const CoilTestCertificateModal = ({
       isReissue ? reissueCertificateData : (activeRequest || source)
     );
   }, [isReissue, source, reissueCertificateData, activeRequest]);
+  const materialUtilityConfig = useMemo(() => {
+    const coilCode =
+      source?.coilTypeCode || reissueCertificateData?.coilTypeCode || activeRequest?.coilTypeCode || '';
+    if (!isReissue && source?.materialUtilityOptions?.coilTypeKey) {
+      return source.materialUtilityOptions;
+    }
+    return getCoilMaterialUtilityConfig(
+      coilCode,
+      isReissue ? reissueCertificateData : (activeRequest || source)
+    );
+  }, [isReissue, source, reissueCertificateData, activeRequest]);
   const workflowStatus = activeRequest?.status || '';
   const qcOutcome = activeRequest?.qcResults?.overallQcResult || 'PENDING';
   const isSpecEditable =
@@ -218,6 +231,9 @@ const CoilTestCertificateModal = ({
   const [sourceUnitRef, setSourceUnitRef] = useState('');
   const [batchNo, setBatchNo] = useState('');
   const [coilOrientation, setCoilOrientation] = useState('');
+  const [tube, setTube] = useState('');
+  const [fine, setFine] = useState('');
+  const [utility, setUtility] = useState('');
   const [inspectionRows, setInspectionRows] = useState(() => buildInitialInspectionState());
   const [airSide, setAirSide] = useState(() => buildInitialSideState(COIL_TEST_TEMPLATE.airSideRows));
   const [liquidSide, setLiquidSide] = useState(() => buildInitialSideState(COIL_TEST_TEMPLATE.liquidSideRows));
@@ -257,14 +273,40 @@ const CoilTestCertificateModal = ({
     if (isReissue && reissueCertificateData) {
       const tr = reissueCertificateData.testResults || {};
       const snap = reissueCertificateData.sourceSnapshot || {};
+      const hasSavedTube = tr.tube !== undefined && String(tr.tube).trim() !== '';
+      const hasSavedFine = tr.fine !== undefined && String(tr.fine).trim() !== '';
+      const hasSavedUtility = tr.utility !== undefined && String(tr.utility).trim() !== '';
+      const nextTube = hasSavedTube
+        ? normalizeCoilOptionValue(tr.tube, materialUtilityConfig.tubeOptions)
+        : (normalizeCoilOptionValue(tr.mocRows?.tube?.moc ?? snap.tubeMaterial, materialUtilityConfig.tubeOptions) ||
+          (materialUtilityConfig.tubeOptions[0] || ''));
+      const nextFine = hasSavedFine
+        ? normalizeCoilOptionValue(tr.fine, materialUtilityConfig.fineOptions)
+        : (normalizeCoilOptionValue(tr.mocRows?.coilFins?.moc ?? snap.finMaterial, materialUtilityConfig.fineOptions) ||
+          (materialUtilityConfig.fineOptions[0] || ''));
+      const nextUtility = hasSavedUtility
+        ? (normalizeCoilOptionValue(tr.utility, materialUtilityConfig.utilityOptions) ||
+          (materialUtilityConfig.utilityOptions.length === 0 ? tr.utility : ''))
+        : (materialUtilityConfig.utilityOptions[0] || snap.utilityDefault || '');
+      const initialMoc = buildInitialMocState(source?.mocDefaults, tr.mocRows, activeTemplate);
+      if (materialUtilityConfig.hasTubeOptions) {
+        initialMoc.tube = { ...(initialMoc.tube || {}), moc: nextTube };
+      }
+      if (materialUtilityConfig.hasFineOptions) {
+        initialMoc.coilFins = { ...(initialMoc.coilFins || {}), moc: nextFine };
+      }
+
       setTestedDate(formatCertDateInput(reissueCertificateData.testedDate));
       setSourceUnitRef(snap.sourceUnitRef || '');
       setBatchNo(tr.batchNo || snap.batchNo || reissueCertificateData.workOrderNo || '');
       setCoilOrientation(tr.coilOrientation || '');
+      setTube(nextTube);
+      setFine(nextFine);
+      setUtility(nextUtility);
       setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, tr.inspectionRows, tr.inspectionRows, activeTemplate));
       setAirSide(buildInitialSideState(activeTemplate.airSideRows, source?.airSideDefaults, tr.airSide));
       setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source?.liquidSideDefaults, tr.liquidSide));
-      setMocRows(buildInitialMocState(source?.mocDefaults, tr.mocRows, activeTemplate));
+      setMocRows(initialMoc);
       setPreparedBy(tr.preparedBy || '');
       setCheckedBy(tr.checkedBy || '');
       setApprovedBy(tr.approvedBy || '');
@@ -272,33 +314,127 @@ const CoilTestCertificateModal = ({
     } else if (activeRequest) {
       const sp = activeRequest.specificationSnapshot || {};
       const qc = activeRequest.qcResults || {};
+      const hasSavedTube = sp.tube !== undefined && String(sp.tube).trim() !== '';
+      const hasSavedFine = sp.fine !== undefined && String(sp.fine).trim() !== '';
+      const hasSavedUtility = sp.utility !== undefined && String(sp.utility).trim() !== '';
+      const nextTube = hasSavedTube
+        ? normalizeCoilOptionValue(sp.tube, materialUtilityConfig.tubeOptions)
+        : (normalizeCoilOptionValue(sp.mocRows?.tube?.moc ?? source?.tubeDefault, materialUtilityConfig.tubeOptions) ||
+          (materialUtilityConfig.tubeOptions[0] || ''));
+      const nextFine = hasSavedFine
+        ? normalizeCoilOptionValue(sp.fine, materialUtilityConfig.fineOptions)
+        : (normalizeCoilOptionValue(sp.mocRows?.coilFins?.moc ?? source?.fineDefault, materialUtilityConfig.fineOptions) ||
+          (materialUtilityConfig.fineOptions[0] || ''));
+      const nextUtility = hasSavedUtility
+        ? (normalizeCoilOptionValue(sp.utility, materialUtilityConfig.utilityOptions) ||
+          (materialUtilityConfig.utilityOptions.length === 0 ? sp.utility : ''))
+        : (normalizeCoilOptionValue(source?.utilityDefault, materialUtilityConfig.utilityOptions) ||
+          materialUtilityConfig.utilityOptions[0] ||
+          source?.utilityDefault ||
+          '');
+      const initialMoc = buildInitialMocState(source?.mocDefaults, sp.mocRows, activeTemplate);
+      if (materialUtilityConfig.hasTubeOptions) {
+        initialMoc.tube = { ...(initialMoc.tube || {}), moc: nextTube };
+      }
+      if (materialUtilityConfig.hasFineOptions) {
+        initialMoc.coilFins = { ...(initialMoc.coilFins || {}), moc: nextFine };
+      }
+
       setTestedDate(formatCertDateInput(sp.testedDate));
       setSourceUnitRef(activeRequest.sourceUnitRef || (source?.isSerialized ? (source?.availableSourceUnits?.[0] || '') : ''));
       setBatchNo(sp.batchNo || source?.batchNo || source?.workOrderNo || '');
       setCoilOrientation(sp.coilOrientation || source?.coilOrientation || '');
+      setTube(nextTube);
+      setFine(nextFine);
+      setUtility(nextUtility);
       setInspectionRows(buildInitialInspectionState(source?.inspectionDefaults, sp.inspectionRows, qc.inspectionRows, activeTemplate));
       setAirSide(buildInitialSideState(activeTemplate.airSideRows, source?.airSideDefaults, sp.airSide));
       setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source?.liquidSideDefaults, sp.liquidSide));
-      setMocRows(buildInitialMocState(source?.mocDefaults, sp.mocRows, activeTemplate));
+      setMocRows(initialMoc);
       setPreparedBy(sp.preparedBy || '');
       setCheckedBy(sp.checkedBy || '');
       setApprovedBy(sp.approvedBy || '');
       setComments(sp.comments || '');
     } else if (source) {
+      const nextTube =
+        normalizeCoilOptionValue(source.tubeDefault || source.tubeMaterial, materialUtilityConfig.tubeOptions) ||
+        (materialUtilityConfig.tubeOptions[0] || '');
+      const nextFine =
+        normalizeCoilOptionValue(source.fineDefault || source.finMaterial, materialUtilityConfig.fineOptions) ||
+        (materialUtilityConfig.fineOptions[0] || '');
+      const nextUtility =
+        normalizeCoilOptionValue(source.utilityDefault, materialUtilityConfig.utilityOptions) ||
+        materialUtilityConfig.utilityOptions[0] ||
+        (materialUtilityConfig.utilityOptions.length === 0 ? (source.utilityDefault || '') : '');
+      const initialMoc = buildInitialMocState(source.mocDefaults, null, activeTemplate);
+      if (materialUtilityConfig.hasTubeOptions) {
+        initialMoc.tube = { ...(initialMoc.tube || {}), moc: nextTube };
+      } else {
+        initialMoc.tube = { ...(initialMoc.tube || {}), moc: '' };
+      }
+      if (materialUtilityConfig.hasFineOptions) {
+        initialMoc.coilFins = { ...(initialMoc.coilFins || {}), moc: nextFine };
+      } else {
+        initialMoc.coilFins = { ...(initialMoc.coilFins || {}), moc: '' };
+      }
+
       setTestedDate(formatCertDateInput());
       setSourceUnitRef(source.isSerialized ? (source.availableSourceUnits?.[0] || '') : '');
       setBatchNo(source.batchNo || source.workOrderNo || '');
       setCoilOrientation(source.coilOrientation || '');
+      setTube(nextTube);
+      setFine(nextFine);
+      setUtility(nextUtility);
       setInspectionRows(buildInitialInspectionState(source.inspectionDefaults, null, null, activeTemplate));
       setAirSide(buildInitialSideState(activeTemplate.airSideRows, source.airSideDefaults));
       setLiquidSide(buildInitialSideState(activeTemplate.liquidSideRows, source.liquidSideDefaults));
-      setMocRows(buildInitialMocState(source.mocDefaults, null, activeTemplate));
+      setMocRows(initialMoc);
       setPreparedBy('');
       setCheckedBy('');
       setApprovedBy('');
       setComments('');
     }
-  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest, activeTemplate]);
+  }, [isOpen, isReissue, reissueCertificateData, source, activeRequest, activeTemplate, materialUtilityConfig]);
+
+  // Clear incompatible Tube / Fine / Utility selections automatically if coil type changes
+  useEffect(() => {
+    if (!isOpen) return;
+    setTube((prev) => {
+      if (!materialUtilityConfig.hasTubeOptions) return '';
+      if (!prev) return '';
+      return normalizeCoilOptionValue(prev, materialUtilityConfig.tubeOptions);
+    });
+    setFine((prev) => {
+      if (!materialUtilityConfig.hasFineOptions) return '';
+      if (!prev) return '';
+      return normalizeCoilOptionValue(prev, materialUtilityConfig.fineOptions);
+    });
+    setUtility((prev) => {
+      if (!materialUtilityConfig.hasUtilityOptions) {
+        return prev && source?.utilityDefault && prev.toUpperCase() === String(source.utilityDefault).trim().toUpperCase()
+          ? prev
+          : '';
+      }
+      if (!prev) return '';
+      return normalizeCoilOptionValue(prev, materialUtilityConfig.utilityOptions);
+    });
+  }, [isOpen, materialUtilityConfig, source?.utilityDefault]);
+
+  const handleTubeChange = (val) => {
+    setTube(val);
+    setMocRows((prev) => ({
+      ...prev,
+      tube: { ...(prev.tube || {}), moc: val },
+    }));
+  };
+
+  const handleFineChange = (val) => {
+    setFine(val);
+    setMocRows((prev) => ({
+      ...prev,
+      coilFins: { ...(prev.coilFins || {}), moc: val },
+    }));
+  };
 
   const handleInspectionChange = (rowKey, field, val) => {
     setInspectionRows((prev) => ({
@@ -344,8 +480,12 @@ const CoilTestCertificateModal = ({
     const cleanMoc = {};
     for (const mr of activeTemplate.mocRows) {
       const entry = mocRows[mr.key] || {};
+      const syncedMoc =
+        mr.key === 'tube' && materialUtilityConfig.hasTubeOptions
+          ? tube
+          : (mr.key === 'coilFins' && materialUtilityConfig.hasFineOptions ? fine : entry.moc);
       cleanMoc[mr.key] = {
-        moc: String(entry.moc ?? '').trim(),
+        moc: String(syncedMoc ?? '').trim(),
         thickness: String(entry.thickness ?? '').trim(),
         uom: String(entry.uom ?? '').trim(),
       };
@@ -355,6 +495,10 @@ const CoilTestCertificateModal = ({
       testedDate,
       batchNo: batchNo.trim(),
       coilOrientation: coilOrientation.trim(),
+      templateFamily: materialUtilityConfig.templateFamily,
+      tube: materialUtilityConfig.hasTubeOptions ? tube.trim() : '',
+      fine: materialUtilityConfig.hasFineOptions ? fine.trim() : '',
+      utility: utility.trim(),
       inspectionRows: specInspection,
       airSide: cleanAir,
       liquidSide: cleanLiq,
@@ -379,6 +523,15 @@ const CoilTestCertificateModal = ({
     const ptSpec = reqRow ? String(inspectionRows[reqRow.key]?.specification || '').trim() : '';
     if (reqRow && !ptSpec) {
       return `Please enter Specification for ${reqRow.description} before sending to QC.`;
+    }
+    if (materialUtilityConfig.hasTubeOptions && !normalizeCoilOptionValue(tube, materialUtilityConfig.tubeOptions)) {
+      return 'Please select a valid Tube option.';
+    }
+    if (materialUtilityConfig.hasFineOptions && !normalizeCoilOptionValue(fine, materialUtilityConfig.fineOptions)) {
+      return 'Please select a valid Fine option.';
+    }
+    if (materialUtilityConfig.hasUtilityOptions && !normalizeCoilOptionValue(utility, materialUtilityConfig.utilityOptions)) {
+      return 'Please select a valid Utility option.';
     }
     return '';
   };
@@ -527,6 +680,18 @@ const CoilTestCertificateModal = ({
       setFormError('Please provide a reason for reissuing this Coil Test Certificate.');
       return;
     }
+    if (materialUtilityConfig.hasTubeOptions && !normalizeCoilOptionValue(tube, materialUtilityConfig.tubeOptions)) {
+      setFormError('Please select a valid Tube option.');
+      return;
+    }
+    if (materialUtilityConfig.hasFineOptions && !normalizeCoilOptionValue(fine, materialUtilityConfig.fineOptions)) {
+      setFormError('Please select a valid Fine option.');
+      return;
+    }
+    if (materialUtilityConfig.hasUtilityOptions && !normalizeCoilOptionValue(utility, materialUtilityConfig.utilityOptions)) {
+      setFormError('Please select a valid Utility option.');
+      return;
+    }
 
     try {
       const cleanInspection = {};
@@ -545,6 +710,10 @@ const CoilTestCertificateModal = ({
         workOrderId: reissueCertificateData.workOrder?._id || reissueCertificateData.workOrder,
         testedDate,
         testResults: {
+          templateFamily: specBase.templateFamily,
+          tube: specBase.tube,
+          fine: specBase.fine,
+          utility: specBase.utility,
           batchNo: specBase.batchNo,
           coilOrientation: specBase.coilOrientation,
           inspectionRows: cleanInspection,
@@ -753,6 +922,7 @@ const CoilTestCertificateModal = ({
               <SourceSpecRow label="Quantity" value={source.quantityDisplay} />
               <SourceSpecRow label="AHU Name" value={source.ahuName || source.itemName} />
               <SourceSpecRow label="Work Order No." value={source.workOrderNo} mono />
+              <SourceSpecRow label="Template Family" value={`${materialUtilityConfig.templateFamilyLabel} TEMPLATE`} />
             </div>
           </div>
 
@@ -798,6 +968,69 @@ const CoilTestCertificateModal = ({
                   <option key={opt} value={opt}>{opt}</option>
                 ))}
               </Select>
+            </FormField>
+
+            <FormField label="Tube" required={materialUtilityConfig.hasTubeOptions}>
+              {materialUtilityConfig.hasTubeOptions ? (
+                <Select
+                  value={tube}
+                  onChange={(e) => handleTubeChange(e.target.value)}
+                  disabled={isReviewMode}
+                  data-coil-select="tube"
+                  required
+                >
+                  <option value="">-- Select Tube --</option>
+                  {materialUtilityConfig.tubeOptions.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </Select>
+              ) : (
+                <Select value="-" disabled data-coil-select="tube" aria-label="Tube">
+                  <option value="-">- (Not Configured)</option>
+                </Select>
+              )}
+            </FormField>
+
+            <FormField label="Fine" required={materialUtilityConfig.hasFineOptions}>
+              {materialUtilityConfig.hasFineOptions ? (
+                <Select
+                  value={fine}
+                  onChange={(e) => handleFineChange(e.target.value)}
+                  disabled={isReviewMode}
+                  data-coil-select="fine"
+                  required
+                >
+                  <option value="">-- Select Fine --</option>
+                  {materialUtilityConfig.fineOptions.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </Select>
+              ) : (
+                <Select value="-" disabled data-coil-select="fine" aria-label="Fine">
+                  <option value="-">- (Not Configured)</option>
+                </Select>
+              )}
+            </FormField>
+
+            <FormField label="Utility" required={materialUtilityConfig.hasUtilityOptions}>
+              {materialUtilityConfig.hasUtilityOptions ? (
+                <Select
+                  value={utility}
+                  onChange={(e) => setUtility(e.target.value)}
+                  disabled={isReviewMode}
+                  data-coil-select="utility"
+                  required
+                >
+                  <option value="">-- Select Utility --</option>
+                  {materialUtilityConfig.utilityOptions.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </Select>
+              ) : (
+                <Select value={utility || '-'} disabled data-coil-select="utility" aria-label="Utility">
+                  <option value={utility || '-'}>{utility || '- (Follows Business Config)'}</option>
+                </Select>
+              )}
             </FormField>
 
             {source.isSerialized && !isReissue && !activeRequest && source.serialNumbers?.length > 0 && (
@@ -993,9 +1226,14 @@ const CoilTestCertificateModal = ({
                 {activeTemplate.liquidSideTitle || 'Liquid Side Information'}
               </div>
               <div className="p-3 space-y-2">
-                {activeTemplate.liquidSideRows.map((r) => (
+                {activeTemplate.liquidSideRows.map((r, idx) => {
+                  const rowLabel =
+                    idx === 0 && r.key === 'liquidTypePercent' && utility
+                      ? `Liquid Type: ${utility}`
+                      : r.label;
+                  return (
                   <div key={r.key} className="grid grid-cols-12 items-center gap-2 text-xs">
-                    <div className="col-span-6 font-medium text-slate-700">{r.label}</div>
+                    <div className="col-span-6 font-medium text-slate-700">{rowLabel}</div>
                     <div className="col-span-4">
                       <Input
                         value={liquidSide[r.key] || ''}
@@ -1010,7 +1248,8 @@ const CoilTestCertificateModal = ({
                       {r.uom || '—'}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1039,17 +1278,27 @@ const CoilTestCertificateModal = ({
                 <tbody className="divide-y divide-slate-100">
                   {activeTemplate.mocRows.map((mr) => {
                     const entry = mocRows[mr.key] || {};
+                    const isControlledByDropdown =
+                      (mr.key === 'tube' && materialUtilityConfig.hasTubeOptions) ||
+                      (mr.key === 'coilFins' && materialUtilityConfig.hasFineOptions) ||
+                      ((mr.key === 'tube' || mr.key === 'coilFins') && materialUtilityConfig.coilTypeKey === 'DY');
+                    const displayMocValue =
+                      mr.key === 'tube'
+                        ? (materialUtilityConfig.hasTubeOptions ? tube : (materialUtilityConfig.coilTypeKey === 'DY' ? '-' : entry.moc || ''))
+                        : (mr.key === 'coilFins'
+                          ? (materialUtilityConfig.hasFineOptions ? fine : (materialUtilityConfig.coilTypeKey === 'DY' ? '-' : entry.moc || ''))
+                          : (entry.moc || ''));
                     return (
                       <tr key={mr.key}>
                         <td className="py-1.5 px-2 font-semibold text-slate-800">{mr.description}</td>
                         <td className="py-1.5 px-2">
                           <Input
-                            value={entry.moc || ''}
+                            value={displayMocValue}
                             onChange={(e) => handleMocChange(mr.key, 'moc', e.target.value)}
                             placeholder="MOC"
-                            disabled={isReviewMode}
-                            readOnly={isReviewMode}
-                            className="h-8 text-xs"
+                            disabled={isReviewMode || isControlledByDropdown}
+                            readOnly={isReviewMode || isControlledByDropdown}
+                            className={`h-8 text-xs ${isControlledByDropdown ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : ''}`}
                           />
                         </td>
                         <td className="py-1.5 px-2">

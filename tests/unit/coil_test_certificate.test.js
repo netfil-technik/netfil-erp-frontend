@@ -967,4 +967,138 @@ describe("Coil Test Certificate - Frontend", () => {
     assert.match(detTxt, /Steam Mass Flow \(kg\/hr\)/);
     assert.equal(detTxt.includes("U Bend Height"), false);
   });
+
+  test("8. CoilTestCertificateModal enforces 2 template families, dynamic Tube/Fine/Utility dropdowns, DY disabled state & coil-type clearing", async () => {
+    assert.equal(certificateTypes.getCoilTemplateFamily("CHW"), "CHW");
+    assert.equal(certificateTypes.getCoilTemplateFamily("BRINE"), "CHW");
+    assert.equal(certificateTypes.getCoilTemplateFamily("BRIAN"), "CHW");
+    assert.equal(certificateTypes.getCoilTemplateFamily("DY"), "CHW");
+    assert.equal(certificateTypes.getCoilTemplateFamily("THERMIC_FLUID"), "STEAM");
+    assert.equal(certificateTypes.getCoilTemplateFamily("STEAM"), "STEAM");
+    assert.equal(certificateTypes.getCoilTemplateFamily("HOT_WATER"), "STEAM");
+
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("THERMIC_FLUID").tubeOptions, ["SS"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("THERMIC_FLUID").fineOptions, ["SS"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("THERMIC_FLUID").utilityOptions, ["THERMIC"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("STEAM").fineOptions, ["ALUMINIUM", "SS WIRE"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("HOT_WATER").utilityOptions, ["HOT"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("BRINE").fineOptions, ["ALUMINIUM", "SS PLATE"]);
+    assert.deepEqual(certificateTypes.getCoilMaterialUtilityConfig("DY").tubeOptions, []);
+
+    const hooks = createHooks();
+    const { React } = hooks;
+    const ui = makeUiStubs(React);
+    let savedDraftBody = null;
+    let activeCoilCode = "STEAM";
+
+    const buildPrefill = (code) => ({
+      prefill: {
+        workOrderId: "wo1",
+        workOrderItemId: "item1",
+        workOrderNo: "WO-000110",
+        customerName: "Apex Cleanrooms",
+        ahuName: "AHU-110",
+        ahuCoilAssignmentId: `assign-${code}`,
+        coilTypeCode: code,
+        coilDescription: `${code} Coil`,
+        quantityDisplay: "01 No.",
+        templateCode: code === "CHW" || code === "BRINE" || code === "DY" ? "CHW" : "STEAM",
+        inspectionDefaults: { pressureTest: "145 PSI" },
+        airSideDefaults: {},
+        liquidSideDefaults: {},
+        mocDefaults: {},
+        serialNumbers: [],
+        isSerialized: false,
+      },
+    });
+
+    const modalMod = await compileJsxModule("src/pages/certificates/CoilTestCertificateModal.jsx", (id) => {
+      if (id === "react") return { ...React, default: React };
+      if (id === "lucide-react") return iconStub;
+      if (id.includes("AuthContext")) return { useAuth: () => ({ hasPermission: () => true }) };
+      if (id.includes("certificateTypes")) return certificateTypes;
+      if (id.includes("components/ui/Modal")) return { __esModule: true, default: ui.Modal };
+      if (id.includes("components/ui/Button")) return { __esModule: true, default: ui.Button };
+      if (id.includes("components/ui/StatusBadge")) return { __esModule: true, default: ui.StatusBadge };
+      if (id.includes("components/ui/Alert")) return { __esModule: true, default: ui.Alert };
+      if (id.includes("components/ui/FormField")) return { __esModule: true, ...ui };
+      if (id.includes("certificatesApi")) {
+        return {
+          useGetCertificatePrefillQuery: () => ({ data: buildPrefill(activeCoilCode), isLoading: false, error: null, refetch: () => {} }),
+          useSaveCoilInspectionDraftMutation: () => [
+            (body) => {
+              savedDraftBody = body;
+              return { unwrap: async () => ({ inspectionRequest: { _id: "req-110", status: "DRAFT" } }) };
+            },
+            { isLoading: false },
+          ],
+          useSendCoilInspectionToQcMutation: () => [async () => ({}), { isLoading: false }],
+          useGenerateCertificateMutation: () => [async () => ({}), { isLoading: false }],
+          useReissueCertificateMutation: () => [async () => ({}), { isLoading: false }],
+        };
+      }
+      return () => null;
+    });
+
+    const CoilTestCertificateModal = modalMod.default;
+    const renderModal = () => {
+      hooks.reset();
+      return CoilTestCertificateModal({
+        isOpen: true,
+        onClose: () => {},
+        workOrderId: "wo1",
+        workOrderItemId: "item1",
+        ahuCoilAssignmentId: `assign-${activeCoilCode}`,
+        coilTypeCode: activeCoilCode,
+        onSuccess: () => {},
+      });
+    };
+
+    // 1. STEAM shows STEAM COIL TEMPLATE + Tube (COPPER, SS), Fine (ALUMINIUM, SS WIRE), Utility (STEAM)
+    let tree = renderModal();
+    tree = renderModal();
+    assert.match(textContent(tree), /STEAM COIL TEMPLATE/);
+    const steamTubeSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "tube")[0];
+    const steamFineSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "fine")[0];
+    const steamUtilSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "utility")[0];
+    assert.deepEqual(
+      collectNodes(steamFineSel, (n) => n.type === "option" && n.props?.value !== "").map((o) => o.props.value),
+      ["ALUMINIUM", "SS WIRE"]
+    );
+    assert.equal(steamUtilSel.props.value, "STEAM");
+    steamTubeSel.props.onChange({ target: { value: "SS" } });
+    steamFineSel.props.onChange({ target: { value: "SS WIRE" } });
+    tree = renderModal();
+
+    await collectNodes(tree, (n) => n.type === "button" && textContent(n).includes("Save Draft"))[0].props.onClick();
+    assert.equal(savedDraftBody.templateFamily, "STEAM");
+    assert.equal(savedDraftBody.tube, "SS");
+    assert.equal(savedDraftBody.fine, "SS WIRE");
+    assert.equal(savedDraftBody.utility, "STEAM");
+    assert.equal(savedDraftBody.mocRows.tube.moc, "SS");
+    assert.equal(savedDraftBody.mocRows.coilFins.moc, "SS WIRE");
+
+    // 2. Switching to CHW clears incompatible SS WIRE / STEAM values cleanly and renders CHW options
+    activeCoilCode = "CHW";
+    tree = renderModal();
+    tree = renderModal();
+    assert.match(textContent(tree), /CHW TEMPLATE/);
+    const chwFineSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "fine")[0];
+    assert.deepEqual(
+      collectNodes(chwFineSel, (n) => n.type === "option" && n.props?.value !== "").map((o) => o.props.value),
+      ["ALUMINIUM", "SS PLATE"]
+    );
+    assert.equal(chwFineSel.props.value, "ALUMINIUM");
+
+    // 3. DY gracefully disables Tube, Fine, and Utility with "-"
+    activeCoilCode = "DY";
+    tree = renderModal();
+    tree = renderModal();
+    const dyTubeSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "tube")[0];
+    const dyFineSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "fine")[0];
+    const dyUtilSel = collectNodes(tree, (n) => n.type === "select" && n.props?.["data-coil-select"] === "utility")[0];
+    assert.equal(dyTubeSel.props.disabled, true);
+    assert.equal(dyFineSel.props.disabled, true);
+    assert.equal(dyUtilSel.props.disabled, true);
+  });
 });

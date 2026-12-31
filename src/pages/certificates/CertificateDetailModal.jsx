@@ -179,6 +179,10 @@ const CertificateDetailModal = ({
                   <DetailCell label="Coil Orientation" value={tr.coilOrientation} />
                   <DetailCell label="Sr.No." value={cert.serialNumber} mono />
                   <DetailCell label="AHU Name" value={src.ahuName || src.itemName} />
+                  <DetailCell label="Template Family" value={tr.templateFamily || src.templateFamily || coilTemplate.templateFamily} />
+                  <DetailCell label="Tube" value={tr.tube || tr?.mocRows?.tube?.moc || src.tubeMaterial} />
+                  <DetailCell label="Fine" value={tr.fine || tr?.mocRows?.coilFins?.moc || src.finMaterial} />
+                  <DetailCell label="Utility" value={tr.utility} />
                 </div>
               </div>
 
@@ -245,13 +249,19 @@ const CertificateDetailModal = ({
                     {coilTemplate.liquidSideTitle || 'Liquid Side Information'}
                   </h4>
                   <div className="grid grid-cols-2 gap-2">
-                    {coilTemplate.liquidSideRows.map((r) => (
+                    {coilTemplate.liquidSideRows.map((r, idx) => {
+                      const label =
+                        idx === 0 && r.key === 'liquidTypePercent' && tr?.utility
+                          ? `Liquid Type: ${tr.utility}`
+                          : r.label;
+                      return (
                       <DetailCell
                         key={r.key}
-                        label={r.uom ? `${r.label} (${r.uom})` : r.label}
+                        label={r.uom ? `${label} (${r.uom})` : label}
                         value={tr?.liquidSide?.[r.key]}
                       />
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
