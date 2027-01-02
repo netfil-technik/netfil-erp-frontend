@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   useGetPurchaseOrderByIdQuery,
   useCreatePurchaseOrderMutation,
@@ -8,8 +8,20 @@ import {
   useLazyGetPurchaseRequisitionByIdQuery,
   useGetPurchaseEnquiriesQuery,
   useLazyGetPurchaseEnquiryByIdQuery,
+  useLazyGetPurchaseEnquiryPricingForPOQuery,
 } from '../../features/purchase/purchaseApi';
-import { useGetClientsQuery, useGetUOMsQuery } from '../../features/masterData/masterDataApi';
+import {
+  resolveCatalogApprovedPrice,
+  calculatePurchaseOrderSummary,
+  formatOrderMoney,
+  getCurrencySymbol,
+} from '../../utils/purchaseOrderPricing';
+import { useGetClientsQuery, useGetUOMsQuery, useGetTermsQuery } from '../../features/masterData/masterDataApi';
+import {
+  groupActiveTermsByType,
+  buildMasterTermSelectOptions,
+  formatMasterTermValue,
+} from '../terms/termConstants';
 import { useGetSuppliersQuery } from '../../features/suppliers/suppliersApi';
 import { useGetDepartmentsQuery } from '../../features/departments/departmentsApi';
 import { useGetItemsQuery } from '../../features/products/productsApi';
@@ -50,10 +62,13 @@ const PO_TYPE_OPTIONS = [
 const PurchaseOrderForm = () => {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [searchParams] = useSearchParams ? useSearchParams() : [new URLSearchParams()];
+  const preselectedEnquiryId = searchParams?.get ? (searchParams.get('enquiryId') || '') : '';
   const isEditMode = !!id;
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pricingWarning, setPricingWarning] = useState('');
   const [success, setSuccess] = useState('');
 
   // Master Data Dropdowns via RTK Query
@@ -61,11 +76,19 @@ const PurchaseOrderForm = () => {
   const [getPRById] = useLazyGetPurchaseRequisitionByIdQuery();
   const { data: peRes } = useGetPurchaseEnquiriesQuery({ limit: 100 });
   const [getPEById] = useLazyGetPurchaseEnquiryByIdQuery();
+  const [getPEPricing] = useLazyGetPurchaseEnquiryPricingForPOQuery();
   const { data: supplierRes } = useGetSuppliersQuery({ limit: 200, status: 'active', approvalStatus: 'APPROVED' });
   const { data: clientRes } = useGetClientsQuery({ partyType: 'SUPPLIER', status: 'active', limit: 200 });
   const { data: deptRes } = useGetDepartmentsQuery();
   const { data: itemRes } = useGetItemsQuery({ limit: 1000 });
   const { data: uomRes } = useGetUOMsQuery();
+  const { data: termsRes } = useGetTermsQuery({ isActive: 'true' });
+
+  const {
+    deliveryTermsList,
+    paymentTermsList,
+    deliveryRequirementTermsList,
+  } = useMemo(() => groupActiveTermsByType(termsRes), [termsRes]);
 
   const approvedPrs = useMemo(() => {
     return prRes?.purchaseRequisitions || prRes?.requisitions || [];
@@ -85,6 +108,11 @@ const PurchaseOrderForm = () => {
         _id: s._id,
         supplierName: s.supplierName || s.legalName,
         supplierCode: s.supplierCode,
+        address: [s.address, s.city, s.state, s.pincode, s.country].filter(Boolean).join(', '),
+        contactPerson: s.contactPerson || '',
+        phone: s.phone || s.alternatePhone || '',
+        email: s.email || '',
+        gstin: s.gstin || '',
         status: s.status,
       })),
       ...partyList
@@ -93,6 +121,11 @@ const PurchaseOrderForm = () => {
           _id: p._id,
           supplierName: p.companyName,
           supplierCode: p.partyCode,
+          address: [p.address, p.addressLine2, p.city, p.state, p.pincode, p.country].filter(Boolean).join(', '),
+          contactPerson: p.contactPerson || '',
+          phone: p.mobile || '',
+          email: p.email || '',
+          gstin: p.gstNumber || p.gstin || '',
           status: p.status,
         })),
     ];
@@ -145,12 +178,41 @@ const PurchaseOrderForm = () => {
     return d.toISOString().split('T')[0];
   });
   const [deliveryLocation, setDeliveryLocation] = useState('');
+  const [deliveryTerm, setDeliveryTerm] = useState('');
+  const [deliveryTermSnapshot, setDeliveryTermSnapshot] = useState(null);
+  const [paymentTerm, setPaymentTerm] = useState('');
+  const [paymentTermSnapshot, setPaymentTermSnapshot] = useState(null);
+  const [deliveryRequirement, setDeliveryRequirement] = useState('');
+  const [deliveryRequirementSnapshot, setDeliveryRequirementSnapshot] = useState(null);
   const [paymentTerms, setPaymentTerms] = useState('');
   const [deliveryTerms, setDeliveryTerms] = useState('');
+  const [deliveryRequirements, setDeliveryRequirements] = useState('');
+  const [supplierDetails, setSupplierDetails] = useState(null);
   const [freight, setFreight] = useState(0);
   const [otherCharges, setOtherCharges] = useState(0);
   const [remarks, setRemarks] = useState('');
   const [poStatus, setPoStatus] = useState('DRAFT');
+
+  const deliveryTermOptions = useMemo(
+    () => buildMasterTermSelectOptions(deliveryTermsList, deliveryTerm, deliveryTermSnapshot, deliveryTerms),
+    [deliveryTermsList, deliveryTerm, deliveryTermSnapshot, deliveryTerms]
+  );
+
+  const paymentTermOptions = useMemo(
+    () => buildMasterTermSelectOptions(paymentTermsList, paymentTerm, paymentTermSnapshot, paymentTerms),
+    [paymentTermsList, paymentTerm, paymentTermSnapshot, paymentTerms]
+  );
+
+  const deliveryRequirementOptions = useMemo(
+    () =>
+      buildMasterTermSelectOptions(
+        deliveryRequirementTermsList,
+        deliveryRequirement,
+        deliveryRequirementSnapshot,
+        deliveryRequirements
+      ),
+    [deliveryRequirementTermsList, deliveryRequirement, deliveryRequirementSnapshot, deliveryRequirements]
+  );
 
   // Form Line Items State
   const [lineItems, setLineItems] = useState([
@@ -158,13 +220,20 @@ const PurchaseOrderForm = () => {
       item: '',
       itemCode: '',
       itemName: '',
+      hsnCode: '',
       requestedQuantity: 1, // alias for UI input
       quantity: 1,
       uom: '',
       uomCode: '',
-      unitRate: 0,
+      unitRate: '',
+      discountPercentage: 0,
       discount: 0,
       taxRate: 0,
+      hasApprovedPrice: false,
+      priceSource: 'MANUAL',
+      approvedUnitPriceSnapshot: null,
+      priceApprovalStatus: 'NOT_SUBMITTED',
+      unavailableReason: '',
       requiredDate: '',
       specification: '',
       remarks: ''
@@ -190,29 +259,66 @@ const PurchaseOrderForm = () => {
       setExchangeRate(po.exchangeRate || 1);
       setExpectedDeliveryDate(po.expectedDeliveryDate ? new Date(po.expectedDeliveryDate).toISOString().split('T')[0] : '');
       setDeliveryLocation(po.deliveryLocation || '');
+      setDeliveryTerm(po.deliveryTerm?._id || po.deliveryTerm || po.deliveryTermSnapshot?.termId || '');
+      setDeliveryTermSnapshot(po.deliveryTermSnapshot || null);
+      setPaymentTerm(po.paymentTerm?._id || po.paymentTerm || po.paymentTermSnapshot?.termId || '');
+      setPaymentTermSnapshot(po.paymentTermSnapshot || null);
+      setDeliveryRequirement(
+        po.deliveryRequirement?._id || po.deliveryRequirement || po.deliveryRequirementSnapshot?.termId || ''
+      );
+      setDeliveryRequirementSnapshot(po.deliveryRequirementSnapshot || null);
       setPaymentTerms(po.paymentTerms || '');
       setDeliveryTerms(po.deliveryTerms || '');
+      setDeliveryRequirements(po.deliveryRequirements || '');
+      setSupplierDetails({
+        supplierName: po.supplierNameSnapshot || po.supplier?.supplierName || po.supplier?.companyName || '',
+        supplierCode: po.supplierCodeSnapshot || po.supplier?.supplierCode || po.supplier?.partyCode || '',
+        supplierAddress: po.supplierAddressSnapshot || po.supplier?.address || '',
+        supplierContactPerson: po.supplierContactPersonSnapshot || po.supplier?.contactPerson || '',
+        supplierPhone: po.supplierPhoneSnapshot || po.supplier?.phone || po.supplier?.mobile || '',
+        supplierEmail: po.supplierEmailSnapshot || po.supplier?.email || '',
+        supplierGstin: po.supplierGstinSnapshot || po.supplier?.gstin || po.supplier?.gstNumber || '',
+      });
       setFreight(po.freight || 0);
       setOtherCharges(po.otherCharges || 0);
       setRemarks(po.remarks || '');
 
       if (Array.isArray(po.items) && po.items.length > 0) {
         setLineItems(
-          po.items.map((i) => ({
-            item: i.item?._id || i.item || '',
-            itemCode: i.itemCodeSnapshot || i.item?.itemCode || '',
-            itemName: i.itemNameSnapshot || i.item?.itemName || '',
-            quantity: i.quantity || 1,
-            requestedQuantity: i.quantity || 1,
-            uom: i.uom?._id || i.uom || '',
-            uomCode: i.uomCodeSnapshot || i.uom?.uomCode || '',
-            unitRate: i.unitRate || 0,
-            discount: i.discount || 0,
-            taxRate: i.taxRate || 0,
-            requiredDate: i.requiredDate ? new Date(i.requiredDate).toISOString().split('T')[0] : '',
-            specification: i.specification || '',
-            remarks: i.remarks || ''
-          }))
+          po.items.map((i) => {
+            const qty = Number(i.quantity) || 1;
+            const rate = Number(i.unitRate) || 0;
+            const gross = i.grossAmount !== undefined ? Number(i.grossAmount) : qty * rate;
+            const resolvedPct =
+              i.discountPercentage !== undefined && i.discountPercentage !== null
+                ? Number(i.discountPercentage)
+                : gross > 0 && Number(i.discount) > 0
+                  ? Math.round(((Number(i.discount) / gross) * 100 + Number.EPSILON) * 100) / 100
+                  : 0;
+
+            return {
+              item: i.item?._id || i.item || '',
+              itemCode: i.itemCodeSnapshot || i.item?.itemCode || '',
+              itemName: i.itemNameSnapshot || i.item?.itemName || '',
+              hsnCode: i.hsnCodeSnapshot || i.item?.hsnCode || '',
+              quantity: qty,
+              requestedQuantity: qty,
+              uom: i.uom?._id || i.uom || '',
+              uomCode: i.uomCodeSnapshot || i.uom?.uomCode || '',
+              unitRate: rate,
+              discountPercentage: resolvedPct,
+              discount: i.discountAmount ?? i.discount ?? 0,
+              taxRate: i.taxRate || 0,
+              hasApprovedPrice: i.priceSource === 'APPROVED_CATALOG',
+              priceSource: i.priceSource || 'MANUAL',
+              approvedUnitPriceSnapshot: i.approvedUnitPriceSnapshot ?? null,
+              priceApprovalStatus: i.item?.priceApprovalStatus || 'NOT_SUBMITTED',
+              unavailableReason: '',
+              requiredDate: i.requiredDate ? new Date(i.requiredDate).toISOString().split('T')[0] : '',
+              specification: i.specification || '',
+              remarks: i.remarks || ''
+            };
+          })
         );
       }
     }
@@ -235,24 +341,44 @@ const PurchaseOrderForm = () => {
         if (deptId) setDepartment(deptId);
 
         if (Array.isArray(fullPR.items) && fullPR.items.length > 0) {
+          const warnings = [];
           setLineItems(
-            fullPR.items.map((i) => ({
-              item: i.item?._id || i.item || '',
-              itemCode: i.itemCode || i.item?.itemCode || '',
-              itemName: i.itemName || i.item?.itemName || '',
-              quantity: i.requestedQuantity || 1,
-              requestedQuantity: i.requestedQuantity || 1,
-              uom: i.uom?._id || i.uom || '',
-              uomCode: i.uomCode || i.uom?.uomCode || '',
-              unitRate: 0,
-              discount: 0,
-              taxRate: 0,
-              requiredDate: i.requiredDate
-                ? new Date(i.requiredDate).toISOString().split('T')[0]
-                : (fullPR.requiredDate ? new Date(fullPR.requiredDate).toISOString().split('T')[0] : ''),
-              specification: i.specification || '',
-              remarks: i.remarks || ''
-            }))
+            fullPR.items.map((i) => {
+              const masterItem = i.item && typeof i.item === 'object' ? i.item : itemsList.find((it) => it._id === i.item);
+              const approved = resolveCatalogApprovedPrice(masterItem);
+              if (masterItem && !approved.hasApprovedPrice) {
+                warnings.push(`${i.itemCode || masterItem.itemCode || 'Item'}: ${approved.unavailableReason}`);
+              }
+              return {
+                item: i.item?._id || i.item || '',
+                itemCode: i.itemCode || masterItem?.itemCode || '',
+                itemName: i.itemName || masterItem?.itemName || '',
+                hsnCode: i.hsnCode || masterItem?.hsnCode || '',
+                quantity: i.requestedQuantity || 1,
+                requestedQuantity: i.requestedQuantity || 1,
+                uom: i.uom?._id || i.uom || '',
+                uomCode: i.uomCode || i.uom?.uomCode || '',
+                unitRate: approved.hasApprovedPrice ? approved.approvedUnitPrice : '',
+                discountPercentage: 0,
+                discount: 0,
+                taxRate: 0,
+                hasApprovedPrice: approved.hasApprovedPrice,
+                priceSource: approved.hasApprovedPrice ? 'APPROVED_CATALOG' : 'MANUAL',
+                approvedUnitPriceSnapshot: approved.approvedUnitPrice,
+                priceApprovalStatus: approved.priceApprovalStatus,
+                unavailableReason: approved.unavailableReason,
+                requiredDate: i.requiredDate
+                  ? new Date(i.requiredDate).toISOString().split('T')[0]
+                  : (fullPR.requiredDate ? new Date(fullPR.requiredDate).toISOString().split('T')[0] : ''),
+                specification: i.specification || '',
+                remarks: i.remarks || ''
+              };
+            })
+          );
+          setPricingWarning(
+            warnings.length > 0
+              ? `Approved catalog price unavailable for ${warnings.length} item(s). Pending or rejected prices cannot be used for automatic pricing: ${warnings.join(' | ')}`
+              : ''
           );
         }
       }
@@ -261,55 +387,192 @@ const PurchaseOrderForm = () => {
     }
   };
 
-  // Handle PE Selection
-  const handlePEChange = async (peId) => {
+  // Auto-load Purchase Enquiry if navigated with ?enquiryId=...
+  useEffect(() => {
+    if (!isEditMode && preselectedEnquiryId && !purchaseEnquiry) {
+      handlePEChange(preselectedEnquiryId);
+    }
+  }, [isEditMode, preselectedEnquiryId]);
+
+  // Handle PE Selection (always fetches latest approved catalog prices, terms, supplier & item details from backend)
+  const handlePEChange = async (peId, { preserveEnteredDiscountAndQty = false } = {}) => {
     setPurchaseEnquiry(peId);
+    setPricingWarning('');
     if (!peId) return;
 
     try {
-      let fullPE = eligiblePes.find((p) => p._id === peId);
-      if (!fullPE || !fullPE.items || fullPE.items.length === 0) {
-        const res = await getPEById(peId).unwrap();
-        if (res?.purchaseEnquiry) fullPE = res.purchaseEnquiry;
+      let fullPE = null;
+      let pricingItems = [];
+      let unpricedItems = [];
+      let fetchedSupplierDetails = null;
+      let commercialTerms = null;
+
+      try {
+        const pricingRes = await getPEPricing(peId, false).unwrap();
+        fullPE = pricingRes?.purchaseEnquiry || null;
+        pricingItems = Array.isArray(pricingRes?.pricingItems) ? pricingRes.pricingItems : [];
+        unpricedItems = Array.isArray(pricingRes?.unpricedItems) ? pricingRes.unpricedItems : [];
+        fetchedSupplierDetails = pricingRes?.supplierDetails || null;
+        commercialTerms = pricingRes?.commercialTerms || null;
+      } catch (pricingErr) {
+        const res = await getPEById(peId, false).unwrap();
+        if (res?.purchaseEnquiry) {
+          fullPE = res.purchaseEnquiry;
+          pricingItems = (fullPE.items || []).map((i) => {
+            const masterObj = typeof i.item === 'object' ? i.item : null;
+            const liveApproved = resolveCatalogApprovedPrice(masterObj);
+            const hasSavedPePrice =
+              i.priceSource === 'APPROVED_CATALOG' &&
+              i.approvedUnitPrice !== null &&
+              i.approvedUnitPrice !== undefined;
+            const resolvedApproved = hasSavedPePrice
+              ? {
+                  hasApprovedPrice: true,
+                  approvedUnitPrice: i.approvedUnitPrice,
+                  approvedCurrency: i.priceCurrency || liveApproved.approvedCurrency || 'INR',
+                  priceApprovalStatus: 'APPROVED',
+                  unavailableReason: '',
+                }
+              : liveApproved;
+            if (!resolvedApproved.hasApprovedPrice) {
+              unpricedItems.push({
+                item: i.item?._id || i.item || '',
+                itemCode: i.itemCode || masterObj?.itemCode || '',
+                itemName: i.itemName || masterObj?.itemName || '',
+                priceApprovalStatus: resolvedApproved.priceApprovalStatus,
+                reason: resolvedApproved.unavailableReason,
+              });
+            }
+            return {
+              item: i.item?._id || i.item || '',
+              itemCode: i.itemCode || masterObj?.itemCode || '',
+              itemName: i.itemName || masterObj?.itemName || '',
+              hsnCode: i.hsnCode || masterObj?.hsnCode || '',
+              quantity: i.requestedQuantity || 1,
+              uom: i.uom?._id || i.uom || '',
+              uomCode: i.uomCode || i.uom?.uomCode || '',
+              discountPercentage: Number(i.discountPercentage) || 0,
+              taxRate: Number(i.taxRate) || 0,
+              specification: i.specification || '',
+              requiredDate: i.requiredDate || null,
+              remarks: i.remarks || '',
+              ...resolvedApproved,
+            };
+          });
+        }
       }
 
       if (fullPE) {
         const supId = typeof fullPE.supplier === 'object' ? fullPE.supplier._id : fullPE.supplier;
-        if (supId) setSupplier(supId);
-
         const deptId = typeof fullPE.department === 'object' ? fullPE.department._id : fullPE.department;
+        if (!supId || !deptId || pricingItems.length === 0) {
+          setError('Selected Purchase Enquiry is missing mandatory supplier, department, or line items and cannot be transferred automatically.');
+          return;
+        }
+        if (supId) setSupplier(supId);
         if (deptId) setDepartment(deptId);
+
+        if (fetchedSupplierDetails) {
+          setSupplierDetails(fetchedSupplierDetails);
+        }
 
         if (fullPE.purchaseRequisition) {
           const prId = typeof fullPE.purchaseRequisition === 'object' ? fullPE.purchaseRequisition._id : fullPE.purchaseRequisition;
           setPurchaseRequisition(prId);
         }
 
-        if (fullPE.paymentTerms) setPaymentTerms(fullPE.paymentTerms);
-        if (fullPE.deliveryTerms) setDeliveryTerms(fullPE.deliveryTerms);
+        const delTerm = commercialTerms?.deliveryTerm || {
+          termRef: fullPE.deliveryTerm?._id || fullPE.deliveryTerm || fullPE.deliveryTermSnapshot?.termId || '',
+          snapshot: fullPE.deliveryTermSnapshot || null,
+          textValue: fullPE.deliveryTerms || '',
+        };
+        const payTerm = commercialTerms?.paymentTerm || {
+          termRef: fullPE.paymentTerm?._id || fullPE.paymentTerm || fullPE.paymentTermSnapshot?.termId || '',
+          snapshot: fullPE.paymentTermSnapshot || null,
+          textValue: fullPE.paymentTerms || '',
+        };
+        const delReq = commercialTerms?.deliveryRequirement || {
+          termRef:
+            fullPE.deliveryRequirement?._id ||
+            fullPE.deliveryRequirement ||
+            fullPE.deliveryRequirementSnapshot?.termId ||
+            '',
+          snapshot: fullPE.deliveryRequirementSnapshot || null,
+          textValue: fullPE.deliveryRequirements || '',
+        };
 
-        if (Array.isArray(fullPE.items) && fullPE.items.length > 0) {
-          setLineItems(
-            fullPE.items.map((i) => ({
-              item: i.item?._id || i.item || '',
-              itemCode: i.itemCode || i.item?.itemCode || '',
-              itemName: i.itemName || i.item?.itemName || '',
-              quantity: i.requestedQuantity || 1,
-              requestedQuantity: i.requestedQuantity || 1,
-              uom: i.uom?._id || i.uom || '',
-              uomCode: i.uomCode || i.uom?.uomCode || '',
-              unitRate: 0,
-              discount: 0,
-              taxRate: 0,
-              requiredDate: i.requiredDate ? new Date(i.requiredDate).toISOString().split('T')[0] : '',
-              specification: i.specification || '',
-              remarks: i.remarks || ''
-            }))
+        setDeliveryTerm(delTerm.termRef || '');
+        setDeliveryTermSnapshot(delTerm.snapshot || null);
+        setDeliveryTerms(delTerm.textValue || '');
+
+        setPaymentTerm(payTerm.termRef || '');
+        setPaymentTermSnapshot(payTerm.snapshot || null);
+        setPaymentTerms(payTerm.textValue || '');
+
+        setDeliveryRequirement(delReq.termRef || '');
+        setDeliveryRequirementSnapshot(delReq.snapshot || null);
+        setDeliveryRequirements(delReq.textValue || '');
+
+        if (fullPE.remarks && !remarks) {
+          setRemarks(fullPE.remarks);
+        }
+
+        const pricedCurrencies = Array.from(
+          new Set(pricingItems.filter((p) => p.hasApprovedPrice).map((p) => p.approvedCurrency).filter(Boolean))
+        );
+        if (pricedCurrencies.length === 1) {
+          setCurrency(pricedCurrencies[0]);
+        } else if (fullPE.currency) {
+          setCurrency(fullPE.currency);
+        }
+
+        if (pricingItems.length > 0) {
+          setLineItems((prevLines) =>
+            pricingItems.map((pi) => {
+              const existing = preserveEnteredDiscountAndQty
+                ? prevLines.find((row) => String(row.item) === String(pi.item))
+                : null;
+              const qty = existing ? existing.quantity : (pi.quantity || 1);
+              return {
+                item: pi.item || '',
+                itemCode: pi.itemCode || '',
+                itemName: pi.itemName || '',
+                hsnCode: pi.hsnCode || '',
+                quantity: qty,
+                requestedQuantity: qty,
+                uom: pi.uom || '',
+                uomCode: pi.uomCode || '',
+                unitRate: pi.hasApprovedPrice ? pi.approvedUnitPrice : '',
+                discountPercentage: existing
+                  ? (existing.discountPercentage ?? 0)
+                  : (pi.discountPercentage ?? 0),
+                discount: 0,
+                taxRate: existing ? (existing.taxRate ?? 0) : (pi.taxRate ?? 0),
+                hasApprovedPrice: Boolean(pi.hasApprovedPrice),
+                priceSource: pi.hasApprovedPrice ? 'APPROVED_CATALOG' : 'MANUAL',
+                approvedUnitPriceSnapshot: pi.hasApprovedPrice ? pi.approvedUnitPrice : null,
+                priceApprovalStatus: pi.priceApprovalStatus || 'NOT_SUBMITTED',
+                unavailableReason: pi.unavailableReason || '',
+                requiredDate: pi.requiredDate ? new Date(pi.requiredDate).toISOString().split('T')[0] : '',
+                specification: pi.specification || '',
+                remarks: pi.remarks || ''
+              };
+            })
+          );
+        }
+
+        if (unpricedItems.length > 0) {
+          const detailText = unpricedItems
+            .map((u) => `${u.itemCode || u.itemName} (${u.reason || u.priceApprovalStatus})`)
+            .join('; ');
+          setPricingWarning(
+            `Approved catalog price is unavailable for ${unpricedItems.length} item(s). Automatic pricing was not applied and pending/rejected prices cannot be used: ${detailText}`
           );
         }
       }
     } catch (err) {
       console.error('Failed to load PE details:', err);
+      setError(err?.data?.message || err.message || 'Failed to load Purchase Enquiry items and approved pricing.');
     }
   };
 
@@ -327,22 +590,37 @@ const PurchaseOrderForm = () => {
       }
 
       const matchingUom = uomsList.find((u) => u._id === defaultUomId);
+      const approved = resolveCatalogApprovedPrice(targetItem);
 
       updated[index] = {
         ...updated[index],
         item: targetItem._id,
         itemCode: targetItem.itemCode || '',
         itemName: targetItem.itemName || '',
+        hsnCode: targetItem.hsnCode || '',
         specification: updated[index].specification || targetItem.description || '',
         uom: defaultUomId || updated[index].uom,
-        uomCode: matchingUom ? matchingUom.uomCode : updated[index].uomCode
+        uomCode: matchingUom ? matchingUom.uomCode : updated[index].uomCode,
+        unitRate: approved.hasApprovedPrice ? approved.approvedUnitPrice : '',
+        hasApprovedPrice: approved.hasApprovedPrice,
+        priceSource: approved.hasApprovedPrice ? 'APPROVED_CATALOG' : 'MANUAL',
+        approvedUnitPriceSnapshot: approved.approvedUnitPrice,
+        priceApprovalStatus: approved.priceApprovalStatus,
+        unavailableReason: approved.unavailableReason
       };
     } else {
       updated[index] = {
         ...updated[index],
         item: '',
         itemCode: '',
-        itemName: ''
+        itemName: '',
+        hsnCode: '',
+        unitRate: '',
+        hasApprovedPrice: false,
+        priceSource: 'MANUAL',
+        approvedUnitPriceSnapshot: null,
+        priceApprovalStatus: 'NOT_SUBMITTED',
+        unavailableReason: ''
       };
     }
 
@@ -379,13 +657,20 @@ const PurchaseOrderForm = () => {
         item: '',
         itemCode: '',
         itemName: '',
+        hsnCode: '',
         quantity: 1,
         requestedQuantity: 1,
         uom: '',
         uomCode: '',
-        unitRate: 0,
+        unitRate: '',
+        discountPercentage: 0,
         discount: 0,
         taxRate: 0,
+        hasApprovedPrice: false,
+        priceSource: 'MANUAL',
+        approvedUnitPriceSnapshot: null,
+        priceApprovalStatus: 'NOT_SUBMITTED',
+        unavailableReason: '',
         requiredDate: '',
         specification: '',
         remarks: ''
@@ -402,50 +687,10 @@ const PurchaseOrderForm = () => {
   };
 
   // Live financial preview calculation matching backend math exactly
-  const computedTotals = useMemo(() => {
-    let subtotal = 0;
-    let totalDiscount = 0;
-    let totalTax = 0;
-    let totalQuantity = 0;
-
-    const itemsWithAmounts = lineItems.map((line) => {
-      const qty = Number(line.quantity || line.requestedQuantity) || 0;
-      const rate = Number(line.unitRate) || 0;
-      const disc = Number(line.discount) || 0;
-      const taxR = Number(line.taxRate) || 0;
-
-      const lineSubtotal = qty * rate;
-      const taxableAmount = Math.max(0, lineSubtotal - disc);
-      const lineTax = Math.round((taxableAmount * (taxR / 100)) * 100) / 100;
-      const lineAmount = Math.round((taxableAmount + lineTax) * 100) / 100;
-
-      subtotal += lineSubtotal;
-      totalDiscount += disc;
-      totalTax += lineTax;
-      totalQuantity += qty;
-
-      return {
-        ...line,
-        lineAmount,
-        lineTax
-      };
-    });
-
-    const frt = Math.max(0, Number(freight) || 0);
-    const oth = Math.max(0, Number(otherCharges) || 0);
-    const grandTotal = Math.round((subtotal - totalDiscount + totalTax + frt + oth) * 100) / 100;
-
-    return {
-      subtotal: Math.round(subtotal * 100) / 100,
-      totalDiscount: Math.round(totalDiscount * 100) / 100,
-      totalTax: Math.round(totalTax * 100) / 100,
-      freight: frt,
-      otherCharges: oth,
-      grandTotal,
-      totalQuantity,
-      itemsWithAmounts
-    };
-  }, [lineItems, freight, otherCharges]);
+  const computedTotals = useMemo(
+    () => calculatePurchaseOrderSummary(lineItems, { freight, otherCharges }),
+    [lineItems, freight, otherCharges]
+  );
 
   // Form Submit Handler
   const handleSubmit = async (e) => {
@@ -496,21 +741,35 @@ const PurchaseOrderForm = () => {
         setError(`Line Item #${lineNo}: Quantity must be greater than 0.`);
         return;
       }
-      const rate = Number(line.unitRate);
-      if (Number.isNaN(rate) || rate < 0) {
-        setError(`Line Item #${lineNo}: Unit rate cannot be negative.`);
+      if (line.unitRate === '' || line.unitRate === null || line.unitRate === undefined) {
+        setError(`Line Item #${lineNo}: Approved catalog price is unavailable. Please approve the catalog price or enter a valid unit price.`);
         return;
       }
-      const disc = Number(line.discount) || 0;
-      if (disc < 0) {
-        setError(`Line Item #${lineNo}: Discount cannot be negative.`);
+      const rate = Number(line.unitRate);
+      if (Number.isNaN(rate) || !Number.isFinite(rate) || rate < 0) {
+        setError(`Line Item #${lineNo}: Unit price cannot be negative or invalid.`);
+        return;
+      }
+      const discPct =
+        line.discountPercentage !== '' && line.discountPercentage !== null && line.discountPercentage !== undefined
+          ? Number(line.discountPercentage)
+          : 0;
+      if (Number.isNaN(discPct) || !Number.isFinite(discPct) || discPct < 0 || discPct > 100) {
+        setError(`Line Item #${lineNo}: Discount percentage must be between 0% and 100%.`);
         return;
       }
       const taxR = Number(line.taxRate) || 0;
-      if (taxR < 0) {
-        setError(`Line Item #${lineNo}: Tax rate cannot be negative.`);
+      if (Number.isNaN(taxR) || !Number.isFinite(taxR) || taxR < 0 || taxR > 100) {
+        setError(`Line Item #${lineNo}: Tax rate must be between 0% and 100%.`);
         return;
       }
+    }
+
+    const freightNum = Number(freight) || 0;
+    const otherNum = Number(otherCharges) || 0;
+    if (freightNum < 0 || otherNum < 0) {
+      setError('Freight and other charges cannot be negative.');
+      return;
     }
 
     const payload = {
@@ -523,17 +782,24 @@ const PurchaseOrderForm = () => {
       exchangeRate: Number(exchangeRate) || 1,
       expectedDeliveryDate,
       deliveryLocation,
+      deliveryTerm: deliveryTerm || null,
+      deliveryTermSnapshot,
+      paymentTerm: paymentTerm || null,
+      paymentTermSnapshot,
+      deliveryRequirement: deliveryRequirement || null,
+      deliveryRequirementSnapshot,
       paymentTerms,
       deliveryTerms,
-      freight: Number(freight) || 0,
-      otherCharges: Number(otherCharges) || 0,
+      deliveryRequirements,
+      freight: freightNum,
+      otherCharges: otherNum,
       remarks,
       items: lineItems.map((li) => ({
         item: li.item,
         quantity: Number(li.quantity || li.requestedQuantity),
         uom: li.uom,
-        unitRate: Number(li.unitRate) || 0,
-        discount: Number(li.discount) || 0,
+        unitRate: Number(li.unitRate),
+        discountPercentage: Number(li.discountPercentage) || 0,
         taxRate: Number(li.taxRate) || 0,
         specification: li.specification || '',
         requiredDate: li.requiredDate || null,
@@ -560,6 +826,35 @@ const PurchaseOrderForm = () => {
       setError(err?.data?.message || err.message || 'Error saving Purchase Order. Please check form inputs.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const activeSupplierInfo = useMemo(() => {
+    if (supplierDetails?.supplierName) return supplierDetails;
+    const found = suppliers.find((s) => String(s._id) === String(supplier));
+    if (!found) return null;
+    return {
+      supplierName: found.supplierName || found.companyName || '',
+      supplierCode: found.supplierCode || found.partyCode || '',
+      supplierAddress: found.address || '',
+      supplierContactPerson: found.contactPerson || '',
+      supplierPhone: found.phone || '',
+      supplierEmail: found.email || '',
+      supplierGstin: found.gstin || '',
+    };
+  }, [supplierDetails, suppliers, supplier]);
+
+  const handleSelectPoTerm = (termId, optionsList, setId, setSnap, setText) => {
+    setId(termId);
+    if (!termId) {
+      setSnap(null);
+      setText('');
+      return;
+    }
+    const found = optionsList.find((t) => String(t._id) === String(termId));
+    if (found) {
+      setSnap({ termId: found._id, termName: found.termName, description: found.description || '' });
+      setText(formatMasterTermValue(found));
     }
   };
 
@@ -592,6 +887,7 @@ const PurchaseOrderForm = () => {
       />
 
       {error && <Alert type="danger" message={error} onClose={() => setError('')} />}
+      {pricingWarning && <Alert type="warning" message={pricingWarning} onClose={() => setPricingWarning('')} />}
       {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
 
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -656,18 +952,29 @@ const PurchaseOrderForm = () => {
 
             {/* Purchase Enquiry Selection */}
             <FormField label="Source Purchase Enquiry">
-              <Select
-                value={purchaseEnquiry}
-                onChange={(e) => handlePEChange(e.target.value)}
-                disabled={isFormDisabled || isEditMode}
-              >
-                <option value="">-- Select Eligible PE (Optional) --</option>
-                {eligiblePes.map((pe) => (
-                  <option key={pe._id} value={pe._id}>
-                    {pe.enquiryNumber} ({pe.supplierName || 'PE'})
-                  </option>
-                ))}
-              </Select>
+              <div className="space-y-1.5">
+                <Select
+                  value={purchaseEnquiry}
+                  onChange={(e) => handlePEChange(e.target.value)}
+                  disabled={isFormDisabled || isEditMode}
+                >
+                  <option value="">-- Select Eligible PE (Optional) --</option>
+                  {eligiblePes.map((pe) => (
+                    <option key={pe._id} value={pe._id}>
+                      {pe.enquiryNumber} ({pe.supplierName || 'PE'})
+                    </option>
+                  ))}
+                </Select>
+                {purchaseEnquiry && !isFormDisabled && !isEditMode && (
+                  <button
+                    type="button"
+                    onClick={() => handlePEChange(purchaseEnquiry, { preserveEnteredDiscountAndQty: true })}
+                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+                  >
+                    Refresh latest approved prices
+                  </button>
+                )}
+              </div>
             </FormField>
 
             {/* Department */}
@@ -732,27 +1039,111 @@ const PurchaseOrderForm = () => {
               />
             </FormField>
 
-            {/* Payment Terms */}
-            <FormField label="Payment Terms">
-              <Input
-                type="text"
-                placeholder="e.g. 30 Days Net from GRN"
-                value={paymentTerms}
-                onChange={(e) => setPaymentTerms(e.target.value)}
+            {/* Delivery Term */}
+            <FormField label="Delivery Term">
+              <Select
+                aria-label="Delivery Term"
+                value={deliveryTerm}
+                onChange={(e) =>
+                  handleSelectPoTerm(
+                    e.target.value,
+                    deliveryTermOptions,
+                    setDeliveryTerm,
+                    setDeliveryTermSnapshot,
+                    setDeliveryTerms
+                  )
+                }
                 disabled={isFormDisabled}
-              />
+              >
+                <option value="">-- Select Delivery Term --</option>
+                {deliveryTermOptions.map((opt) => (
+                  <option key={opt._id} value={opt._id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+              {!deliveryTerm && deliveryTerms && (
+                <p className="mt-1 text-[11px] text-slate-500">Transferred: {deliveryTerms}</p>
+              )}
             </FormField>
 
-            {/* Delivery Terms */}
-            <FormField label="Delivery Terms (Incoterms)">
-              <Input
-                type="text"
-                placeholder="e.g. FOR Destination / Freight Paid"
-                value={deliveryTerms}
-                onChange={(e) => setDeliveryTerms(e.target.value)}
+            {/* Payment Term */}
+            <FormField label="Payment Term">
+              <Select
+                aria-label="Payment Term"
+                value={paymentTerm}
+                onChange={(e) =>
+                  handleSelectPoTerm(
+                    e.target.value,
+                    paymentTermOptions,
+                    setPaymentTerm,
+                    setPaymentTermSnapshot,
+                    setPaymentTerms
+                  )
+                }
                 disabled={isFormDisabled}
-              />
+              >
+                <option value="">-- Select Payment Term --</option>
+                {paymentTermOptions.map((opt) => (
+                  <option key={opt._id} value={opt._id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+              {!paymentTerm && paymentTerms && (
+                <p className="mt-1 text-[11px] text-slate-500">Transferred: {paymentTerms}</p>
+              )}
             </FormField>
+
+            {/* Delivery Requirement */}
+            <FormField label="Delivery Requirement" className="lg:col-span-2">
+              <Select
+                aria-label="Delivery Requirement"
+                value={deliveryRequirement}
+                onChange={(e) =>
+                  handleSelectPoTerm(
+                    e.target.value,
+                    deliveryRequirementOptions,
+                    setDeliveryRequirement,
+                    setDeliveryRequirementSnapshot,
+                    setDeliveryRequirements
+                  )
+                }
+                disabled={isFormDisabled}
+              >
+                <option value="">-- Select Delivery Requirement --</option>
+                {deliveryRequirementOptions.map((opt) => (
+                  <option key={opt._id} value={opt._id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+              {!deliveryRequirement && deliveryRequirements && (
+                <p className="mt-1 text-[11px] text-slate-500">Transferred: {deliveryRequirements}</p>
+              )}
+            </FormField>
+
+            {/* Transferred Supplier Contact & Address Summary */}
+            {activeSupplierInfo && (
+              <div className="lg:col-span-4 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs grid grid-cols-1 md:grid-cols-3 gap-2">
+                <div>
+                  <span className="font-semibold text-slate-500 block">Supplier Address:</span>
+                  <span className="text-slate-800">{activeSupplierInfo.supplierAddress || '—'}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-500 block">Contact & Phone:</span>
+                  <span className="text-slate-800">
+                    {[activeSupplierInfo.supplierContactPerson, activeSupplierInfo.supplierPhone].filter(Boolean).join(' · ') || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-500 block">Email & GSTIN:</span>
+                  <span className="text-slate-800">
+                    {[activeSupplierInfo.supplierEmail, activeSupplierInfo.supplierGstin ? `GSTIN: ${activeSupplierInfo.supplierGstin}` : ''].filter(Boolean).join(' · ') || '—'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Header Remarks */}
             <FormField label="Order Remarks & Terms" className="lg:col-span-4">
@@ -783,7 +1174,7 @@ const PurchaseOrderForm = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Total Quantity: <strong className="text-slate-700">{computedTotals.totalQuantity.toLocaleString('en-IN')}</strong> · Subtotal: <strong className="text-slate-700 font-mono">₹ {computedTotals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                  Total Quantity: <strong className="text-slate-700">{computedTotals.totalQuantity.toLocaleString('en-IN')}</strong> · Subtotal: <strong className="text-slate-700 font-mono">{formatOrderMoney(computedTotals.subtotal, currency)}</strong> · Net Taxable: <strong className="text-slate-700 font-mono">{formatOrderMoney(computedTotals.taxableAmount, currency)}</strong>
                 </p>
               </div>
             </div>
@@ -795,20 +1186,22 @@ const PurchaseOrderForm = () => {
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table className="w-full min-w-[1520px] border-collapse text-xs">
+            <table className="w-full min-w-[1780px] border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-700 font-semibold text-[11px] uppercase tracking-wider text-left">
                   <th className="px-3.5 py-3 w-12 text-center text-slate-500 whitespace-nowrap">#</th>
-                  <th className="px-3.5 py-3 w-[320px] min-w-[320px] whitespace-nowrap">Item Description <span className="text-red-500">*</span></th>
-                  <th className="px-3.5 py-3 w-[130px] min-w-[130px] text-center whitespace-nowrap">Item Code</th>
-                  <th className="px-3.5 py-3 w-[110px] min-w-[110px] text-right whitespace-nowrap">Quantity <span className="text-red-500">*</span></th>
-                  <th className="px-3.5 py-3 w-[140px] min-w-[140px] whitespace-nowrap">UOM <span className="text-red-500">*</span></th>
-                  <th className="px-3.5 py-3 w-[140px] min-w-[140px] text-right whitespace-nowrap">Unit Rate (₹) <span className="text-red-500">*</span></th>
-                  <th className="px-3.5 py-3 w-[120px] min-w-[120px] text-right whitespace-nowrap">Discount (₹)</th>
-                  <th className="px-3.5 py-3 w-[100px] min-w-[100px] text-right whitespace-nowrap">Tax (%)</th>
-                  <th className="px-3.5 py-3 w-[160px] min-w-[160px] text-right whitespace-nowrap">Line Total (₹)</th>
-                  <th className="px-3.5 py-3 w-[150px] min-w-[150px] whitespace-nowrap">Req. Date</th>
-                  <th className="px-3.5 py-3 min-w-[180px] whitespace-nowrap">Specification</th>
+                  <th className="px-3.5 py-3 w-[300px] min-w-[300px] whitespace-nowrap">Item Description <span className="text-red-500">*</span></th>
+                  <th className="px-3.5 py-3 w-[125px] min-w-[125px] text-center whitespace-nowrap">Item Code / HSN</th>
+                  <th className="px-3.5 py-3 w-[105px] min-w-[105px] text-right whitespace-nowrap">Quantity <span className="text-red-500">*</span></th>
+                  <th className="px-3.5 py-3 w-[135px] min-w-[135px] whitespace-nowrap">UOM <span className="text-red-500">*</span></th>
+                  <th className="px-3.5 py-3 w-[170px] min-w-[170px] text-right whitespace-nowrap">Approved Unit Price ({getCurrencySymbol(currency)}) <span className="text-red-500">*</span></th>
+                  <th className="px-3.5 py-3 w-[115px] min-w-[115px] text-right whitespace-nowrap">Discount (%)</th>
+                  <th className="px-3.5 py-3 w-[130px] min-w-[130px] text-right whitespace-nowrap">Discount Amt</th>
+                  <th className="px-3.5 py-3 w-[140px] min-w-[140px] text-right whitespace-nowrap">Net Amount</th>
+                  <th className="px-3.5 py-3 w-[95px] min-w-[95px] text-right whitespace-nowrap">GST (%)</th>
+                  <th className="px-3.5 py-3 w-[150px] min-w-[150px] text-right whitespace-nowrap">Line Total</th>
+                  <th className="px-3.5 py-3 w-[145px] min-w-[145px] whitespace-nowrap">Req. Date</th>
+                  <th className="px-3.5 py-3 min-w-[170px] whitespace-nowrap">Specification</th>
                   {!isFormDisabled && <th className="px-3.5 py-3 w-14 text-center whitespace-nowrap">Action</th>}
                 </tr>
               </thead>
@@ -836,12 +1229,19 @@ const PurchaseOrderForm = () => {
                       </Select>
                     </td>
 
-                    {/* Item Code Badge */}
+                    {/* Item Code + HSN Badge */}
                     <td className="px-3.5 py-3 text-center">
                       {line.itemCode ? (
-                        <span className="inline-block px-2.5 py-1.5 font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-md whitespace-nowrap shadow-2xs">
-                          {line.itemCode}
-                        </span>
+                        <div className="space-y-0.5">
+                          <span className="inline-block px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-md whitespace-nowrap shadow-2xs">
+                            {line.itemCode}
+                          </span>
+                          {line.hsnCode && (
+                            <span className="block text-[10px] font-mono text-slate-500">
+                              HSN: {line.hsnCode}
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <span className="text-slate-300 text-xs italic">—</span>
                       )}
@@ -881,43 +1281,78 @@ const PurchaseOrderForm = () => {
                       </Select>
                     </td>
 
-                    {/* Unit Rate */}
+                    {/* Approved Unit Purchase Price */}
                     <td className="px-3.5 py-3">
-                      <div className="relative rounded-md shadow-2xs">
-                        <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-semibold text-slate-400">
-                          ₹
-                        </span>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0.00"
-                          value={line.unitRate ?? ''}
-                          onChange={(e) => handleLineFieldChange(idx, 'unitRate', e.target.value)}
-                          disabled={isFormDisabled}
-                          required
-                          className="w-full pl-6 pr-3 py-1.5 text-xs text-right font-semibold text-slate-900 border border-slate-300 rounded-md bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500 outline-none transition-all disabled:bg-slate-50 disabled:text-slate-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
+                      <div className="space-y-1">
+                        <div className="relative rounded-md shadow-2xs">
+                          <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-semibold text-slate-400">
+                            {getCurrencySymbol(currency)}
+                          </span>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder={line.item && !line.hasApprovedPrice ? 'Unavailable' : '0.00'}
+                            value={line.unitRate ?? ''}
+                            onChange={(e) => handleLineFieldChange(idx, 'unitRate', e.target.value)}
+                            readOnly={Boolean(purchaseEnquiry) && Boolean(line.hasApprovedPrice)}
+                            disabled={isFormDisabled}
+                            required
+                            className={`w-full pl-6 pr-3 py-1.5 text-xs text-right font-semibold border rounded-md outline-none transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                              Boolean(purchaseEnquiry) && Boolean(line.hasApprovedPrice)
+                                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900 cursor-not-allowed'
+                                : line.item && !line.hasApprovedPrice && Boolean(purchaseEnquiry)
+                                  ? 'bg-amber-50/60 border-amber-300 text-slate-900 focus:border-amber-500'
+                                  : 'bg-white border-slate-300 text-slate-900 focus:border-blue-600 focus:ring-1 focus:ring-blue-500'
+                            } disabled:bg-slate-50 disabled:text-slate-500`}
+                          />
+                        </div>
+                        {line.item && (
+                          line.hasApprovedPrice ? (
+                            <span className="block text-[10px] font-semibold text-emerald-700 text-right">
+                              Approved Catalog Price
+                            </span>
+                          ) : (
+                            <span className="block text-[10px] font-semibold text-amber-700 text-right" title={line.unavailableReason || 'No approved catalog price'}>
+                              Approved Price Unavailable
+                            </span>
+                          )
+                        )}
                       </div>
                     </td>
 
-                    {/* Discount */}
+                    {/* Discount (%) */}
                     <td className="px-3.5 py-3">
                       <div className="relative rounded-md shadow-2xs">
-                        <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-xs font-semibold text-slate-400">
-                          ₹
-                        </span>
                         <input
                           type="number"
                           step="any"
                           min="0"
+                          max="100"
                           placeholder="0"
-                          value={line.discount ?? ''}
-                          onChange={(e) => handleLineFieldChange(idx, 'discount', e.target.value)}
+                          value={line.discountPercentage ?? ''}
+                          onChange={(e) => handleLineFieldChange(idx, 'discountPercentage', e.target.value)}
                           disabled={isFormDisabled}
-                          className="w-full pl-6 pr-3 py-1.5 text-xs text-right text-slate-700 border border-slate-300 rounded-md bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500 outline-none transition-all disabled:bg-slate-50 disabled:text-slate-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          className="w-full pl-2.5 pr-6 py-1.5 text-xs text-right font-semibold text-slate-800 border border-slate-300 rounded-md bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500 outline-none transition-all disabled:bg-slate-50 disabled:text-slate-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
+                        <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-xs font-semibold text-slate-400">
+                          %
+                        </span>
                       </div>
+                    </td>
+
+                    {/* Discount Amount (Live Preview) */}
+                    <td className="px-3.5 py-3 text-right">
+                      <span className="inline-block px-2.5 py-1.5 bg-amber-50/70 border border-amber-200/80 rounded-md font-mono font-semibold text-amber-800 text-xs whitespace-nowrap">
+                        - {formatOrderMoney(line.discountAmount, currency)}
+                      </span>
+                    </td>
+
+                    {/* Net Amount (Gross - Discount Amount) */}
+                    <td className="px-3.5 py-3 text-right">
+                      <span className="inline-block px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md font-mono font-semibold text-slate-900 text-xs whitespace-nowrap">
+                        {formatOrderMoney(line.netAmount, currency)}
+                      </span>
                     </td>
 
                     {/* Tax Rate */}
@@ -927,6 +1362,7 @@ const PurchaseOrderForm = () => {
                           type="number"
                           step="any"
                           min="0"
+                          max="100"
                           placeholder="0"
                           value={line.taxRate ?? ''}
                           onChange={(e) => handleLineFieldChange(idx, 'taxRate', e.target.value)}
@@ -939,10 +1375,10 @@ const PurchaseOrderForm = () => {
                       </div>
                     </td>
 
-                    {/* Line Amount (Computed Live Preview) */}
+                    {/* Line Amount (Computed Live Preview incl. GST) */}
                     <td className="px-3.5 py-3 text-right">
                       <span className="inline-block px-3 py-1.5 bg-slate-50 border border-slate-200/90 rounded-md font-mono font-bold text-slate-900 text-xs whitespace-nowrap shadow-2xs">
-                        ₹ {line.lineAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {formatOrderMoney(line.lineAmount, currency)}
                       </span>
                     </td>
 
@@ -993,11 +1429,20 @@ const PurchaseOrderForm = () => {
                   <td className="px-3.5 py-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                     {computedTotals.totalQuantity.toLocaleString('en-IN')}
                   </td>
-                  <td colSpan={4} className="px-3.5 py-3 text-right uppercase tracking-wider text-[11px] text-slate-500 font-bold whitespace-nowrap">
-                    Subtotal:
+                  <td colSpan={3} className="px-3.5 py-3 text-right uppercase tracking-wider text-[11px] text-slate-500 font-bold whitespace-nowrap">
+                    Discount / Net:
+                  </td>
+                  <td className="px-3.5 py-3 text-right font-mono font-bold text-amber-700 whitespace-nowrap">
+                    - {formatOrderMoney(computedTotals.totalDiscount, currency)}
+                  </td>
+                  <td className="px-3.5 py-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                    {formatOrderMoney(computedTotals.taxableAmount, currency)}
+                  </td>
+                  <td className="px-3.5 py-3 text-right uppercase tracking-wider text-[11px] text-slate-500 font-bold whitespace-nowrap">
+                    Grand:
                   </td>
                   <td className="px-3.5 py-3 text-right font-mono font-bold text-blue-700 text-xs whitespace-nowrap">
-                    ₹ {computedTotals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {formatOrderMoney(computedTotals.grandTotal, currency)}
                   </td>
                   <td colSpan={isFormDisabled ? 2 : 3}></td>
                 </tr>
@@ -1060,24 +1505,28 @@ const PurchaseOrderForm = () => {
             </h3>
             <div className="space-y-1.5 text-xs text-slate-600">
               <div className="flex justify-between">
-                <span>Subtotal:</span>
-                <span>₹ {computedTotals.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>Subtotal (Gross):</span>
+                <span className="font-mono font-medium text-slate-900">{formatOrderMoney(computedTotals.subtotal, currency)}</span>
               </div>
               <div className="flex justify-between text-red-600">
                 <span>Total Discount:</span>
-                <span>- ₹ {computedTotals.totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="font-mono font-medium">- {formatOrderMoney(computedTotals.totalDiscount, currency)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-slate-800 border-t border-slate-100 pt-1">
+                <span>Taxable Amount:</span>
+                <span className="font-mono">{formatOrderMoney(computedTotals.taxableAmount, currency)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Total Tax:</span>
-                <span>+ ₹ {computedTotals.totalTax.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>Applicable GST / Taxes:</span>
+                <span className="font-mono">+ {formatOrderMoney(computedTotals.totalTax, currency)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Freight & Other Charges:</span>
-                <span>+ ₹ {(computedTotals.freight + computedTotals.otherCharges).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="font-mono">+ {formatOrderMoney(computedTotals.freight + computedTotals.otherCharges, currency)}</span>
               </div>
               <div className="border-t border-slate-200 pt-2 flex justify-between items-center text-sm font-bold text-slate-900">
                 <span>Grand Total:</span>
-                <span className="text-base text-blue-700">₹ {computedTotals.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="text-base font-mono text-blue-700">{formatOrderMoney(computedTotals.grandTotal, currency)}</span>
               </div>
             </div>
           </div>

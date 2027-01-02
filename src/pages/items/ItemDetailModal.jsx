@@ -3,7 +3,17 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import StatusBadge from '../../components/ui/StatusBadge';
 import Alert from '../../components/ui/Alert';
-import { useGetItemByIdQuery, useGetItemSpecificationsQuery, useRemoveItemSpecificationMutation } from '../../features/products/productsApi';
+import {
+  useGetItemByIdQuery,
+  useGetItemSpecificationsQuery,
+  useRemoveItemSpecificationMutation,
+  useGetRawMaterialPriceHistoryQuery,
+} from '../../features/products/productsApi';
+import {
+  formatRawMaterialAmount,
+  resolveCatalogPriceDisplay,
+} from '../../utils/rawMaterialPriceHelper';
+import { formatItemCodeWithCategory, getProductTypeLabel } from '../../utils/itemListingFilters';
 import { Edit, Sliders, Layers, Package, Scale, ShieldCheck, FileText, History, Maximize2, Wind, Trash2 } from 'lucide-react';
 
 const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }) => {
@@ -29,7 +39,15 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     skip: !isOpen || !item?._id
   });
 
+  const isRawMaterialItem = (item?.productType || (!item?.filterGrade ? 'RAW_ITEM' : 'FILTER')) === 'RAW_ITEM';
+  const usePriceHistoryHook = useGetRawMaterialPriceHistoryQuery || (() => ({ data: null, isLoading: false }));
+  const { data: priceHistoryData, isLoading: loadingPriceHistory } = usePriceHistoryHook(item?._id, {
+    skip: !isOpen || !item?._id || !isRawMaterialItem,
+  });
+
   const specifications = specsData?.specifications || [];
+  const priceHistory = priceHistoryData?.history || [];
+  const catalogPriceDisplay = resolveCatalogPriceDisplay(item);
 
   useEffect(() => {
     if (isOpen) {
@@ -63,6 +81,8 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
   };
 
   if (!isOpen || !item) return null;
+
+  const displayItemCode = formatItemCodeWithCategory(item.itemCode, item.itemCategory?.categoryCode);
 
   const formatBondingDisplay = (val) => {
     if (!val) return '—';
@@ -129,7 +149,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Item Details — ${item.itemCode}`}
+      title={`Item Details — ${displayItemCode}`}
       size="2xl"
       footer={
         <>
@@ -158,11 +178,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             <button
               type="button"
               onClick={() => setActiveTab('general')}
-              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'general'
+              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'general'
                   ? 'border-primary-600 text-primary-700 font-semibold'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <Package size={14} /> General
             </button>
@@ -170,11 +189,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             <button
               type="button"
               onClick={() => setActiveTab('specifications')}
-              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'specifications'
+              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'specifications'
                   ? 'border-primary-600 text-primary-700 font-semibold'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <Sliders size={14} /> Specifications ({totalSpecsCount})
             </button>
@@ -182,11 +200,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             <button
               type="button"
               onClick={() => setActiveTab('uom')}
-              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'uom'
+              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'uom'
                   ? 'border-primary-600 text-primary-700 font-semibold'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <Scale size={14} /> UOM & Units
             </button>
@@ -194,11 +211,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             <button
               type="button"
               onClick={() => setActiveTab('inventory')}
-              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'inventory'
+              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'inventory'
                   ? 'border-primary-600 text-primary-700 font-semibold'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <Layers size={14} /> Inventory Controls
             </button>
@@ -206,11 +222,10 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             <button
               type="button"
               onClick={() => setActiveTab('accounting_history')}
-              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'accounting_history'
+              className={`px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'accounting_history'
                   ? 'border-primary-600 text-primary-700 font-semibold'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <History size={14} /> Accounting & History
             </button>
@@ -234,7 +249,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                     Product Image
                   </span>
                   <h4 className="text-sm font-semibold mt-1 text-white">{item.itemName}</h4>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">{item.itemCode}</p>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">{displayItemCode}</p>
                 </div>
               </div>
             )}
@@ -245,7 +260,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   Item Code
                 </div>
                 <div className="font-mono text-sm font-bold text-primary-700 mt-0.5">
-                  {item.itemCode}
+                  {displayItemCode}
                 </div>
               </div>
 
@@ -299,7 +314,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   Product Type
                 </div>
                 <div className="text-xs font-bold text-blue-800 mt-0.5">
-                  {item.productType === 'FILTER' ? 'Filter' : item.productType === 'COIL' ? 'Coil' : item.productType === 'AHU' ? 'AHU' : 'Raw Item'}
+                  {getProductTypeLabel(item.productType, item)}
                 </div>
               </div>
 
@@ -311,6 +326,69 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                   {item.itemType || 'Standard'}
                 </div>
               </div>
+
+              {isRawMaterialItem && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    Approved Purchase Price
+                  </div>
+                  <div className="text-xs font-bold mt-0.5">
+                    {catalogPriceDisplay.hasApprovedPrice ? (
+                      <span className="font-mono text-emerald-700">
+                        {catalogPriceDisplay.formattedAmount}
+                        {catalogPriceDisplay.uomCode ? ` / ${catalogPriceDisplay.uomCode}` : ''}
+                      </span>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold border ${catalogPriceDisplay.statusKey === 'PENDING_APPROVAL'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                      >
+                        {catalogPriceDisplay.statusLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {isRawMaterialItem && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    No. of Items Per Purchase Unit
+                  </div>
+                  <div className="text-xs font-mono font-bold text-slate-800 mt-0.5">
+                    {item.itemPerPurchaseUnit !== undefined &&
+                    item.itemPerPurchaseUnit !== null &&
+                    Number(item.itemPerPurchaseUnit) > 0
+                      ? item.itemPerPurchaseUnit
+                      : 1}
+                  </div>
+                </div>
+              )}
+
+              {isRawMaterialItem && (
+                <div>
+                  <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                    P-Cat Document (PDF)
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5">
+                    {item.pCatUrl ? (
+                      <a
+                        href={item.pCatUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-700 hover:underline font-medium"
+                      >
+                        <FileText size={13} />
+                        <span>{item.pCatFileName || 'View P-Cat PDF'}</span>
+                      </a>
+                    ) : (
+                      <span className="text-slate-400 italic">Not uploaded</span>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {item.filterGrade && (
                 <div className="col-span-1 sm:col-span-3 bg-blue-50 border border-blue-100 rounded-md p-3 mt-1">
@@ -341,7 +419,7 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                       </div>
                     </div>
                   </div>
-                  
+
                   {selectedGradeVariant ? (
                     <div className="mt-3 pt-3 border-t border-blue-100">
                       <div className="text-[11px] text-blue-800 uppercase font-bold mb-2 flex items-center justify-between gap-2 flex-wrap">
@@ -502,39 +580,39 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
             })()}
 
             {/* Materials & Thermal on Tab 1 */}
-            {(item.moc || item.bonding || item.overallBoxConstruction || item.boxConstruction || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
-              <div className="border border-slate-200 rounded-md p-3 bg-white">
-                <div className="text-[11px] text-slate-700 uppercase font-bold mb-2 flex items-center gap-1.5">
-                  <ShieldCheck size={14} className="text-slate-600" /> Construction, Materials & Thermal Specifications
+              {((item.mocMaster?.mocName || item.moc) || item.bonding || item.overallBoxConstruction || item.boxConstruction || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
+                <div className="border border-slate-200 rounded-md p-3 bg-white">
+                  <div className="text-[11px] text-slate-700 uppercase font-bold mb-2 flex items-center gap-1.5">
+                    <ShieldCheck size={14} className="text-slate-600" /> Construction, Materials & Thermal Specifications
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      {(item.mocMaster?.mocName || item.moc) && (
+                        <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                          <span className="text-[10px] uppercase font-semibold text-slate-500">Material (MOC)</span>
+                          <div className="font-bold text-slate-800 mt-0.5">{item.mocMaster?.mocName || item.moc}</div>
+                        </div>
+                      )}
+                    {(item.overallBoxConstruction || item.boxConstruction) && (
+                      <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                        <span className="text-[10px] uppercase font-semibold text-slate-500">Overall Box Dimensions</span>
+                        <div className="font-bold text-slate-800 mt-0.5">{item.overallBoxConstruction || item.boxConstruction}</div>
+                      </div>
+                    )}
+                    {item.bonding && (
+                      <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                        <span className="text-[10px] uppercase font-semibold text-slate-500">Bonding Adhesive</span>
+                        <div className="font-bold text-slate-800 mt-0.5">{formatBondingDisplay(item.bonding)}</div>
+                      </div>
+                    )}
+                    {(item.temperatureRange || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
+                      <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                        <span className="text-[10px] uppercase font-semibold text-slate-500">Rated Operating Temp</span>
+                        <div className="font-bold text-slate-800 mt-0.5">{formatTempDisplay(item.temperatureRange || item.temperatureRating)}</div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  {item.moc && (
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-[10px] uppercase font-semibold text-slate-500">Material (MOC)</span>
-                      <div className="font-bold text-slate-800 mt-0.5">{item.moc}</div>
-                    </div>
-                  )}
-                  {(item.overallBoxConstruction || item.boxConstruction) && (
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-[10px] uppercase font-semibold text-slate-500">Overall Box Dimensions</span>
-                      <div className="font-bold text-slate-800 mt-0.5">{item.overallBoxConstruction || item.boxConstruction}</div>
-                    </div>
-                  )}
-                  {item.bonding && (
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-[10px] uppercase font-semibold text-slate-500">Bonding Adhesive</span>
-                      <div className="font-bold text-slate-800 mt-0.5">{formatBondingDisplay(item.bonding)}</div>
-                    </div>
-                  )}
-                  {(item.temperatureRange || (item.temperatureRating !== null && item.temperatureRating !== undefined)) && (
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-[10px] uppercase font-semibold text-slate-500">Rated Operating Temp</span>
-                      <div className="font-bold text-slate-800 mt-0.5">{formatTempDisplay(item.temperatureRange || item.temperatureRating)}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+              )}
 
             <div className="border border-slate-200 rounded-md p-3 bg-white">
               <div className="text-[11px] text-slate-500 uppercase font-semibold mb-1">
@@ -959,11 +1037,100 @@ const ItemDetailModal = ({ item: initialItem, isOpen, onClose, onEdit, canEdit }
                     {item.hsnCode || 'Unassigned'}
                   </div>
                 </div>
-                <div className="sm:col-span-2 text-xs text-slate-600 self-center">
-                  Harmonized System Nomenclature (HSN) code for GST/customs classification.
-                </div>
+                {isRawMaterialItem ? (
+                  <>
+                    <div>
+                      <span className="text-slate-500 text-[11px]">Approved Catalog Price:</span>
+                      <div className="font-mono font-bold text-sm mt-0.5">
+                        {catalogPriceDisplay.hasApprovedPrice ? (
+                          <span className="text-emerald-700">
+                            {catalogPriceDisplay.formattedAmount}
+                            {catalogPriceDisplay.uomCode ? ` / ${catalogPriceDisplay.uomCode}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 text-xs">{catalogPriceDisplay.statusLabel}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 text-[11px]">Latest Submission Status:</span>
+                      <div className="mt-1">
+                        <StatusBadge status={item.priceApprovalStatus || 'NOT_SUBMITTED'} />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="sm:col-span-2 text-xs text-slate-600 self-center">
+                    Harmonized System Nomenclature (HSN) code for GST/customs classification.
+                  </div>
+                )}
               </div>
             </div>
+
+            {isRawMaterialItem && (
+              <div className="border border-slate-200 rounded-md p-3.5 bg-white">
+                <div className="text-xs font-semibold text-primary-800 mb-2 flex items-center justify-between">
+                  <span>Raw Material Price Approval History</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    {priceHistory.length} {priceHistory.length === 1 ? 'record' : 'records'}
+                  </span>
+                </div>
+                {loadingPriceHistory ? (
+                  <div className="text-xs text-slate-500 py-2">Loading price approval history...</div>
+                ) : priceHistory.length === 0 ? (
+                  <div className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded p-2.5">
+                    No price submissions recorded yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[10.5px] uppercase text-slate-600 font-semibold">
+                          <th className="px-2.5 py-1.5">Submitted</th>
+                          <th className="px-2.5 py-1.5">Prev. Approved</th>
+                          <th className="px-2.5 py-1.5">Submitted By</th>
+                          <th className="px-2.5 py-1.5">Status</th>
+                          <th className="px-2.5 py-1.5">Reviewed By / Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {priceHistory.map((h) => (
+                          <tr key={h._id}>
+                            <td className="px-2.5 py-1.5 font-mono font-semibold text-slate-900">
+                              {formatRawMaterialAmount(h.submittedAmount, h.currency)}
+                              {h.priceUom?.uomCode ? ` / ${h.priceUom.uomCode}` : ''}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                              {h.previousApprovedAmount !== null && h.previousApprovedAmount !== undefined
+                                ? formatRawMaterialAmount(h.previousApprovedAmount, h.previousApprovedCurrency || h.currency)
+                                : '—'}
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <div>{h.submittedBy?.fullName || h.submittedBy?.username || 'System'}</div>
+                              <div className="text-[10px] text-slate-500">{formatDate(h.submissionDate)}</div>
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <StatusBadge status={h.approvalStatus} />
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              {h.reviewedBy && (
+                                <div className="text-slate-700">
+                                  {h.reviewedBy?.fullName || h.reviewedBy?.username} ({formatDate(h.reviewDate)})
+                                </div>
+                              )}
+                              {h.rejectionReason && (
+                                <div className="text-red-600 font-medium">{h.rejectionReason}</div>
+                              )}
+                              {!h.reviewedBy && !h.rejectionReason && '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Audit Timestamps */}
             <div className="border border-slate-200 rounded-md p-3.5 bg-slate-50">

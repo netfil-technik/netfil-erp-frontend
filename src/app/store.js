@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
+import { setupListeners } from '@reduxjs/toolkit/query';
 import authReducer from '../features/auth/authSlice';
 import uiReducer from '../features/ui/uiSlice';
 import masterDataReducer from '../features/masterData/masterDataSlice';
@@ -34,5 +35,9 @@ export const store = configureStore({
     }).concat(apiSlice.middleware),
   devTools: process.env.NODE_ENV !== 'production',
 });
+
+if (typeof window !== 'undefined') {
+  setupListeners(store.dispatch);
+}
 
 export default store;

@@ -34,7 +34,10 @@ export const requirementsApi = apiSlice.injectEndpoints({
         method: 'post',
         data,
       }),
-      invalidatesTags: [{ type: 'Requirements', id: 'LIST' }],
+      invalidatesTags: [
+        { type: 'Requirements', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
+      ],
     }),
     updateRequirement: builder.mutation({
       query: ({ id, data, ...rest }) => ({
@@ -46,6 +49,7 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id },
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
         { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
         ...(Array.isArray(result?.syncedQuotationIds)
           ? result.syncedQuotationIds.map((qId) => ({ type: 'Quotations', id: qId }))
@@ -62,6 +66,7 @@ export const requirementsApi = apiSlice.injectEndpoints({
         { type: 'Requirements', id },
         { type: 'Requirements', id: 'LIST' },
         { type: 'Quotations', id: 'LIST' },
+        { type: 'EmployeeTracking', id: 'SUMMARY' },
         { type: 'Quotations', id: 'REMINDERS_SUMMARY' },
         ...(Array.isArray(result?.syncedQuotationIds)
           ? result.syncedQuotationIds.map((qId) => ({ type: 'Quotations', id: qId }))

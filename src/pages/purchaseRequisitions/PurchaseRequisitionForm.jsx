@@ -41,7 +41,12 @@ const PurchaseRequisitionForm = () => {
   // Master Data Dropdowns via RTK Query
   const { data: empRes } = useGetEmployeesQuery({ limit: 1000 });
   const { data: deptRes } = useGetDepartmentsQuery();
-  const { data: itemRes } = useGetItemsQuery({ limit: 1000 });
+  const { data: itemRes } = useGetItemsQuery({
+    productType: 'RAW_ITEM',
+    status: 'active',
+    typeFilter: 'MASTER',
+    all: true,
+  });
   const { data: uomRes } = useGetUOMsQuery();
 
   const employees = useMemo(() => {
@@ -56,7 +61,9 @@ const PurchaseRequisitionForm = () => {
 
   const itemsList = useMemo(() => {
     const raw = itemRes?.items || [];
-    return Array.isArray(raw) ? raw.filter((i) => i.status === 'active') : [];
+    return Array.isArray(raw)
+      ? raw.filter((i) => i.status === 'active' && i.productType === 'RAW_ITEM')
+      : [];
   }, [itemRes]);
 
   const uomsList = useMemo(() => {
@@ -359,7 +366,7 @@ const PurchaseRequisitionForm = () => {
       {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        
+
         {/* HEADER DETAILS CARD */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs space-y-4">
           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2.5 flex items-center gap-2">
@@ -368,7 +375,7 @@ const PurchaseRequisitionForm = () => {
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            
+
             {/* Requesting Employee */}
             <FormField label="Requesting Employee" required>
               <Select
@@ -528,11 +535,10 @@ const PurchaseRequisitionForm = () => {
                       type="button"
                       onClick={() => removeLineItem(idx)}
                       disabled={lineItems.length === 1}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors ${
-                        lineItems.length === 1
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors ${lineItems.length === 1
                           ? 'text-slate-300 cursor-not-allowed'
                           : 'text-slate-500 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 cursor-pointer'
-                      }`}
+                        }`}
                       title={lineItems.length === 1 ? 'At least one line item is required' : 'Remove Line Item'}
                     >
                       <Trash2 size={13} />

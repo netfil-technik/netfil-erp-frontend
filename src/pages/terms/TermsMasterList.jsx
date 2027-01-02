@@ -19,6 +19,7 @@ import {
   TAB_PAYMENT,
   TAB_LEAD_TIME,
   TAB_MODE_OF_TRANSPORT,
+  TAB_DELIVERY_REQUIREMENT,
   TAB_ALL,
   TERM_TYPE_LIST,
   getTermTypeMeta,
@@ -77,6 +78,7 @@ const TermsMasterList = () => {
       [TAB_PAYMENT]: 0,
       [TAB_LEAD_TIME]: 0,
       [TAB_MODE_OF_TRANSPORT]: 0,
+      [TAB_DELIVERY_REQUIREMENT]: 0,
       [TAB_ALL]: 0,
     };
     for (const term of terms) {
@@ -85,7 +87,8 @@ const TermsMasterList = () => {
         normalized === TAB_DELIVERY ||
         normalized === TAB_PAYMENT ||
         normalized === TAB_LEAD_TIME ||
-        normalized === TAB_MODE_OF_TRANSPORT
+        normalized === TAB_MODE_OF_TRANSPORT ||
+        normalized === TAB_DELIVERY_REQUIREMENT
       ) {
         counts[normalized] += 1;
         counts[TAB_ALL] += 1;
@@ -102,7 +105,8 @@ const TermsMasterList = () => {
         normalized !== TAB_DELIVERY &&
         normalized !== TAB_PAYMENT &&
         normalized !== TAB_LEAD_TIME &&
-        normalized !== TAB_MODE_OF_TRANSPORT
+        normalized !== TAB_MODE_OF_TRANSPORT &&
+        normalized !== TAB_DELIVERY_REQUIREMENT
       ) {
         return false;
       }
@@ -352,7 +356,7 @@ const TermsMasterList = () => {
       {/* Page Header */}
       <PageHeader
         title="Terms Master"
-        description="Unified master management for Delivery Term, Payment Term, Lead Time, and Mode of Transport."
+        description="Unified master management for Delivery Term, Payment Term, Lead Time, Mode of Transport, and Delivery Requirement."
         breadcrumbs={[
           { label: 'Home', path: '/dashboard' },
           { label: 'Master' },

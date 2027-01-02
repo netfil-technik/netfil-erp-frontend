@@ -32,6 +32,18 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    const isCancelled = Boolean(
+      axios.isCancel?.(error) ||
+      error?.code === 'ERR_CANCELED' ||
+      error?.name === 'CanceledError' ||
+      error?.name === 'AbortError'
+    );
+    if (isCancelled) {
+      error.isCancelled = true;
+      error.userMessage = '';
+      return Promise.reject(error);
+    }
+
     // Attach clean, normalized userMessage
     const serverMessage = error.response?.data?.message;
     error.userMessage = serverMessage || error.message || 'A network error occurred. Please try again.';

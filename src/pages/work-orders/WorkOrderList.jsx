@@ -18,6 +18,7 @@ import WorkOrderDetailModal from './WorkOrderDetailModal';
 import WorkOrderActionModal from './WorkOrderActionModal';
 import MaterialIssueModal from './MaterialIssueModal';
 import ProductionExecutionModal from './ProductionExecutionModal';
+import FilterBarcodeScannerModal from './FilterBarcodeScannerModal';
 
 import {
   Plus,
@@ -32,7 +33,8 @@ import {
   XCircle,
   Wrench,
   FileText,
-  Printer
+  Printer,
+  ScanLine
 } from 'lucide-react';
 import { printWorkOrderPdf } from '../../services/workOrderService';
 
@@ -112,6 +114,7 @@ const WorkOrderList = () => {
   const [isMaterialIssueOpen, setIsMaterialIssueOpen] = useState(false);
   const [isExecutionOpen, setIsExecutionOpen] = useState(false);
   const [selectedWorkOrderForExecution, setSelectedWorkOrderForExecution] = useState(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   // Handle location state navigation from Order BOM page
   useEffect(() => {
@@ -477,6 +480,15 @@ const WorkOrderList = () => {
             <Button
               variant="outline"
               size="sm"
+              onClick={() => setIsScannerOpen(true)}
+              title="Scan Physical Filter Code 128 Barcode"
+            >
+              <ScanLine size={14} style={{ marginRight: '6px' }} />
+              Scan Filter Barcode
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={fetchWorkOrdersData}
               disabled={loading}
             >
@@ -687,6 +699,20 @@ const WorkOrderList = () => {
           }}
           onSuccess={() => {
             fetchWorkOrdersData();
+          }}
+        />
+      )}
+
+      {/* Filter Barcode Scanner & Manufacturing Date Lookup Modal */}
+      {isScannerOpen && (
+        <FilterBarcodeScannerModal
+          isOpen={isScannerOpen}
+          onClose={() => setIsScannerOpen(false)}
+          onOpenWorkOrder={(woId) => {
+            setIsScannerOpen(false);
+            setSelectedWorkOrderId(woId);
+            setDetailInitialTab('overview');
+            setIsDetailOpen(true);
           }}
         />
       )}

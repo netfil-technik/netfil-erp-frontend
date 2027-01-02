@@ -19,6 +19,7 @@ const getInitialExpandedGroups = () => {
     'commercial-module': true,
     'bom-module': true,
     'production-module': true,
+    'certificates-module': true,
     'purchase-module': true,
     'store-module': true,
   };

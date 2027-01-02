@@ -13,6 +13,7 @@ import {
   roundToTwoDecimals,
 } from "../../src/utils/quotationCurrency.js";
 import { groupActiveTermsByType } from "../../src/pages/terms/termConstants.js";
+import * as ahuConstants from "../../src/pages/ahu/ahuConstants.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_ROOT = path.resolve(__dirname, "../..");
@@ -105,6 +106,104 @@ async function compileJsx(relPath, customRequire) {
   return mod.exports.default || mod.exports;
 }
 
+function createFormModalRequire(
+  hooks,
+  {
+    getQuotationByIdResult = { data: undefined, isLoading: false },
+    onCreate = () => ({ unwrap: async () => ({ success: true, quotation: { _id: "new-q" } }) }),
+    onUpdate = () => ({ unwrap: async () => ({ success: true }) }),
+    requirements = [],
+  } = {}
+) {
+  return (id) => {
+    if (id === "react") return { ...hooks.React, default: hooks.React };
+    if (id === "lucide-react") return iconStub;
+    if (id.endsWith("quotationsApi")) {
+      return {
+        useCreateQuotationMutation: () => [onCreate, { isLoading: false }],
+        useUpdateQuotationMutation: () => [onUpdate, { isLoading: false }],
+        useAddQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
+        useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
+        useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
+        useGetQuotationByIdQuery: () => getQuotationByIdResult,
+        useGetQuotationsQuery: () => ({ data: { quotations: [] }, isLoading: false }),
+      };
+    }
+    if (id.endsWith("masterDataApi")) {
+      return {
+        useLazyGetClientsQuery: () => [() => ({ unwrap: async () => ({ clients: [] }) })],
+        useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "u1", uomCode: "NOS" }] }, isLoading: false }),
+        useGetTermsQuery: () => ({ data: { terms: [] }, isLoading: false }),
+      };
+    }
+    if (id.endsWith("termConstants")) {
+      return { formatMasterTermValue: () => "", findMatchingMasterTermValue: () => "", groupActiveTermsByType };
+    }
+    if (id.endsWith("filterCfmHelper")) {
+      return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
+    }
+    if (id.endsWith("ahuConstants")) return ahuConstants;
+    if (id.endsWith("requirementsApi")) {
+      return { useGetRequirementsQuery: () => ({ data: { requirements }, isLoading: false }) };
+    }
+    if (id.endsWith("productsApi")) {
+      return {
+        useGetProductsQuery: () => ({ data: { items: [] }, isLoading: false }),
+        useGetItemFilterOptionsQuery: () => ({ data: { filterOptions: { grades: [], constructionTypes: ["BOX", "FLANGE"], mocOptions: [], temperatureOptions: [] } } }),
+        useGetCoilTypesQuery: () => ({ data: { coilTypes: [] } }),
+        useLazyGetCoilsByParentQuery: () => [() => ({ unwrap: async () => ({ coils: [] }) })],
+      };
+    }
+    if (id.endsWith("ahuApi")) {
+      return {
+        useGetAhuMetaQuery: () => ({ data: {} }),
+        useGetAhusQuery: () => ({ data: { ahus: [] }, isLoading: false }),
+        useLazyGetAhuByIdQuery: () => [() => ({ unwrap: async () => ({}) })],
+      };
+    }
+    if (id.endsWith("employeesApi")) {
+      return { useGetEmployeesQuery: () => ({ data: { employees: [] }, isLoading: false }) };
+    }
+    if (id.endsWith("quotationCurrency")) {
+      return {
+        resolveQuotationCurrency,
+        buildTransportModeOptions,
+        isDomesticQuotation,
+        isGstApplicableForQuotation,
+        roundToTwoDecimals,
+      };
+    }
+    if (id.includes("FormField")) {
+      return {
+        Input: (p) => hooks.React.createElement("input", p),
+        Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
+        AsyncSelect: (p) => hooks.React.createElement("input", p),
+      };
+    }
+    if (id.includes("SparePartQuotationSection")) {
+      return {
+        __esModule: true,
+        default: () => null,
+        createEmptySparePartLine: (opts = {}) => ({ itemType: "SPARE_PART", rawMaterial: "", quantity: 1, unitPrice: 0, ...opts }),
+      };
+    }
+    if (id.includes("ServiceQuotationSection")) {
+      return {
+        __esModule: true,
+        default: () => null,
+        createEmptyServiceLine: () => ({ itemType: "SERVICE", description: "", unitPrice: 0, quantity: 1 }),
+      };
+    }
+    if (id.includes("ConfirmDialog")) {
+      return ({ isOpen, children, ...p }) => (isOpen ? hooks.React.createElement("div", p, children) : null);
+    }
+    if (id.includes("Modal") || id.includes("Button") || id.includes("Alert") || id.includes("QuotationRateSuggestion") || id.includes("DrawingSelector")) {
+      return ({ children, ...p }) => hooks.React.createElement("div", p, children);
+    }
+    throw new Error(`Unexpected import: ${id}`);
+  };
+}
+
 describe("Domestic GST Default 18% & Export GST Hiding - Frontend", () => {
   test("QuotationFormModal shows GST (18% default) for Domestic, hides GST for Export, preserves/restores rates on switch, and preserves saved Edit data", async () => {
     const hooks = createHooks();
@@ -123,83 +222,16 @@ describe("Domestic GST Default 18% & Export GST Hiding - Frontend", () => {
       discountAmount: 0,
     };
 
-    let editTarget = null;
-    const QuotationFormModal = await compileJsx("src/pages/quotations/QuotationFormModal.jsx", (id) => {
-      if (id === "react") return { ...hooks.React, default: hooks.React };
-      if (id === "lucide-react") return iconStub;
-      if (id.endsWith("quotationsApi")) {
-        return {
-          useCreateQuotationMutation: () => [
-            (data) => {
-              submittedPayload = data;
-              return { unwrap: async () => ({ success: true, quotation: { _id: "new-q" } }) };
-            },
-            { isLoading: false },
-          ],
-          useUpdateQuotationMutation: () => [
-            ({ data }) => {
-              submittedPayload = data;
-              return { unwrap: async () => ({ success: true }) };
-            },
-            { isLoading: false },
-          ],
-          useAddQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useGetQuotationByIdQuery: () => ({
-            data: editTarget
-              ? {
-                  quotation: editTarget,
-                  items: [{ _id: "qi-1", description: "Filter A", quantity: 1, unitPrice: 10000, uom: { _id: "u1", uomCode: "NOS" } }],
-                }
-              : undefined,
-            isLoading: false,
-          }),
-        };
-      }
-      if (id.endsWith("masterDataApi")) {
-        return {
-          useLazyGetClientsQuery: () => [() => ({ unwrap: async () => ({ clients: [] }) })],
-          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "u1", uomCode: "NOS" }] }, isLoading: false }),
-          useGetTermsQuery: () => ({ data: { terms: [] }, isLoading: false }),
-        };
-      }
-      if (id.endsWith("termConstants")) {
-        return { formatMasterTermValue: () => "", findMatchingMasterTermValue: () => "", groupActiveTermsByType };
-      }
-      if (id.endsWith("filterCfmHelper")) {
-        return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
-      }
-      if (id.endsWith("requirementsApi")) {
-        return { useGetRequirementsQuery: () => ({ data: { requirements: [{ _id: "r1", client: { _id: "c1", companyName: "Acme India", clientCode: "AC1" }, items: [] }] }, isLoading: false }) };
-      }
-      if (id.endsWith("productsApi")) {
-        return { useGetProductsQuery: () => ({ data: { items: [] }, isLoading: false }) };
-      }
-      if (id.endsWith("employeesApi")) {
-        return { useGetEmployeesQuery: () => ({ data: { employees: [] }, isLoading: false }) };
-      }
-      if (id.endsWith("quotationCurrency")) {
-        return {
-          resolveQuotationCurrency,
-          buildTransportModeOptions,
-          isDomesticQuotation,
-          isGstApplicableForQuotation,
-          roundToTwoDecimals,
-        };
-      }
-      if (id.includes("FormField")) {
-        return {
-          Input: (p) => hooks.React.createElement("input", p),
-          Select: ({ children, ...p }) => hooks.React.createElement("select", p, children),
-          AsyncSelect: (p) => hooks.React.createElement("input", p),
-        };
-      }
-      if (id.includes("Modal") || id.includes("Button") || id.includes("Alert") || id.includes("QuotationRateSuggestion") || id.includes("DrawingSelector")) {
-        return ({ children, ...p }) => hooks.React.createElement("div", p, children);
-      }
-      throw new Error(`Unexpected import: ${id}`);
-    });
+    const QuotationFormModal = await compileJsx(
+      "src/pages/quotations/QuotationFormModal.jsx",
+      createFormModalRequire(hooks, {
+        onCreate: (data) => {
+          submittedPayload = data;
+          return { unwrap: async () => ({ success: true, quotation: { _id: "new-q" } }) };
+        },
+        requirements: [{ _id: "r1", client: { _id: "c1", companyName: "Acme India", clientCode: "AC1" }, items: [] }],
+      })
+    );
 
     const renderCreate = () => {
       hooks.reset();
@@ -276,53 +308,18 @@ describe("Domestic GST Default 18% & Export GST Hiding - Frontend", () => {
 
     // 5. Reopen saved Domestic 5% quotation in Edit mode -> preserves 5%
     const hooksEdit = createHooks();
-    editTarget = savedDomQuote5Pct;
-    const QuotationFormModalEdit = await compileJsx("src/pages/quotations/QuotationFormModal.jsx", (id) => {
-      if (id === "react") return { ...hooksEdit.React, default: hooksEdit.React };
-      if (id === "lucide-react") return iconStub;
-      if (id.endsWith("quotationsApi")) {
-        return {
-          useCreateQuotationMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-          useUpdateQuotationMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-          useAddQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useGetQuotationByIdQuery: () => ({
-            data: {
-              quotation: savedDomQuote5Pct,
-              items: [{ _id: "qi-1", description: "Filter A", quantity: 1, unitPrice: 10000, uom: { _id: "u1", uomCode: "NOS" } }],
-            },
-            isLoading: false,
-          }),
-        };
-      }
-      if (id.endsWith("masterDataApi")) {
-        return {
-          useLazyGetClientsQuery: () => [() => ({ unwrap: async () => ({ clients: [] }) })],
-          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "u1", uomCode: "NOS" }] }, isLoading: false }),
-          useGetTermsQuery: () => ({ data: { terms: [] }, isLoading: false }),
-        };
-      }
-      if (id.endsWith("termConstants")) return { formatMasterTermValue: () => "", findMatchingMasterTermValue: () => "", groupActiveTermsByType };
-      if (id.endsWith("filterCfmHelper")) return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
-      if (id.endsWith("requirementsApi")) return { useGetRequirementsQuery: () => ({ data: { requirements: [] }, isLoading: false }) };
-      if (id.endsWith("productsApi")) return { useGetProductsQuery: () => ({ data: { items: [] }, isLoading: false }) };
-      if (id.endsWith("employeesApi")) return { useGetEmployeesQuery: () => ({ data: { employees: [] }, isLoading: false }) };
-      if (id.endsWith("quotationCurrency")) {
-        return { resolveQuotationCurrency, buildTransportModeOptions, isDomesticQuotation, isGstApplicableForQuotation, roundToTwoDecimals };
-      }
-      if (id.includes("FormField")) {
-        return {
-          Input: (p) => hooksEdit.React.createElement("input", p),
-          Select: ({ children, ...p }) => hooksEdit.React.createElement("select", p, children),
-          AsyncSelect: (p) => hooksEdit.React.createElement("input", p),
-        };
-      }
-      if (id.includes("Modal") || id.includes("Button") || id.includes("Alert") || id.includes("QuotationRateSuggestion") || id.includes("DrawingSelector")) {
-        return ({ children, ...p }) => hooksEdit.React.createElement("div", p, children);
-      }
-      throw new Error(`Unexpected import: ${id}`);
-    });
+    const QuotationFormModalEdit = await compileJsx(
+      "src/pages/quotations/QuotationFormModal.jsx",
+      createFormModalRequire(hooksEdit, {
+        getQuotationByIdResult: {
+          data: {
+            quotation: savedDomQuote5Pct,
+            items: [{ _id: "qi-1", description: "Filter A", quantity: 1, unitPrice: 10000, uom: { _id: "u1", uomCode: "NOS" } }],
+          },
+          isLoading: false,
+        },
+      })
+    );
 
     const renderEdit = () => {
       hooksEdit.reset();
@@ -346,52 +343,18 @@ describe("Domestic GST Default 18% & Export GST Hiding - Frontend", () => {
       taxName: "",
       taxRate: 0,
     };
-    const QuotationFormModalExpEdit = await compileJsx("src/pages/quotations/QuotationFormModal.jsx", (id) => {
-      if (id === "react") return { ...hooksExpEdit.React, default: hooksExpEdit.React };
-      if (id === "lucide-react") return iconStub;
-      if (id.endsWith("quotationsApi")) {
-        return {
-          useCreateQuotationMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-          useUpdateQuotationMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-          useAddQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useUpdateQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useDeleteQuotationItemMutation: () => [() => ({ unwrap: async () => ({}) })],
-          useGetQuotationByIdQuery: () => ({
-            data: {
-              quotation: savedExpQuote,
-              items: [{ _id: "qi-1", description: "Filter A", quantity: 1, unitPrice: 10000, uom: { _id: "u1", uomCode: "NOS" } }],
-            },
-            isLoading: false,
-          }),
-        };
-      }
-      if (id.endsWith("masterDataApi")) {
-        return {
-          useLazyGetClientsQuery: () => [() => ({ unwrap: async () => ({ clients: [] }) })],
-          useGetUOMsQuery: () => ({ data: { uoms: [{ _id: "u1", uomCode: "NOS" }] }, isLoading: false }),
-          useGetTermsQuery: () => ({ data: { terms: [] }, isLoading: false }),
-        };
-      }
-      if (id.endsWith("termConstants")) return { formatMasterTermValue: () => "", findMatchingMasterTermValue: () => "", groupActiveTermsByType };
-      if (id.endsWith("filterCfmHelper")) return { calculateOuterFilterCfm: () => null, resolveOuterFilterSize: () => ({}) };
-      if (id.endsWith("requirementsApi")) return { useGetRequirementsQuery: () => ({ data: { requirements: [] }, isLoading: false }) };
-      if (id.endsWith("productsApi")) return { useGetProductsQuery: () => ({ data: { items: [] }, isLoading: false }) };
-      if (id.endsWith("employeesApi")) return { useGetEmployeesQuery: () => ({ data: { employees: [] }, isLoading: false }) };
-      if (id.endsWith("quotationCurrency")) {
-        return { resolveQuotationCurrency, buildTransportModeOptions, isDomesticQuotation, isGstApplicableForQuotation, roundToTwoDecimals };
-      }
-      if (id.includes("FormField")) {
-        return {
-          Input: (p) => hooksExpEdit.React.createElement("input", p),
-          Select: ({ children, ...p }) => hooksExpEdit.React.createElement("select", p, children),
-          AsyncSelect: (p) => hooksExpEdit.React.createElement("input", p),
-        };
-      }
-      if (id.includes("Modal") || id.includes("Button") || id.includes("Alert") || id.includes("QuotationRateSuggestion") || id.includes("DrawingSelector")) {
-        return ({ children, ...p }) => hooksExpEdit.React.createElement("div", p, children);
-      }
-      throw new Error(`Unexpected import: ${id}`);
-    });
+    const QuotationFormModalExpEdit = await compileJsx(
+      "src/pages/quotations/QuotationFormModal.jsx",
+      createFormModalRequire(hooksExpEdit, {
+        getQuotationByIdResult: {
+          data: {
+            quotation: savedExpQuote,
+            items: [{ _id: "qi-1", description: "Filter A", quantity: 1, unitPrice: 10000, uom: { _id: "u1", uomCode: "NOS" } }],
+          },
+          isLoading: false,
+        },
+      })
+    );
     const renderExpEdit = () => {
       hooksExpEdit.reset();
       return QuotationFormModalExpEdit({ isOpen: true, onClose: () => {}, onSuccess: () => {}, quotation: savedExpQuote });

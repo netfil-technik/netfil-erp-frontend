@@ -103,3 +103,86 @@ export const resolveItemTechnicalSpecs = (itemObj = null, fallbackDims = {}) => 
     noOfFolds: resolvedNoOfFolds,
   };
 };
+
+export const INITIAL_AHU_FILTERS = Object.freeze({
+  ahuType: '',
+  constructionType: '',
+  insulationType: '',
+  uom: '',
+});
+
+export const formatAirflowNumber = (num) => {
+  if (num === null || num === undefined || num === '' || !Number.isFinite(Number(num))) {
+    return '';
+  }
+  const rounded = Number(Number(num).toFixed(2));
+  return Number.isNaN(rounded) ? '' : String(rounded === 0 ? 0 : rounded);
+};
+
+export const validateAirflowValue = (rawValue) => {
+  if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') {
+    return {
+      isValid: true,
+      isEmpty: true,
+      value: '',
+      error: '',
+    };
+  }
+
+  const num = Number(rawValue);
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      isValid: false,
+      isEmpty: false,
+      value: '',
+      error: 'Airflow value must be a valid non-negative number.',
+    };
+  }
+
+  return {
+    isValid: true,
+    isEmpty: false,
+    value: formatAirflowNumber(num),
+    error: '',
+  };
+};
+
+export const resolveAhuAirflowDefaults = (ahuRecord) => {
+  if (!ahuRecord || typeof ahuRecord !== 'object') {
+    return { cmh: '', cfm: '' };
+  }
+
+  const parseFlow = (raw) => {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return '';
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return '';
+    return formatAirflowNumber(num);
+  };
+
+  return {
+    cmh: parseFlow(ahuRecord.cmh),
+    cfm: parseFlow(ahuRecord.cfm),
+  };
+};
+
+export const isAhuItemCategory = (categoryDoc) => {
+  if (!categoryDoc || typeof categoryDoc !== 'object') return false;
+  const code = String(categoryDoc.categoryCode || '').trim().toUpperCase();
+  const name = String(categoryDoc.categoryName || '').trim().toUpperCase();
+  if (code === 'AHU' || name === 'AHU') return true;
+  const groupTypes = categoryDoc.itemGroup?.applicableProductTypes;
+  if (Array.isArray(groupTypes) && groupTypes.length === 1 && String(groupTypes[0]).toUpperCase() === 'AHU') {
+    return true;
+  }
+  return false;
+};
+
+export const isAhuCatalogItem = (itemDoc) => {
+  if (!itemDoc || typeof itemDoc !== 'object') return false;
+  return String(itemDoc.productType || '').trim().toUpperCase() === 'AHU';
+};
+
+export const isStrictAhuDetailMatching = (ahuDetail, selectedAhuId) => {
+  if (!ahuDetail || !selectedAhuId) return false;
+  return String(ahuDetail._id || '') === String(selectedAhuId);
+};

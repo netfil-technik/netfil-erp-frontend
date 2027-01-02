@@ -32,29 +32,63 @@ export const AuthProvider = ({ children }) => {
   const error = useAppSelector(selectAuthError);
   const isAdmin = useAppSelector(selectIsAdmin);
 
+  // Logout handler - clears auth state AND resets all RTK Query server caches to prevent data leakage between users
+  const logout = useCallback(() => {
+    dispatch(authLogout());
+    dispatch(apiSlice.util.resetApiState());
+  }, [dispatch]);
+
   // Initialize & verify session on startup
   useEffect(() => {
+    let cancelled = false;
+
     const verifySession = async () => {
-      if (token) {
-        dispatch(setAuthLoading(true));
+      if (!token) {
+        dispatch(setAuthLoading(false));
+        return;
+      }
+
+      dispatch(setAuthLoading(true));
+      try {
+        let res;
         try {
-          const res = await api.get('/auth/me');
-          if (res.data && res.data.success && res.data.user) {
-            dispatch(updateUser(res.data.user));
+          res = await api.get('/auth/me');
+        } catch (firstErr) {
+          const firstStatus = firstErr?.response?.status;
+          // Retry once on transient startup/proxy errors (e.g. backend/nodemon still booting -> Vite proxy 500)
+          if (!firstStatus || firstStatus >= 500) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            if (cancelled) return;
+            res = await api.get('/auth/me');
+          } else {
+            throw firstErr;
           }
-        } catch (err) {
-          console.error("Session verification failed:", err);
+        }
+
+        if (!cancelled && res?.data?.success && res.data.user) {
+          dispatch(updateUser(res.data.user));
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
           logout();
-        } finally {
+        } else {
+          console.warn('Session verification deferred due to temporary server/network error:', err?.message || err);
+        }
+      } finally {
+        if (!cancelled) {
           dispatch(setAuthLoading(false));
         }
-      } else {
-        dispatch(setAuthLoading(false));
       }
     };
 
     verifySession();
-  }, [token, dispatch]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, dispatch, logout]);
 
   // Login handler
   const login = async (username, password) => {
@@ -77,12 +111,6 @@ export const AuthProvider = ({ children }) => {
       return { success: false, message: msg };
     }
   };
-
-  // Logout handler - clears auth state AND resets all RTK Query server caches to prevent data leakage between users
-  const logout = useCallback(() => {
-    dispatch(authLogout());
-    dispatch(apiSlice.util.resetApiState());
-  }, [dispatch]);
 
   /**
    * RBAC Permission Checker
