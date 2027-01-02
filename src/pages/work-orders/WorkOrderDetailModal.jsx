@@ -15,6 +15,7 @@ import WorkOrderAttachmentsSection from './components/WorkOrderAttachmentsSectio
 import PreTestCertificateModal from '../certificates/PreTestCertificateModal';
 import PaoLeakTestCertificateModal from '../certificates/PaoLeakTestCertificateModal';
 import CoilTestCertificateModal from '../certificates/CoilTestCertificateModal';
+import AhuTestCertificateModal from '../certificates/AhuTestCertificateModal';
 import CertificateDetailModal from '../certificates/CertificateDetailModal';
 import { getCoilWorkflowBadgeMeta } from '../../constants/certificateTypes';
 import {
@@ -892,7 +893,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                     const certsList = ct.activeCertificates?.length > 0
                                       ? ct.activeCertificates
                                       : (ct.activeCertificate ? [ct.activeCertificate] : []);
-                                    const rowUniqueKey = `${ci.workOrderItemId}-${ct.certificateType}-${ct.ahuCoilAssignmentId || ct.coilTypeCode || ctIdx}`;
+                                    const rowUniqueKey = `${ci.workOrderItemId}-${ct.certificateType}-${ct.ahuCoilAssignmentId || ct.ahuComponentAssignmentId || ct.coilTypeCode || ct.componentCode || ctIdx}`;
 
                                     const wf = ct.inspectionWorkflow || ct.coilWorkflow;
                                     const supportsQcWorkflow = ['PRE_TEST', 'PAO_LEAK_TEST', 'COIL_TEST_CERTIFICATE'].includes(ct.certificateType);
@@ -941,7 +942,7 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                             })()
                                           ) : (
                                             <StatusBadge
-                                              status={ct.certificateStatus}
+                                              status={ct.certificateStatus === 'NOT_GENERATED' && ct.hasDraft ? 'draft' : ct.certificateStatus}
                                               label={
                                                 ct.certificateStatus === 'GENERATED'
                                                   ? 'Generated'
@@ -949,7 +950,9 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                     ? 'Partial'
                                                     : ct.certificateStatus === 'NOT_APPLICABLE'
                                                       ? 'Not Applicable'
-                                                      : 'Not Generated'
+                                                      : ct.hasDraft
+                                                        ? 'Draft Saved'
+                                                        : 'Not Generated'
                                               }
                                             />
                                           )}
@@ -988,6 +991,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                         certificateType: ct.certificateType,
                                                         ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
                                                         coilTypeCode: ct.coilTypeCode,
+                                                        ahuComponentAssignmentId: ct.ahuComponentAssignmentId,
+                                                        componentCode: ct.componentCode,
                                                       });
                                                     }}
                                                   >
@@ -1011,6 +1016,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                         certificateType: ct.certificateType,
                                                         ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
                                                         coilTypeCode: ct.coilTypeCode,
+                                                        ahuComponentAssignmentId: ct.ahuComponentAssignmentId,
+                                                        componentCode: ct.componentCode,
                                                       });
                                                     }}
                                                   >
@@ -1030,6 +1037,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                         certificateType: ct.certificateType,
                                                         ahuCoilAssignmentId: ct.ahuCoilAssignmentId,
                                                         coilTypeCode: ct.coilTypeCode,
+                                                        ahuComponentAssignmentId: ct.ahuComponentAssignmentId,
+                                                        componentCode: ct.componentCode,
                                                       });
                                                     }}
                                                   >
@@ -1055,7 +1064,11 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
                                                   }}
                                                 >
                                                   <FilePlus2 size={12} className="mr-1" />
-                                                  {ct.certificateStatus === 'PARTIAL' ? 'Next Serial' : 'Generate'}
+                                                  {ct.certificateStatus === 'PARTIAL'
+                                                    ? 'Next Serial'
+                                                    : ct.hasDraft
+                                                      ? 'Continue Draft'
+                                                      : 'Generate'}
                                                 </Button>
                                               )
                                             )}
@@ -1169,9 +1182,25 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
         />
       )}
 
-      {/* Pre-Test / PAO / Coil Certificate Generation / Reissue Modals */}
+      {/* Pre-Test / PAO / Coil / AHU Test Certificate Generation / Reissue Modals */}
       {(Boolean(certGenerateTarget) || Boolean(certReissueTarget)) && (
-        (certGenerateTarget?.certificateType === 'COIL_TEST_CERTIFICATE' || certReissueTarget?.certificateType === 'COIL_TEST_CERTIFICATE') ? (
+        (certGenerateTarget?.certificateType === 'AHU_TEST_CERTIFICATE' || certReissueTarget?.certificateType === 'AHU_TEST_CERTIFICATE') ? (
+          <AhuTestCertificateModal
+            isOpen={true}
+            onClose={() => {
+              setCertGenerateTarget(null);
+              setCertReissueTarget(null);
+            }}
+            workOrderId={certGenerateTarget?.workOrderId}
+            workOrderItemId={certGenerateTarget?.workOrderItemId}
+            reissueCertificateData={certReissueTarget}
+            onSuccess={(createdCert, meta) => {
+              fetchWoCertificates();
+              fetchDetail();
+              if (!meta?.isDraft && createdCert?._id) setCertViewId(createdCert._id);
+            }}
+          />
+        ) : (certGenerateTarget?.certificateType === 'COIL_TEST_CERTIFICATE' || certReissueTarget?.certificateType === 'COIL_TEST_CERTIFICATE') ? (
           <CoilTestCertificateModal
             isOpen={true}
             onClose={() => {
@@ -1214,6 +1243,8 @@ const WorkOrderDetailModal = ({ isOpen, workOrderId, onClose, onWorkOrderUpdated
             }}
             workOrderId={certGenerateTarget?.workOrderId}
             workOrderItemId={certGenerateTarget?.workOrderItemId}
+            ahuComponentAssignmentId={certGenerateTarget?.ahuComponentAssignmentId}
+            componentCode={certGenerateTarget?.componentCode}
             reissueCertificateData={certReissueTarget}
             onSuccess={(createdCert) => {
               fetchWoCertificates();

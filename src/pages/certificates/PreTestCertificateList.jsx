@@ -172,7 +172,9 @@ const PreTestCertificateList = () => {
         <div>
           <div className="font-semibold text-slate-900">{val || '—'}</div>
           <div className="text-[11px] text-slate-500">
-            {row.itemCategory || row.applicability?.productType || 'Item'}
+            {row.isAhuAssignedFilter
+              ? `AHU Filter${row.ahuName ? ` • ${row.ahuName}` : ''}`
+              : (row.itemCategory || row.applicability?.productType || 'Item')}
             {row.euGrade ? ` • ${row.euGrade}` : ''}
           </div>
         </div>
@@ -308,6 +310,8 @@ const PreTestCertificateList = () => {
           setGenerateTarget({
             workOrderId: row.workOrderId,
             workOrderItemId: row.workOrderItemId,
+            ...(row.ahuComponentAssignmentId ? { ahuComponentAssignmentId: row.ahuComponentAssignmentId } : {}),
+            ...(row.componentCode ? { componentCode: row.componentCode } : {}),
           });
         };
         const isReadyToGen = Boolean(
@@ -516,7 +520,7 @@ const PreTestCertificateList = () => {
         fetching={isFetching}
         error={error && !error?.isCancelled ? (error?.data?.message || error?.message || 'Failed to load completed Work Order items') : ''}
         onRetry={refetch}
-        keyField="workOrderItemId"
+        keyField="rowKey"
         emptyTitle="No completed Work Order items found"
         emptyDescription="Complete a Work Order with Filter items to make them available here for Pre-Test Certificate generation."
         pagination={{
@@ -538,6 +542,8 @@ const PreTestCertificateList = () => {
           }}
           workOrderId={generateTarget?.workOrderId}
           workOrderItemId={generateTarget?.workOrderItemId}
+          ahuComponentAssignmentId={generateTarget?.ahuComponentAssignmentId}
+          componentCode={generateTarget?.componentCode}
           reissueCertificateData={reissueTarget}
           onSuccess={(createdCert, customMsg) => {
             setActionAlert({

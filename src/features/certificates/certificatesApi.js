@@ -33,6 +33,30 @@ export const certificatesApi = apiSlice.injectEndpoints({
       keepUnusedDataFor: 300,
       providesTags: [{ type: 'Certificates', id: 'TYPES' }],
     }),
+    getCheckerUsers: builder.query({
+      query: () => ({
+        url: '/certificates/checker-users',
+        method: 'get',
+      }),
+      providesTags: [{ type: 'Certificates', id: 'CHECKER_USERS' }],
+    }),
+    saveAhuTestCertificateDraft: builder.mutation({
+      query: (data) => ({
+        url: '/certificates/ahu-test/draft',
+        method: 'post',
+        data,
+      }),
+      invalidatesTags: (result, error, arg) => {
+        const woId = extractWoId(result, arg);
+        return [
+          { type: 'Certificates', id: 'LIST' },
+          { type: 'Certificates', id: 'ELIGIBLE_LIST' },
+          ...(woId
+            ? [{ type: 'Certificates', id: `WO_${woId}` }, { type: 'Certificates', id: `WO_PREFILL_${woId}` }]
+            : []),
+        ];
+      },
+    }),
     getEligibleCertificateItems: builder.query({
       query: (params = {}) => ({
         url: '/certificates/eligible-items',
@@ -58,10 +82,14 @@ export const certificatesApi = apiSlice.injectEndpoints({
         certificateType = 'PRE_TEST',
         ahuCoilAssignmentId,
         coilTypeCode,
+        ahuComponentAssignmentId,
+        componentCode,
       }) => {
         const params = { certificateType };
         if (ahuCoilAssignmentId) params.ahuCoilAssignmentId = ahuCoilAssignmentId;
         if (coilTypeCode) params.coilTypeCode = coilTypeCode;
+        if (ahuComponentAssignmentId) params.ahuComponentAssignmentId = ahuComponentAssignmentId;
+        if (componentCode) params.componentCode = componentCode;
         return {
           url: `/certificates/prefill/${workOrderId}/${workOrderItemId}`,
           method: 'get',
@@ -73,8 +101,9 @@ export const certificatesApi = apiSlice.injectEndpoints({
         const itemId = arg?.workOrderItemId ? String(arg.workOrderItemId) : '';
         const certType = arg?.certificateType || 'PRE_TEST';
         const coilKey = arg?.ahuCoilAssignmentId ? `_${arg.ahuCoilAssignmentId}` : '';
+        const filterKey = arg?.ahuComponentAssignmentId ? `_${arg.ahuComponentAssignmentId}` : '';
         return [
-          { type: 'Certificates', id: `PREFILL_${woId}_${itemId}_${certType}${coilKey}` },
+          { type: 'Certificates', id: `PREFILL_${woId}_${itemId}_${certType}${coilKey}${filterKey}` },
           ...(woId ? [{ type: 'Certificates', id: `WO_PREFILL_${woId}` }] : []),
         ];
       },
@@ -263,6 +292,8 @@ export const certificatesApi = apiSlice.injectEndpoints({
 
 export const {
   useGetCertificateTypesQuery,
+  useGetCheckerUsersQuery,
+  useSaveAhuTestCertificateDraftMutation,
   useGetEligibleCertificateItemsQuery,
   useGetWorkOrderCertificatesQuery,
   useLazyGetCertificatePrefillQuery,

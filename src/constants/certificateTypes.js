@@ -59,6 +59,16 @@ export const CERTIFICATE_TYPES = [
     eligibleProductTypes: ['AHU'],
     phase: 'Phase 3',
   },
+  {
+    code: 'AHU_TEST_CERTIFICATE',
+    slug: 'ahu-test-certificate',
+    path: '/certificates/ahu-test-certificate',
+    label: 'AHU Test Certificate',
+    shortLabel: 'AHU Test',
+    isImplemented: true,
+    eligibleProductTypes: ['AHU'],
+    phase: 'Phase 4',
+  },
 ];
 
 export const CERTIFICATE_TYPE_BY_SLUG = new Map(
@@ -613,6 +623,26 @@ export const validateCoilMaterialUtilitySelections = ({
 };
 
 export const COIL_TEST_TEMPLATE = COIL_CERTIFICATE_TEMPLATES.CHW;
+
+export const AHU_TEST_CERTIFICATE_TEMPLATE = {
+  title: 'TEST CERTIFICATE LIST',
+  batchPrefix: 'BATCH NO.',
+  equipmentSectionTitle: 'EQUIPMENT DETAILS',
+  equipmentColumns: [
+    { key: 'srNo', label: 'SR.NO.' },
+    { key: 'equipmentName', label: 'EQUIPMENT NAME & SR.NO.' },
+    { key: 'equipmentSerialNo', label: 'EQUIPMENT SR.NO.' },
+    { key: 'testCertificateNo', label: 'TEST CERTIFICATE NO.' },
+  ],
+  materialSectionTitle: 'MATERIAL DETAILS',
+  materialColumns: [
+    { key: 'srNo', label: 'SR.NO.' },
+    { key: 'equipmentName', label: 'EQUIPMENT NAME' },
+    { key: 'material', label: 'MATERIAL' },
+    { key: 'thickness', label: 'THICKNESS' },
+    { key: 'testCertificateNo', label: 'TEST CERTIFICATE NO.' },
+  ],
+};
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 

@@ -50,6 +50,8 @@ const PreTestCertificateModal = ({
   onClose,
   workOrderId,
   workOrderItemId,
+  ahuComponentAssignmentId = '',
+  componentCode = '',
   reissueCertificateData = null,
   onSuccess,
 }) => {
@@ -63,7 +65,13 @@ const PreTestCertificateModal = ({
     error: prefillError,
     refetch: refetchPrefill,
   } = useGetCertificatePrefillQuery(
-    { workOrderId, workOrderItemId, certificateType: 'PRE_TEST' },
+    {
+      workOrderId,
+      workOrderItemId,
+      certificateType: 'PRE_TEST',
+      ...(ahuComponentAssignmentId ? { ahuComponentAssignmentId } : {}),
+      ...(componentCode ? { componentCode } : {}),
+    },
     { skip: !isOpen || isReissue || !workOrderId || !workOrderItemId }
   );
 
@@ -160,7 +168,7 @@ const PreTestCertificateModal = ({
       isReissue && reissueCertificateData?._id
         ? `reissue:${reissueCertificateData._id}:${reissueCertificateData.revisionNumber || 0}`
         : source
-          ? `create:${source.workOrderId}:${source.workOrderItemId}:${reqKey}`
+          ? `create:${source.workOrderId}:${source.workOrderItemId}:${source.ahuComponentAssignmentId || ahuComponentAssignmentId || ''}:${reqKey}`
           : '';
 
     if (!initKey || lastInitKeyRef.current === initKey) {
@@ -229,6 +237,12 @@ const PreTestCertificateModal = ({
         certificateType: 'PRE_TEST',
         workOrderId: source.workOrderId,
         workOrderItemId: source.workOrderItemId,
+        ...(source.ahuComponentAssignmentId || ahuComponentAssignmentId
+          ? { ahuComponentAssignmentId: source.ahuComponentAssignmentId || ahuComponentAssignmentId }
+          : {}),
+        ...(source.componentCode || componentCode
+          ? { componentCode: source.componentCode || componentCode }
+          : {}),
         ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
         testedDate,
       }).unwrap();
@@ -262,6 +276,12 @@ const PreTestCertificateModal = ({
           certificateType: 'PRE_TEST',
           workOrderId: source.workOrderId,
           workOrderItemId: source.workOrderItemId,
+          ...(source.ahuComponentAssignmentId || ahuComponentAssignmentId
+            ? { ahuComponentAssignmentId: source.ahuComponentAssignmentId || ahuComponentAssignmentId }
+            : {}),
+          ...(source.componentCode || componentCode
+            ? { componentCode: source.componentCode || componentCode }
+            : {}),
           ...(source.isSerialized && sourceUnitRef ? { sourceUnitRef } : {}),
           testedDate,
         }).unwrap();
@@ -294,6 +314,12 @@ const PreTestCertificateModal = ({
         workOrderItemId: source.workOrderItemId,
         certificateType: 'PRE_TEST',
         coilInspectionRequestId: activeRequest._id,
+        ...(source.ahuComponentAssignmentId || ahuComponentAssignmentId
+          ? { ahuComponentAssignmentId: source.ahuComponentAssignmentId || ahuComponentAssignmentId }
+          : {}),
+        ...(source.componentCode || componentCode
+          ? { componentCode: source.componentCode || componentCode }
+          : {}),
         ...(activeRequest.sourceUnitRef ? { sourceUnitRef: activeRequest.sourceUnitRef } : {}),
       }).unwrap();
       if (onSuccess) {

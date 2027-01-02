@@ -40,6 +40,7 @@ const WorkOrderList = lazy(() => import('./pages/work-orders/WorkOrderList'));
 const PreTestCertificateList = lazy(() => import('./pages/certificates/PreTestCertificateList'));
 const PaoLeakTestCertificateList = lazy(() => import('./pages/certificates/PaoLeakTestCertificateList'));
 const CoilTestCertificateList = lazy(() => import('./pages/certificates/CoilTestCertificateList'));
+const AhuTestCertificateList = lazy(() => import('./pages/certificates/AhuTestCertificateList'));
 const CertificateTypePlaceholder = lazy(() => import('./pages/certificates/CertificateTypePlaceholder'));
 const PurchaseRequisitionList = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionList'));
 const PurchaseRequisitionForm = lazy(() => import('./pages/purchaseRequisitions/PurchaseRequisitionForm'));
@@ -301,6 +302,14 @@ function App() {
                       element={
                         <ErrorBoundary level="module" title="Coil Test Certificate Error">
                           <CoilTestCertificateList />
+                        </ErrorBoundary>
+                      }
+                    />
+                    <Route
+                      path="/certificates/ahu-test-certificate"
+                      element={
+                        <ErrorBoundary level="module" title="AHU Test Certificate Error">
+                          <AhuTestCertificateList />
                         </ErrorBoundary>
                       }
                     />

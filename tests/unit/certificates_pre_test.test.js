@@ -126,10 +126,10 @@ const iconStub = new Proxy({}, {
 
 describe("Certificates Module (Phase 1: Pre-Test Certificate) - Frontend", () => {
   test("1. Navigation registry defines Certificates parent tab sub-tabs & RBAC gating in MainLayout", async () => {
-    assert.equal(certificateTypes.CERTIFICATE_TYPES.length, 6);
+    assert.equal(certificateTypes.CERTIFICATE_TYPES.length, 7);
     assert.deepEqual(
       certificateTypes.CERTIFICATE_TYPES.filter((t) => t.isImplemented).map((t) => t.code),
-      ["PRE_TEST", "PAO_LEAK_TEST", "COIL_TEST_CERTIFICATE"]
+      ["PRE_TEST", "PAO_LEAK_TEST", "COIL_TEST_CERTIFICATE", "AHU_TEST_CERTIFICATE"]
     );
 
     const hooks = createHooks();

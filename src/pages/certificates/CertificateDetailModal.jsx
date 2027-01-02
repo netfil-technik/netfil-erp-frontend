@@ -6,6 +6,7 @@ import Alert from '../../components/ui/Alert';
 import { useGetCertificateByIdQuery } from '../../features/certificates/certificatesApi';
 import { downloadCertificatePdf, openCertificatePdf } from '../../services/certificateService';
 import {
+  AHU_TEST_CERTIFICATE_TEMPLATE,
   COIL_TEST_TEMPLATE,
   formatCertDateDisplay,
   resolveCoilCertificateTemplate,
@@ -71,9 +72,18 @@ const CertificateDetailModal = ({
 
   const isPao = cert?.certificateType === 'PAO_LEAK_TEST';
   const isCoil = cert?.certificateType === 'COIL_TEST_CERTIFICATE';
+  const isAhuTest = cert?.certificateType === 'AHU_TEST_CERTIFICATE';
 
   const modalHeading = cert
-    ? `${isCoil ? 'Coil Test Certificate' : isPao ? 'PAO Leak Test Certificate' : 'Pre-Test Certificate'}: ${cert.certificateNumber}`
+    ? `${
+        isAhuTest
+          ? 'AHU Test Certificate'
+          : isCoil
+            ? 'Coil Test Certificate'
+            : isPao
+              ? 'PAO Leak Test Certificate'
+              : 'Pre-Test Certificate'
+      }: ${cert.certificateNumber}`
     : 'Certificate Details';
 
   return (
@@ -164,7 +174,106 @@ const CertificateDetailModal = ({
           </div>
 
           {/* Filter / Product Details */}
-          {isCoil ? (
+          {isAhuTest ? (
+            <>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  AHU Certificate Summary
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <DetailCell label="Batch No." value={tr.batchNo || src.batchNo || cert.workOrderNo} mono />
+                  <DetailCell label="AHU / Product" value={src.ahuName || src.itemName} />
+                  <DetailCell label="Sr. No." value={cert.serialNumber} mono />
+                  <DetailCell label="Airflow (CFM / CMH)" value={[src.ahuCfm ? `${src.ahuCfm} CFM` : '', src.ahuCmh ? `${src.ahuCmh} CMH` : ''].filter(Boolean).join(' / ')} />
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  1. {AHU_TEST_CERTIFICATE_TEMPLATE.equipmentSectionTitle}
+                </h4>
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-center w-14">SR.NO.</th>
+                        <th className="px-2.5 py-1.5 text-left">EQUIPMENT NAME & SR.NO.</th>
+                        <th className="px-2.5 py-1.5 text-left">EQUIPMENT SR.NO.</th>
+                        <th className="px-2.5 py-1.5 text-left">TEST CERTIFICATE NO.</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(tr.equipmentRows || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-3 py-3 text-center text-slate-500">
+                            No equipment entries recorded.
+                          </td>
+                        </tr>
+                      ) : (
+                        (tr.equipmentRows || []).map((row, idx) => (
+                          <tr key={row.rowKey || idx}>
+                            <td className="px-2.5 py-1.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                            <td className="px-2.5 py-1.5 font-semibold text-slate-900">{row.equipmentName || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-800">{row.equipmentSerialNo || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-800">{row.testCertificateNo || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                  2. {AHU_TEST_CERTIFICATE_TEMPLATE.materialSectionTitle}
+                </h4>
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <table className="w-full border-collapse text-xs">
+                    <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="px-2.5 py-1.5 text-center w-14">SR.NO.</th>
+                        <th className="px-2.5 py-1.5 text-left">EQUIPMENT NAME</th>
+                        <th className="px-2.5 py-1.5 text-left">MATERIAL</th>
+                        <th className="px-2.5 py-1.5 text-left">THICKNESS</th>
+                        <th className="px-2.5 py-1.5 text-left">TEST CERTIFICATE NO.</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(tr.materialRows || []).length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-3 py-3 text-center text-slate-500">
+                            No material entries recorded.
+                          </td>
+                        </tr>
+                      ) : (
+                        (tr.materialRows || []).map((mat, idx) => (
+                          <tr key={mat.rowKey || idx}>
+                            <td className="px-2.5 py-1.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                            <td className="px-2.5 py-1.5 font-semibold text-slate-900">{mat.equipmentName || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-slate-800">{mat.material || '—'}</td>
+                            <td className="px-2.5 py-1.5 text-slate-800">{mat.thickness || '—'}</td>
+                            <td className="px-2.5 py-1.5 font-mono text-slate-800">{mat.testCertificateNo || '—'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <DetailCell
+                  label="Prepared By"
+                  value={tr.preparedByName || cert.createdBy?.fullName || cert.createdBy?.username || cert.generatedBy?.fullName || cert.generatedBy?.username}
+                />
+                <DetailCell
+                  label="Checked By"
+                  value={tr.checkedByName || tr.checkedByUser?.fullName || tr.checkedByUser?.username}
+                />
+              </div>
+            </>
+          ) : isCoil ? (
             <>
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
